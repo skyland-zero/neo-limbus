@@ -1,0 +1,11 @@
+{
+  "name": "neo-aalc",
+  "id": "com.example.neoaalc",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "neo-aalc-native": {
+      "path": "ext/neo-aalc-native"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "neo-aalc-native",
+      "version": "0.1.0",
+      "path": "ext/neo-aalc-native",
+      "module": "neo-aalc-native"
+    }
+  ]
+}
