@@ -1,11 +1,9 @@
-// `nsh test` runs this file in a headless runner it builds with the crate:
-// the count lives in Rust (`Counter`), its wording too (`Format.times`).
+// `nsh test` runs this file in a headless runner (no native components): the
+// RDP view renders nothing there, the app's own labels still show.
 import { expect, open, test } from "nsh/test";
 
-test("counts presses", async () => {
+test("renders the session shell", async () => {
   const app = await open("./App.tsx");
-  expect(app.texts()).toContain("Not pressed yet");
-  await app.press("Press me");
-  await app.press("Press me");
-  expect(app.texts()).toContain("Pressed twice");
+  expect(app.texts()).toContain("neo-aalc · NSH 内嵌 RDP 子会话");
+  expect(app.texts()).toContain("未连接");
 });
