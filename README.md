@@ -91,7 +91,9 @@ RDP ActiveX 的画面是 DirectX 渲染：`PrintWindow(..., 3)`、`WM_PRINTCLIEN
   - 关闭远程窗口（NSH 按钮）→ viewer 退出、预览保留最后一帧、状态“远程窗口已关闭”；
   - 直接关闭 viewer 窗口（WM_CLOSE）→ NSH 感知 `closed` 并停止 WGC；
   - 重新打开 → 新 viewer/新控件自动解锁已锁定的子会话（session=2），WGC 恢复出帧；
-  - 子会话显示器休眠时 WGC 抓到黑屏；在 viewer 里点一下（手动模式）唤醒后恢复正常画面。
+  - 子会话显示器休眠时 WGC 抓到黑屏；在 viewer 里点一下（手动模式）唤醒后恢复正常画面；
+  - 注销子会话（未提权）→ 返回 Win32 5，界面提示“注销子会话需要管理员权限”，预览继续刷新；
+  - 关闭 NSH 主窗口 → `nsh run` 正常退出，viewer 进程不残留。
 - 预览帧裁掉 viewer 标题栏（16:9），480×269；Direct2D letterbox 显示。
 
 ## 已知限制 / 待办
