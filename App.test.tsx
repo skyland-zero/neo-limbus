@@ -1,9 +1,9 @@
 // `nsh test` runs this file in a headless runner (no native components): the
-// RDP view renders nothing there, the app's own labels still show.
+// viewer/preview renders nothing there, the app's own labels still show.
 import { expect, open, test } from "nsh/test";
 
-test("renders the session shell", async () => {
+test("renders the Neo Limbus console shell", async () => {
   const app = await open("./App.tsx");
-  expect(app.texts()).toContain("neo-aalc · NSH 内嵌 RDP 子会话");
-  expect(app.texts()).toContain("未连接");
+  expect(app.texts()).toContain("Neo Limbus");
+  expect(app.texts()).toContain("远程窗口未打开");
 });

@@ -1,0 +1,639 @@
+/*
+ * neo-limbus-viewer
+ *
+ * A plain Win32 top-level window (no WS_EX_NOREDIRECTIONBITMAP, unlike NSH's
+ * main window) hosting the Remote Desktop ActiveX control as a real AtlAxWin
+ * child. It is the only place a live RDP view exists; NSH draws low-rate
+ * preview frames captured from this window with Windows Graphics Capture
+ * (the RDP surface is DirectX, so PrintWindow/BitBlt return black).
+ *
+ * stdin  commands: {"cmd":"connect","user":"...","password":"..."}
+ *                  {"cmd":"viewOnly","on":true}
+ *                  {"cmd":"focus"} {"cmd":"show"} {"cmd":"hide"}
+ *                  {"cmd":"preview"}  (accepted, no effect: NSH captures)
+ *                  {"cmd":"quit"}
+ * stdout events:   {"event":"ready"}
+ *                  {"event":"window","hwnd":N}
+ *                  {"event":"state","state":"...","reason":N,"detail":null,"session":N}
+ *                  {"event":"closed"}
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <objbase.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <string.h>
+#include <stdlib.h>
+
+#include "rdp_shim.h"
+
+/* Zig's bundled Windows headers omit this declaration. */
+WINOLEAPI CoInitializeEx(LPVOID reserved, DWORD coinit);
+
+#define WM_APP_COMMAND (WM_APP + 1)
+#define TIMER_STATE 1
+#define STATE_INTERVAL_MS 250
+
+static HWND g_hwnd = NULL;
+static HWND g_ax = NULL;
+static RdpControl *g_rdp = NULL;
+static int g_view_only = 1;
+static int g_quit = 0;
+static int g_closed_sent = 0;
+static FILE *g_log = NULL;
+static CRITICAL_SECTION g_io_lock;
+static int g_lock_ready = 0;
+
+#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
+
+typedef enum {
+    STAGE_IDLE,
+    STAGE_CONNECTING,
+    STAGE_LOGGING_IN,
+    STAGE_CONNECTED,
+    STAGE_DISCONNECTED,
+} Stage;
+
+static Stage g_stage = STAGE_IDLE;
+static DWORD g_stage_since = 0;
+static int g_seen_nonzero = 0;
+static int g_stuck_logged = 0;
+static int g_used_creds = 0;
+static int g_child_session = -1;
+static int g_pending = 0;
+static WCHAR g_pending_user[512];
+static WCHAR g_pending_password[512];
+
+static WCHAR *copy_wstr(WCHAR *dst, size_t cap, const WCHAR *src) {
+    if (cap == 0) return dst;
+    size_t i = 0;
+    if (src) {
+        while (src[i] && i + 1 < cap) {
+            dst[i] = src[i];
+            i++;
+        }
+    }
+    dst[i] = 0;
+    return dst;
+}
+
+static char *dup_string(const char *s) {
+    size_t n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+    if (p) memcpy(p, s, n);
+    return p;
+}
+
+static void log_msg(const char *fmt, ...) {
+    char line[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    if (g_lock_ready) EnterCriticalSection(&g_io_lock);
+    OutputDebugStringA("[neo-limbus-viewer] ");
+    OutputDebugStringA(line);
+    OutputDebugStringA("\n");
+    if (g_log) {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        fprintf(g_log, "%04d-%02d-%02d %02d:%02d:%02d.%03d %s\n",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+                st.wMilliseconds, line);
+        fflush(g_log);
+    }
+    if (g_lock_ready) LeaveCriticalSection(&g_io_lock);
+}
+
+static void out_line(const char *line) {
+    if (g_lock_ready) EnterCriticalSection(&g_io_lock);
+    fwrite(line, 1, strlen(line), stdout);
+    fputc('\n', stdout);
+    fflush(stdout);
+    if (g_lock_ready) LeaveCriticalSection(&g_io_lock);
+}
+
+static void json_escape(const char *s, char *out, size_t cap) {
+    size_t o = 0;
+    if (!s) s = "";
+    for (const unsigned char *p = (const unsigned char *)s; *p && o + 2 < cap; p++) {
+        unsigned char c = *p;
+        if (c == '"' || c == '\\') {
+            out[o++] = '\\';
+            out[o++] = (char)c;
+        } else if (c == '\n') {
+            out[o++] = '\\';
+            out[o++] = 'n';
+        } else if (c == '\r') {
+            out[o++] = '\\';
+            out[o++] = 'r';
+        } else if (c == '\t') {
+            out[o++] = '\\';
+            out[o++] = 't';
+        } else if (c < 0x20) {
+            o += (size_t)snprintf(out + o, cap - o, "\\u%04x", c);
+        } else {
+            out[o++] = (char)c;
+        }
+    }
+    if (cap) out[o < cap ? o : cap - 1] = 0;
+}
+
+static void emit_window(void) {
+    if (!g_hwnd || g_quit) return;
+    char line[128];
+    snprintf(line, sizeof line, "{\"event\":\"window\",\"hwnd\":%llu}",
+             (unsigned long long)(uintptr_t)g_hwnd);
+    out_line(line);
+}
+
+static void emit_state(const char *state, const char *detail, long reason) {
+    if (!g_hwnd || g_quit) return;
+    char esc[1024];
+    char session[32];
+    char line[1400];
+    if (g_child_session >= 0) snprintf(session, sizeof session, "%d", g_child_session);
+    else snprintf(session, sizeof session, "null");
+    if (detail) {
+        json_escape(detail, esc, sizeof esc);
+        snprintf(line, sizeof line,
+                 "{\"event\":\"state\",\"state\":\"%s\",\"reason\":%ld,\"detail\":\"%s\",\"session\":%s}",
+                 state, reason, esc, session);
+    } else {
+        snprintf(line, sizeof line,
+                 "{\"event\":\"state\",\"state\":\"%s\",\"reason\":%ld,\"detail\":null,\"session\":%s}",
+                 state, reason, session);
+    }
+    out_line(line);
+}
+
+static WCHAR *utf8_to_wstr(const char *s, WCHAR *out, size_t cap) {
+    out[0] = 0;
+    if (!s || !s[0]) return out;
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, (int)cap) <= 0) out[0] = 0;
+    return out;
+}
+
+/* --------------------------------------------------------- tiny JSON in */
+
+static int json_get_string(const char *line, const char *key, char *out, size_t cap) {
+    char pattern[96];
+    snprintf(pattern, sizeof pattern, "\"%s\"", key);
+    const char *p = strstr(line, pattern);
+    if (!p) return 0;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return 0;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '"') return 0;
+    p++;
+    size_t o = 0;
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) {
+            p++;
+            switch (*p) {
+                case 'n': out[o++] = '\n'; p++; break;
+                case 'r': out[o++] = '\r'; p++; break;
+                case 't': out[o++] = '\t'; p++; break;
+                case 'b': out[o++] = '\b'; p++; break;
+                case 'f': out[o++] = '\f'; p++; break;
+                case '"': out[o++] = '"'; p++; break;
+                case '\\': out[o++] = '\\'; p++; break;
+                case '/': out[o++] = '/'; p++; break;
+                case 'u': {
+                    unsigned code = 0;
+                    if (sscanf(p + 1, "%4x", &code) == 1) {
+                        p += 5;
+                        if (code >= 0xD800 && code <= 0xDBFF && p[0] == '\\' && p[1] == 'u') {
+                            unsigned low = 0;
+                            if (sscanf(p + 2, "%4x", &low) == 1 && low >= 0xDC00 && low <= 0xDFFF) {
+                                code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                                p += 6;
+                            }
+                        }
+                        if (code < 0x80) {
+                            out[o++] = (char)code;
+                        } else if (code < 0x800) {
+                            out[o++] = (char)(0xC0 | (code >> 6));
+                            out[o++] = (char)(0x80 | (code & 0x3F));
+                        } else if (code < 0x10000) {
+                            out[o++] = (char)(0xE0 | (code >> 12));
+                            out[o++] = (char)(0x80 | ((code >> 6) & 0x3F));
+                            out[o++] = (char)(0x80 | (code & 0x3F));
+                        } else {
+                            out[o++] = (char)(0xF0 | (code >> 18));
+                            out[o++] = (char)(0x80 | ((code >> 12) & 0x3F));
+                            out[o++] = (char)(0x80 | ((code >> 6) & 0x3F));
+                            out[o++] = (char)(0x80 | (code & 0x3F));
+                        }
+                    } else {
+                        p++;
+                    }
+                    break;
+                }
+                default: out[o++] = *p; p++; break;
+            }
+        } else {
+            out[o++] = *p++;
+        }
+        if (o + 4 >= cap) break;
+    }
+    out[o] = 0;
+    return 1;
+}
+
+static int json_get_bool(const char *line, const char *key, int fallback) {
+    char pattern[96];
+    snprintf(pattern, sizeof pattern, "\"%s\"", key);
+    const char *p = strstr(line, pattern);
+    if (!p) return fallback;
+    p += strlen(pattern);
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != ':') return fallback;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!strncmp(p, "true", 4)) return 1;
+    if (!strncmp(p, "false", 5)) return 0;
+    return fallback;
+}
+
+/* ------------------------------------------------------- state machine */
+
+static void apply_view_only(void) {
+    if (!g_ax) return;
+    EnableWindow(g_ax, g_view_only ? FALSE : TRUE);
+    if (g_view_only) {
+        SetFocus(g_hwnd);
+    } else {
+        SetFocus(g_ax);
+    }
+}
+
+static void begin_connect(const WCHAR *user, const WCHAR *password) {
+    if (g_stage == STAGE_CONNECTING || g_stage == STAGE_LOGGING_IN || g_stage == STAGE_CONNECTED) {
+        log_msg("connect during %d: disconnect and reconnect with the new credentials", (int)g_stage);
+        g_pending = 1;
+        copy_wstr(g_pending_user, ARRAY_LEN(g_pending_user), user ? user : L"");
+        copy_wstr(g_pending_password, ARRAY_LEN(g_pending_password), password ? password : L"");
+        rdp_shim_disconnect(g_rdp);
+        return;
+    }
+    if (!g_rdp) {
+        emit_state("error", "RDP 控件未创建", -1);
+        return;
+    }
+
+    {
+        char err[256] = { 0 };
+        if (FAILED(rdp_shim_trust_localhost_cert(err, sizeof err))) {
+            log_msg("localhost certificate trust failed: %s", err);
+        }
+    }
+
+    g_stage = STAGE_CONNECTING;
+    g_stage_since = GetTickCount();
+    g_seen_nonzero = 0;
+    g_stuck_logged = 0;
+    g_child_session = -1;
+    g_used_creds = (user && user[0]) || (password && password[0]);
+
+    log_msg("Connect() user=%s password_set=%d", (user && user[0]) ? "<set>" : "<none>",
+            password && password[0] ? 1 : 0);
+    char err[256] = { 0 };
+    HRESULT hr = rdp_shim_connect(g_rdp, user, password, err, sizeof err);
+    if (SUCCEEDED(hr)) {
+        emit_state("connecting", NULL, 0);
+    } else {
+        g_stage = STAGE_DISCONNECTED;
+        log_msg("Connect failed: %s", err);
+        emit_state("error", err[0] ? err : "Connect() 失败", (long)hr);
+    }
+}
+
+static void poll_state(void) {
+    if (!g_rdp || g_quit) return;
+    if (g_stage != STAGE_CONNECTING && g_stage != STAGE_LOGGING_IN && g_stage != STAGE_CONNECTED) {
+        return;
+    }
+    int connected = rdp_shim_connected(g_rdp);
+    long reason = rdp_shim_disconnect_reason(g_rdp);
+    if (connected < 0) {
+        if (!g_stuck_logged) {
+            g_stuck_logged = 1;
+            log_msg("reading Connected failed");
+        }
+        return;
+    }
+
+    if (connected == 0) {
+        if (g_pending) {
+            g_pending = 0;
+            WCHAR user[512], pass[512];
+            copy_wstr(user, ARRAY_LEN(user), g_pending_user);
+            copy_wstr(pass, ARRAY_LEN(pass), g_pending_password);
+            begin_connect(user, pass);
+            return;
+        }
+        DWORD elapsed = GetTickCount() - g_stage_since;
+        if (!g_seen_nonzero && elapsed < 4000) {
+            return;
+        }
+        Stage before = g_stage;
+        g_stage = STAGE_DISCONNECTED;
+        g_child_session = -1;
+        if (!g_seen_nonzero) {
+            log_msg("connect stayed disconnected (used_credentials=%d reason=0x%lX)", g_used_creds, reason);
+            emit_state("error",
+                       g_used_creds
+                           ? "RDP 认证被拒绝或握手失败"
+                           : "无法自动登录：此账户需要输入密码",
+                       reason);
+        } else if (before == STAGE_CONNECTED) {
+            emit_state("disconnected", "子会话已断开", reason);
+        } else {
+            emit_state("error", "登录未完成（凭据被拒绝或连接被中断）", reason);
+        }
+        return;
+    }
+
+    if (connected != 1) {
+        if (g_stage != STAGE_CONNECTING) {
+            g_stage = STAGE_CONNECTING;
+            g_stage_since = GetTickCount();
+            emit_state("connecting", NULL, reason);
+        }
+        return;
+    }
+
+    g_seen_nonzero = 1;
+    int child = rdp_shim_child_session_id();
+    if (child >= 0) {
+        int changed = (g_stage != STAGE_CONNECTED || g_child_session != child);
+        g_child_session = child;
+        if (changed) {
+            g_stage = STAGE_CONNECTED;
+            g_stage_since = GetTickCount();
+            log_msg("child session %d active", child);
+            emit_state("connected", NULL, reason);
+            /* The child session may have its display asleep: a click wakes
+             * it. The user can click the viewer, or NSH can later drive the
+             * agent; nothing to do here. */
+        }
+    } else {
+        if (g_stage != STAGE_LOGGING_IN) {
+            g_stage = STAGE_LOGGING_IN;
+            g_stage_since = GetTickCount();
+            log_msg("RDP connected, waiting for child session logon");
+            emit_state("logging_in", NULL, reason);
+        }
+    }
+}
+
+/* --------------------------------------------------------------- commands */
+
+static void request_quit(void) {
+    if (g_quit) return;
+    g_quit = 1;
+    if (g_rdp) {
+        rdp_shim_disconnect(g_rdp);
+    }
+    if (!g_closed_sent) {
+        g_closed_sent = 1;
+        out_line("{\"event\":\"closed\"}");
+    }
+    log_msg("quit");
+    PostQuitMessage(0);
+}
+
+static void handle_command(char *line) {
+    char cmd[64];
+    if (!json_get_string(line, "cmd", cmd, sizeof cmd)) {
+        log_msg("command without cmd: %.200s", line);
+        return;
+    }
+    log_msg("command: %s", cmd);
+
+    if (!strcmp(cmd, "connect")) {
+        char user[512] = { 0 }, password[512] = { 0 };
+        json_get_string(line, "user", user, sizeof user);
+        json_get_string(line, "password", password, sizeof password);
+        WCHAR wuser[512], wpassword[512];
+        utf8_to_wstr(user, wuser, _countof(wuser));
+        utf8_to_wstr(password, wpassword, _countof(wpassword));
+        begin_connect(wuser[0] ? wuser : NULL, wpassword[0] ? wpassword : NULL);
+    } else if (!strcmp(cmd, "quit")) {
+        request_quit();
+    } else if (!strcmp(cmd, "viewOnly")) {
+        g_view_only = json_get_bool(line, "on", 1);
+        log_msg("viewOnly=%d", g_view_only);
+        apply_view_only();
+    } else if (!strcmp(cmd, "focus")) {
+        SetForegroundWindow(g_hwnd);
+        if (!g_view_only && g_ax) SetFocus(g_ax);
+    } else if (!strcmp(cmd, "show")) {
+        ShowWindow(g_hwnd, SW_SHOW);
+        if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+        SetForegroundWindow(g_hwnd);
+        if (!g_view_only && g_ax) SetFocus(g_ax);
+    } else if (!strcmp(cmd, "hide")) {
+        ShowWindow(g_hwnd, SW_HIDE);
+    } else if (!strcmp(cmd, "preview")) {
+        /* Frames come from NSH's Windows Graphics Capture of this window. */
+        log_msg("preview is captured by NSH (WGC); nothing to do");
+    } else if (!strcmp(cmd, "disconnect")) {
+        if (g_rdp) rdp_shim_disconnect(g_rdp);
+        g_stage = STAGE_DISCONNECTED;
+        emit_state("disconnected", "手动断开", 0);
+    } else {
+        log_msg("unknown command: %s", cmd);
+    }
+}
+
+/* ---------------------------------------------------------------- window */
+
+static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+        case WM_SIZE:
+            if (g_ax) {
+                RECT rc;
+                GetClientRect(hwnd, &rc);
+                MoveWindow(g_ax, 0, 0, rc.right, rc.bottom, TRUE);
+            }
+            return 0;
+        case WM_TIMER:
+            if (wparam == TIMER_STATE) poll_state();
+            return 0;
+        case WM_CLOSE:
+            request_quit();
+            return 0;
+        case WM_APP_COMMAND: {
+            char *line = (char *)lparam;
+            if (line) {
+                handle_command(line);
+                free(line);
+            }
+            return 0;
+        }
+        case WM_GETMINMAXINFO: {
+            MINMAXINFO *mm = (MINMAXINFO *)lparam;
+            mm->ptMinTrackSize.x = 480;
+            mm->ptMinTrackSize.y = 320;
+            return 0;
+        }
+        default:
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+    }
+}
+
+static DWORD WINAPI stdin_reader(LPVOID param) {
+    (void)param;
+    char line[4096];
+    while (fgets(line, sizeof line, stdin)) {
+        size_t len = strlen(line);
+        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
+        if (!len) continue;
+        char *copy = dup_string(line);
+        if (!copy) break;
+        if (!PostMessageW(g_hwnd, WM_APP_COMMAND, 0, (LPARAM)copy)) {
+            free(copy);
+            break;
+        }
+    }
+    char *quit = dup_string("{\"cmd\":\"quit\"}");
+    if (quit) {
+        if (!PostMessageW(g_hwnd, WM_APP_COMMAND, 0, (LPARAM)quit)) free(quit);
+    }
+    return 0;
+}
+
+static void enable_per_monitor_dpi(void) {
+    typedef BOOL (WINAPI *set_ctx_fn)(HANDLE);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        set_ctx_fn fn = (set_ctx_fn)(void *)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+        if (fn) {
+            fn((HANDLE)(LONG_PTR)-4); /* PER_MONITOR_AWARE_V2 */
+        }
+    }
+}
+
+int main(void) {
+    InitializeCriticalSection(&g_io_lock);
+    g_lock_ready = 1;
+
+    WCHAR temp_path[MAX_PATH];
+    DWORD temp_len = GetTempPathW(MAX_PATH, temp_path);
+    if (temp_len && wcslen(temp_path) + 21 < MAX_PATH) {
+        wcscat(temp_path, L"neo-limbus-viewer.log");
+        g_log = _wfopen(temp_path, L"a");
+    }
+    log_msg("viewer starting");
+
+    enable_per_monitor_dpi();
+    HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+
+    char err[256] = { 0 };
+    if (FAILED(rdp_shim_init(err, sizeof err))) {
+        log_msg("rdp_shim_init failed: %s", err);
+        out_line("{\"event\":\"ready\"}");
+        out_line("{\"event\":\"state\",\"state\":\"error\",\"reason\":-1,\"detail\":\"RDP 控件初始化失败\",\"session\":null}");
+        out_line("{\"event\":\"closed\"}");
+        return 1;
+    }
+    if (FAILED(rdp_shim_trust_localhost_cert(err, sizeof err))) {
+        log_msg("localhost certificate trust failed (continuing): %s", err);
+    } else {
+        log_msg("localhost RDP CertHash trusted");
+    }
+
+    WNDCLASSEXW wc;
+    ZeroMemory(&wc, sizeof wc);
+    wc.cbSize = sizeof wc;
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = viewer_wndproc;
+    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wc.lpszClassName = L"NeoLimbusViewer";
+    if (!RegisterClassExW(&wc)) {
+        log_msg("RegisterClassExW failed: %lu", GetLastError());
+        out_line("{\"event\":\"closed\"}");
+        return 1;
+    }
+
+    RECT frame = { 0, 0, 1280, 720 };
+    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+    int win_w = frame.right - frame.left;
+    int win_h = frame.bottom - frame.top;
+    RECT work;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int x = work.left + ((work.right - work.left) - win_w) / 2;
+    int y = work.top + ((work.bottom - work.top) - win_h) / 2;
+
+    g_hwnd = CreateWindowExW(
+        0, L"NeoLimbusViewer", L"Neo Limbus · 子会话",
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        x, y, win_w, win_h,
+        NULL, NULL, GetModuleHandleW(NULL), NULL);
+    if (!g_hwnd) {
+        log_msg("CreateWindowExW failed: %lu", GetLastError());
+        out_line("{\"event\":\"closed\"}");
+        return 1;
+    }
+
+    RECT rc;
+    GetClientRect(g_hwnd, &rc);
+    char create_err[256] = { 0 };
+    g_rdp = rdp_shim_create(g_hwnd, rc.right, rc.bottom, create_err, sizeof create_err);
+    if (!g_rdp) {
+        log_msg("rdp_shim_create failed: %s", create_err);
+        out_line("{\"event\":\"ready\"}");
+        out_line("{\"event\":\"state\",\"state\":\"error\",\"reason\":-1,\"detail\":\"RDP 控件创建失败\",\"session\":null}");
+        out_line("{\"event\":\"closed\"}");
+        return 1;
+    }
+    g_ax = rdp_shim_hwnd(g_rdp);
+    MoveWindow(g_ax, 0, 0, rc.right, rc.bottom, TRUE);
+    g_view_only = 1;
+    apply_view_only();
+
+    ShowWindow(g_hwnd, SW_SHOW);
+    SetForegroundWindow(g_hwnd);
+
+    SetTimer(g_hwnd, TIMER_STATE, STATE_INTERVAL_MS, NULL);
+
+    out_line("{\"event\":\"ready\"}");
+    emit_window();
+    log_msg("ready: hwnd=%p ax=%p", (void *)g_hwnd, (void *)g_ax);
+
+    HANDLE reader = CreateThread(NULL, 0, stdin_reader, NULL, 0, NULL);
+    if (!reader) {
+        log_msg("CreateThread(stdin) failed: %lu", GetLastError());
+    }
+
+    MSG msg;
+    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    KillTimer(g_hwnd, TIMER_STATE);
+    if (g_rdp) {
+        rdp_shim_destroy(g_rdp);
+        g_rdp = NULL;
+        g_ax = NULL;
+    }
+    if (!g_closed_sent) {
+        g_closed_sent = 1;
+        out_line("{\"event\":\"closed\"}");
+    }
+
+    log_msg("viewer exiting");
+    if (g_log) fclose(g_log);
+    if (SUCCEEDED(co)) CoUninitialize();
+    /* Do not DestroyWindow the ActiveX control (0xc000041d in its RPC
+     * thread); process exit reclaims every window. */
+    return 0;
+}

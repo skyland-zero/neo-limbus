@@ -1,11 +1,11 @@
 {
-  "name": "neo-aalc",
-  "id": "com.example.neoaalc",
+  "name": "neo-limbus",
+  "id": "com.example.neolimbus",
   "version": "1.0.0",
   "build": 1,
   "dependencies": {
-    "neo-aalc-native": {
-      "path": "ext/neo-aalc-native"
+    "neo-limbus-native": {
+      "path": "ext/neo-limbus-native"
     }
   }
 }

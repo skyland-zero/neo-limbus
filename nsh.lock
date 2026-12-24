@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "neo-aalc-native",
+      "name": "neo-limbus-native",
       "version": "0.1.0",
-      "path": "ext/neo-aalc-native",
-      "module": "neo-aalc-native"
+      "path": "ext/neo-limbus-native",
+      "module": "neo-limbus-native"
     }
   ]
 }

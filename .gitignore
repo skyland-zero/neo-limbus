@@ -1,2 +1,4 @@
 .nsh/
 target/
+.zig-cache/
+zig-out/
