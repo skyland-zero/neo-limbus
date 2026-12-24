@@ -27,6 +27,12 @@ pub const IID_IDISPATCH: Guid = Guid::new(0x0002_0400, 0, 0, [0xC0, 0, 0, 0, 0, 
 /// `IMsRdpExtendedSettings` (mstscax type library).
 pub const IID_IMSRDP_EXTENDED_SETTINGS: Guid =
     Guid::new(0x302D_8188, 0x0052, 0x4807, [0x80, 0x6A, 0x36, 0x2B, 0x62, 0x8F, 0x9A, 0xC5]);
+/// `IMsRdpClientNonScriptable3`: `put_PromptForCredentials` is vtable slot 19.
+pub const IID_IMSRDP_CLIENT_NON_SCRIPTABLE3: Guid =
+    Guid::new(0xB337_8D90, 0x0728, 0x45C7, [0x8E, 0xD7, 0xB6, 0x15, 0x9F, 0xB9, 0x22, 0x19]);
+/// `IMsRdpClientNonScriptable5`: `put_AllowPromptingForCredentials` is vtable slot 63.
+pub const IID_IMSRDP_CLIENT_NON_SCRIPTABLE5: Guid =
+    Guid::new(0x4F69_96D5, 0xD7B1, 0x412C, [0xB0, 0xFF, 0x06, 0x37, 0x18, 0x56, 0x69, 0x07]);
 
 pub const DISPID_PROPERTYPUT: i32 = -3;
 pub const DISPATCH_METHOD: u16 = 1;
@@ -153,6 +159,17 @@ pub unsafe fn query_interface(obj: *mut c_void, iid: &Guid) -> Result<*mut c_voi
     let mut out: *mut c_void = ptr::null_mut();
     let hr = unsafe { ((*vt).query_interface)(obj, iid, &mut out) };
     if hr < 0 || out.is_null() { Err(hr) } else { Ok(out) }
+}
+
+/// Query-interfaces `unk` for `iid` and calls the `put_` method taking one
+/// `VARIANT_BOOL` at vtable `slot` (0-based, `QueryInterface` = 0).
+pub unsafe fn put_interface_bool(unk: *mut c_void, iid: &Guid, slot: usize, value: bool) -> Result<(), Hresult> {
+    let p = unsafe { query_interface(unk, iid)? };
+    let vt = unsafe { *(p as *const *const *const c_void) };
+    let f: unsafe extern "system" fn(*mut c_void, i16) -> Hresult = unsafe { std::mem::transmute(*vt.add(slot)) };
+    let hr = unsafe { f(p, if value { -1 } else { 0 }) };
+    unsafe { release_com(p) };
+    if hr < 0 { Err(hr) } else { Ok(()) }
 }
 
 pub unsafe fn release_com(obj: *mut c_void) {
@@ -445,4 +462,288 @@ pub fn is_session_active(session: u32) -> bool {
 
 pub fn logoff_session(session: u32) -> bool {
     unsafe { WTSLogoffSession(WTS_CURRENT_SERVER_HANDLE, session, 0) != 0 }
+}
+
+// ---------------------------------------------------------------- localhost RDP certificate trust
+
+#[repr(C)]
+struct CertContext {
+    dw_cert_encoding_type: u32,
+    pb_cert_encoded: *const u8,
+    cb_cert_encoded: u32,
+    p_cert_info: *const u8,
+    h_cert_store: *mut c_void,
+}
+
+#[link(name = "crypt32")]
+unsafe extern "system" {
+    fn CertOpenStore(
+        lpsz_store_provider: *const c_void,
+        dw_encoding_type: u32,
+        h_crypt_prov: usize,
+        dw_flags: u32,
+        lpsz: *const u16,
+    ) -> *mut c_void;
+    fn CertEnumCertificatesInStore(h_cert_store: *mut c_void, p_prev: *const CertContext) -> *const CertContext;
+    fn CertCloseStore(h_cert_store: *mut c_void, dw_flags: u32) -> i32;
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegCreateKeyExW(
+        hkey: isize,
+        subkey: *const u16,
+        reserved: u32,
+        class: *mut c_void,
+        options: u32,
+        sam: u32,
+        sa: *mut c_void,
+        out: *mut isize,
+        disposition: *mut u32,
+    ) -> i32;
+    fn RegSetValueExW(hkey: isize, name: *const u16, reserved: u32, typ: u32, data: *const u8, cb: u32) -> i32;
+    fn RegCloseKey(hkey: isize) -> i32;
+}
+
+#[link(name = "bcrypt")]
+unsafe extern "system" {
+    fn BCryptOpenAlgorithmProvider(ph_algorithm: *mut *mut c_void, psz_algorithm: *const u16, psz_implementation: *const u16, dw_flags: u32) -> i32;
+    fn BCryptGetProperty(h_object: *mut c_void, psz_property: *const u16, pb_output: *mut u8, cb_output: u32, pcb_result: *mut u32, dw_flags: u32) -> i32;
+    fn BCryptCreateHash(h_algorithm: *mut c_void, ph_hash: *mut *mut c_void, pb_hash_object: *mut u8, cb_hash_object: u32, pb_secret: *const u8, cb_secret: u32, dw_flags: u32) -> i32;
+    fn BCryptHashData(h_hash: *mut c_void, pb_input: *const u8, cb_input: u32, dw_flags: u32) -> i32;
+    fn BCryptFinishHash(h_hash: *mut c_void, pb_output: *mut u8, cb_output: u32, dw_flags: u32) -> i32;
+    fn BCryptDestroyHash(h_hash: *mut c_void) -> i32;
+    fn BCryptCloseAlgorithmProvider(h_algorithm: *mut c_void, dw_flags: u32) -> i32;
+}
+
+fn sha256_der(data: &[u8]) -> Option<[u8; 32]> {
+    let alg_name = wide("SHA256");
+    let prop_name = wide("ObjectLength");
+    unsafe {
+        let mut alg: *mut c_void = ptr::null_mut();
+        if BCryptOpenAlgorithmProvider(&mut alg, alg_name.as_ptr(), ptr::null(), 0) != 0 || alg.is_null() {
+            return None;
+        }
+        let mut obj_len: u32 = 0;
+        let mut got: u32 = 0;
+        let ok = BCryptGetProperty(alg, prop_name.as_ptr(), &mut obj_len as *mut u32 as *mut u8, 4, &mut got, 0) == 0 && obj_len > 0;
+        let mut obj = vec![0u8; obj_len as usize];
+        let mut hash: *mut c_void = ptr::null_mut();
+        let ok = ok && BCryptCreateHash(alg, &mut hash, obj.as_mut_ptr(), obj_len, ptr::null(), 0, 0) == 0 && !hash.is_null();
+        let mut out = [0u8; 32];
+        let ok = ok && BCryptHashData(hash, data.as_ptr(), data.len() as u32, 0) == 0 && BCryptFinishHash(hash, out.as_mut_ptr(), 32, 0) == 0;
+        if !hash.is_null() {
+            BCryptDestroyHash(hash);
+        }
+        BCryptCloseAlgorithmProvider(alg, 0);
+        if ok { Some(out) } else { None }
+    }
+}
+
+/// Pre-trusts this machine's Remote Desktop certificate for `localhost`, like
+/// ok-script does: the newest certificate of the machine's "Remote Desktop"
+/// store hashed with SHA-256 goes to
+/// `HKCU\Software\Microsoft\Terminal Server Client\Servers\localhost\CertHash`.
+/// Without it a loopback child-session sign-in can stop at a certificate prompt.
+pub fn ensure_localhost_rdp_cert_trusted() -> Result<[u8; 32], String> {
+    const CERT_STORE_PROV_SYSTEM_W: *const c_void = 10 as *const c_void;
+    const CERT_SYSTEM_STORE_LOCAL_MACHINE: u32 = 0x0002_0000;
+    const CERT_STORE_READONLY_FLAG: u32 = 0x0000_8000;
+    const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const REG_BINARY: u32 = 3;
+
+    let store_name = wide("Remote Desktop");
+    let store = unsafe {
+        CertOpenStore(
+            CERT_STORE_PROV_SYSTEM_W,
+            0,
+            0,
+            CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_READONLY_FLAG,
+            store_name.as_ptr(),
+        )
+    };
+    if store.is_null() {
+        return Err(format!("CertOpenStore(Remote Desktop) failed: {}", std::io::Error::last_os_error()));
+    }
+
+    // Newest certificate by NotAfter (offset 72 in CERT_INFO on x64).
+    let mut best: Option<(u64, [u8; 32])> = None;
+    let mut count = 0usize;
+    let mut ctx = ptr::null::<CertContext>();
+    loop {
+        ctx = unsafe { CertEnumCertificatesInStore(store, ctx) };
+        if ctx.is_null() {
+            break;
+        }
+        count += 1;
+        let c = unsafe { &*ctx };
+        let not_after = if c.p_cert_info.is_null() {
+            0u64
+        } else {
+            unsafe { ptr::read_unaligned((c.p_cert_info as *const u8).add(72) as *const u64) }
+        };
+        if c.pb_cert_encoded.is_null() || c.cb_cert_encoded == 0 {
+            continue;
+        }
+        let der = unsafe { std::slice::from_raw_parts(c.pb_cert_encoded, c.cb_cert_encoded as usize) };
+        if let Some(hash) = sha256_der(der) {
+            if best.map(|(na, _)| not_after > na).unwrap_or(true) {
+                best = Some((not_after, hash));
+            }
+        }
+        // CertEnumCertificatesInStore frees the previous context.
+    }
+    unsafe {
+        CertCloseStore(store, 0);
+    }
+    let (_, digest) = best
+        .ok_or_else(|| format!("Remote Desktop store has {count} certificate(s), none hashed"))?;
+
+    let subkey = wide("Software\\Microsoft\\Terminal Server Client\\Servers\\localhost");
+    let value_name = wide("CertHash");
+    let mut hkey: isize = 0;
+    let rc = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, ptr::null_mut(), 0, KEY_SET_VALUE, ptr::null_mut(), &mut hkey, ptr::null_mut()) };
+    if rc != 0 {
+        return Err(format!("RegCreateKeyExW failed: {rc}"));
+    }
+    let rc = unsafe { RegSetValueExW(hkey, value_name.as_ptr(), 0, REG_BINARY, digest.as_ptr(), digest.len() as u32) };
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    if rc != 0 {
+        return Err(format!("RegSetValueExW(CertHash) failed: {rc}"));
+    }
+    Ok(digest)
+}
+
+/// The name to type into a Windows remote-logon prompt, derived like
+/// ok-script does: Microsoft accounts become `MicrosoftAccount\<email>`, local
+/// accounts `<COMPUTERNAME>\<user>`. Display names (e.g. "jianlin peng") are
+/// rejected by RDP.
+pub fn sign_in_name() -> String {
+    #[repr(C)]
+    struct UserInfo24 {
+        internet_identity: i32,
+        flags: u32,
+        internet_provider_name: *const u16,
+        internet_principal_name: *const u16,
+        user_sid: *mut c_void,
+    }
+    #[link(name = "netapi32")]
+    unsafe extern "system" {
+        fn NetUserGetInfo(servername: *const u16, username: *const u16, level: u32, bufptr: *mut *mut c_void) -> u32;
+        fn NetApiBufferFree(buffer: *mut c_void) -> u32;
+    }
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let computer = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let fallback = format!("{computer}\\{user}");
+    if user.is_empty() {
+        return fallback;
+    }
+    let user_w = wide(&user);
+    let mut buf: *mut c_void = ptr::null_mut();
+    let rc = unsafe { NetUserGetInfo(ptr::null(), user_w.as_ptr(), 24, &mut buf) };
+    if rc != 0 || buf.is_null() {
+        return fallback;
+    }
+    let info = unsafe { &*(buf as *const UserInfo24) };
+    let cstr = |p: *const u16| -> String {
+        if p.is_null() {
+            return String::new();
+        }
+        let mut n = 0usize;
+        while unsafe { *p.add(n) } != 0 {
+            n += 1;
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
+    };
+    let provider = cstr(info.internet_provider_name);
+    let principal = cstr(info.internet_principal_name);
+    unsafe {
+        NetApiBufferFree(buf);
+    }
+    if !provider.is_empty() && !principal.is_empty() {
+        format!("{provider}\\{principal}")
+    } else {
+        fallback
+    }
+}
+
+/// Visible top-level windows `(class, title)`, for diagnostics.
+pub fn visible_top_windows() -> Vec<(String, String)> {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+        fn IsWindowVisible(hwnd: isize) -> i32;
+        fn GetWindowTextW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
+        fn GetClassNameW(hwnd: isize, buf: *mut u16, max: i32) -> i32;
+    }
+    unsafe extern "system" fn cb(hwnd: isize, lparam: isize) -> i32 {
+        if unsafe { IsWindowVisible(hwnd) } == 0 {
+            return 1;
+        }
+        let mut title = [0u16; 256];
+        let mut class = [0u16; 128];
+        let n = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), 256) };
+        let m = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), 128) };
+        let list = unsafe { &mut *(lparam as *mut Vec<(String, String)>) };
+        list.push((
+            String::from_utf16_lossy(&class[..m.max(0) as usize]),
+            String::from_utf16_lossy(&title[..n.max(0) as usize]),
+        ));
+        1
+    }
+    let mut list: Vec<(String, String)> = Vec::new();
+    unsafe {
+        EnumWindows(cb, &mut list as *mut _ as isize);
+    }
+    list
+}
+
+/// Validates `password` for `user`/`domain` against the local logon verifier
+/// (`LOGON32_LOGON_INTERACTIVE`, no profile loaded). Returns `Err(win32)` on
+/// failure. The password is never logged. A failed call counts as one
+/// bad-password attempt, just like an RDP sign-in attempt would.
+pub fn check_logon(user: &str, domain: Option<&str>, password: &str) -> Result<(), u32> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn LogonUserW(
+            username: *const u16,
+            domain: *const u16,
+            password: *const u16,
+            logon_type: u32,
+            logon_provider: u32,
+            token: *mut *mut c_void,
+        ) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CloseHandle(h: *mut c_void) -> i32;
+    }
+    let user_w = wide(user);
+    let domain_w = wide(domain.unwrap_or("."));
+    let password_w = wide(password);
+    let mut token: *mut c_void = ptr::null_mut();
+    // LOGON32_LOGON_INTERACTIVE = 2, LOGON32_PROVIDER_DEFAULT = 0.
+    let ok = unsafe {
+        LogonUserW(
+            user_w.as_ptr(),
+            domain_w.as_ptr(),
+            password_w.as_ptr(),
+            2,
+            0,
+            &mut token,
+        )
+    };
+    if ok != 0 {
+        if !token.is_null() {
+            unsafe {
+                CloseHandle(token);
+            }
+        }
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32)
+    }
 }

@@ -9,11 +9,13 @@ type SessionEvent = {
   notes?: string;
   width?: number;
   height?: number;
+  signInName?: string;
 };
 
 // `neo-aalc.session` is the Windows native component registered by
-// `ext/neo-aalc-native` (`src/rdp.rs`): a child window hosting the RDP ActiveX
-// control in child-session mode (1920x1080 desktop).
+// `ext/neo-aalc-native` (`src/rdp.rs`): hosts the RDP ActiveX control in
+// child-session mode (1920x1080 desktop) over the NSH stage (owned popup
+// tracked to an invisible anchor child, see README).
 const SessionView = nativeComponent<{ viewOnly: boolean; suspended: boolean }, { state: SessionEvent }>(
   "neo-aalc.session",
   { props: ["viewOnly", "suspended"], events: ["state"] },
@@ -70,6 +72,7 @@ function App() {
   const showCreds = signal(false);
   const username = signal("");
   const password = signal("");
+  const signInName = signal("");
 
   const send = (name: string, args?: unknown) => {
     sessionRef?.command(name, args ?? {});
@@ -80,14 +83,45 @@ function App() {
     detail.set(e.detail ?? "");
     notes.set(e.notes ?? "");
     sessionId.set(e.session ?? null);
+    const name = e.signInName ?? "";
+    signInName.set(name);
+    if (name && !username()) username.set(name);
+    // A rejected credential / failed automatic sign-in: keep the in-app form
+    // open (it stays mounted across submit) so the password can be corrected
+    // without a retry loop elsewhere.
+    if (e.state === "error") {
+      password.set("");
+      showCreds.set(true);
+    } else if (e.state === "connecting" || e.state === "logging_in" || e.state === "connected" || e.state === "disconnected") {
+      showCreds.set(false);
+    }
+  };
+
+  const openCreds = () => {
+    if (!username() && signInName()) username.set(signInName());
+    if (!username()) send("sync");
+    showCreds.set(true);
   };
 
   const connect = (withCreds: boolean) => {
     if (withCreds) {
-      send("connect", { user: username(), password: password() });
-      showCreds.set(false);
+      const args = { user: username(), password: password() };
+      // Do not close the form here: the native connect command reports
+      // "connecting" (closes it) or "error" (keeps it open, clears password).
+      send("connect", args);
     } else {
       send("connect", {});
+    }
+  };
+
+  const onConnectClick = () => {
+    // Passwordless CredSSP does not work for a Microsoft account on this
+    // machine (the OS prompt would cover and disable the window), so "连接"
+    // asks for the Windows password once and reuses it for this session.
+    if (password()) {
+      send("connect", { user: username(), password: password() });
+    } else {
+      openCreds();
     }
   };
 
@@ -113,10 +147,10 @@ function App() {
         >
           <Text style={BTN_TEXT}>{manual() ? "手动操作: 开" : "手动操作: 关（仅观看）"}</Text>
         </Button>
-        <Button onPress={() => connect(false)} style={BTN_PRIMARY}>
+        <Button onPress={onConnectClick} style={BTN_PRIMARY}>
           <Text style={BTN_TEXT}>连接</Text>
         </Button>
-        <Button onPress={() => showCreds.set(true)} style={BTN_SECONDARY}>
+        <Button onPress={openCreds} style={BTN_SECONDARY}>
           <Text style={BTN_TEXT}>凭据连接…</Text>
         </Button>
         <Button onPress={() => send("disconnect")} style={BTN_SECONDARY}>
@@ -133,7 +167,7 @@ function App() {
             sessionRef = node;
           }}
           viewOnly={!manual()}
-          suspended={showCreds()}
+          suspended={showCreds() || stage() === "idle" || stage() === "disconnected" || stage() === "error"}
           onState={onState}
           style={{ width: "100%", height: "100%" }}
         />
@@ -162,20 +196,27 @@ function App() {
           <View style={{ width: 460, padding: 20, gap: 10, backgroundColor: "#f8fafc", borderRadius: 10 }}>
             <Text style={{ fontSize: 16, fontWeight: "600", color: "#0f172a" }}>子会话登录凭据（仅本次有效）</Text>
             <Text style={{ fontSize: 12, color: "#475569" }}>
-              {"无密码 CredSSP 失败时使用。本地账户填 skyland，Microsoft 账户填 MicrosoftAccount\\邮箱；密码为 Windows 账户密码，不是 PIN。"}
+              {"默认使用本机专用本地子会话账户（用户名自动填为 计算机名\\aalc）。密码只用于本次连接，不写入磁盘；微软账户请填 MicrosoftAccount\\邮箱（不是 Windows Hello PIN / 6 位数字）。连续输错 10 次会锁定账户 10 分钟。"}
             </Text>
             <Input
               value={username()}
-              placeholder={"用户名，如 <user> 或 MicrosoftAccount\\you@outlook.com"}
+              placeholder={"用户名，如 DESKTOP-XXXX\\aalc 或 MicrosoftAccount\\you@outlook.com"}
               onChange={(e) => username.set(e.value)}
               class="h-[32px] px-2 rounded-[6px] border border-black/10 text-[13px]"
             />
             <Input
               value={password()}
-              placeholder="Windows 账户密码"
+              masked
+              autoFocus
+              autoComplete="current-password"
+              placeholder="账户密码（不是 PIN）"
               onChange={(e) => password.set(e.value)}
+              onSubmit={() => connect(true)}
               class="h-[32px] px-2 rounded-[6px] border border-black/10 text-[13px]"
             />
+            <Text style={{ fontSize: 11, color: "#64748b" }}>
+              {detail() ? `上次失败：${detail()}` : "回车或点「连接子会话」提交"}
+            </Text>
             <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
               <Button onPress={() => showCreds.set(false)} style={BTN_SECONDARY}>
                 <Text style={BTN_TEXT}>取消</Text>
@@ -192,7 +233,7 @@ function App() {
 }
 
 mount(() => (
-  <Window id="main" defaultSize={{ width: 1280, height: 800 }}>
+  <Window id="main" defaultSize={{ width: 1280, height: 800 }} transparent={false}>
     {App}
   </Window>
 ));
