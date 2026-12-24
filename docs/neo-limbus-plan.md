@@ -405,17 +405,28 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 - `nsh.json`：`name: "neo-limbus"`、`id: "com.example.neolimbus"`、依赖 `ext/neo-limbus-native`。
 - `ext/neo-limbus-native/`：crate 改名；`src/preview.rs` 新增 `neo-limbus.preview`（进程管理、stdin/stdout 协议、WGC 抓帧、Direct2D 预览、凭据预检、注销）；`src/win.rs` 保留 `LogonUserW`/WTS/`sign_in_name`；旧 `rdp.rs` 删除（Git 历史保留）。
 - `ext/neo-limbus-viewer/`：`build.zig`、`src/viewer.c`、`src/rdp_shim.c/h`。
-- `App.tsx`：Neo Limbus 控制台（打开/关闭远程窗口、仅观看/手动、注销、应用内凭据表单、2 秒 WGC 预览说明）。
+- `App.tsx`：Neo Limbus 控制台（打开/隐藏/退出远程窗口、仅观看/手动、注销、应用内凭据表单、2 秒 WGC 预览说明、退出 NSH 三选一提示）。
 - `App.test.tsx`：headless 标题测试；`nsh check`、`nsh test`（1 passed）通过。
-- 验证：viewer 连接 `DESKTOP-E34833H\aalc` 子会话，`state=connected session=2`；`windows-capture` 探针成功抓到子会话桌面。
+- 验证：viewer 连接 `DESKTOP-E34833H\aalc` 子会话，`state=connected session=2/3`；`windows-capture` 探针成功抓到子会话桌面。
 
 ### 12.4 端到端验证结果
 
-- NSH 打开远程窗口、应用内凭据（`DESKTOP-E34833H\aalc`）、舞台预览、session=2：通过。
-- WGC 抓取到的预览为 1284x722 源（已裁掉 16:9 之外的标题栏），缩到 480x269，Direct2D 居中显示（letterbox）。
-- 关闭远程窗口（NSH 按钮）与直接关闭 viewer 窗口：viewer 退出、状态更新、WGC 停止、保留最后一帧。
-- 重新打开：新进程/新控件自动解锁已锁定子会话；WGC 恢复出帧。
-- 远程窗口被 NSH 完全遮挡时，WGC 仍能抓到 RDP 桌面（独立探针确认）。
-- 注销子会话：非提权 `WTSLogoffSession` 返回 Win32 5，界面提示“需要管理员”，预览继续刷新。
-- 关闭 NSH 主窗口：`nsh run` 正常退出，viewer 进程不残留。
-- 待办：子会话显示器休眠时预览初始为黑，需要手动模式在 viewer 里点击唤醒（后续 agent 可提供不受此影响的预览源）。
+- NSH 打开远程窗口、应用内凭据（`DESKTOP-E34833H\aalc`）、舞台预览：通过。
+- WGC 抓取到的预览缩到 480x269，Direct2D letterbox 显示；`position: absolute` 填满舞台。
+- 隐藏远程窗口：viewer 移到 NSH 客户区内、置底；RDP 保持连接；WGC 仍被抓取，子会话里打开记事本后预览帧继续增加。
+- 打开远程窗口：viewer 恢复到保存位置（1268,646,2572,1430）并前台。
+- 退出远程窗口：viewer 退出；session 3 的 explorer/dwm/Notepad 仍在；NSH 显示“远程窗口已退出（游戏继续）”，预览暂停。
+- 重开/`sync`：仍在运行的 session 3 被报告，新 viewer 能连回同一子会话。
+- 关闭 NSH 主窗口：三选一提示；保持挂机 → NSH 最小化、viewer 移到屏外、游戏继续；恢复 NSH 后 viewer 自动回到 NSH 后面，预览恢复。
+- 停止并注销（NSH 未提权）：按预期显示“需要管理员权限”，应用保留。
+- 管理员辅助脚本 `logoff 3`：65 个进程清零，UU远程/向日葵的子会话实例随之退出。
+- 关闭 viewer/NSH 后无残留进程。
+
+### 12.5 M1 生命周期结论与待办
+
+- 关闭 viewer ≠ 注销：子会话、游戏和后续 agent 继续；只有显式“注销子会话”才结束。
+- viewer 的 X/最小化按钮都 park，不退出；只有 NSH 的 `quit` 真正结束 viewer。
+- NSH 退出提示：保持挂机（最小化）/ 停止并注销 / 取消；窄窗口下提示框 `maxWidth: 92%`，按钮换行。
+- 未直接跑通：NSH 以管理员运行时“停止并注销”成功退出的完整 UI 路径；当前已验证未提权报错路径，以及外部管理员 `logoff` 成功。Phase 5 agent 从子会话内注销后再补。
+- 只要子会话保持登录，UU远程/向日葵可能驻留并连接到它；不为此停用 `GameViewerService`（主桌面的 UU远程仍需要），显式注销即可。
+- 待办：子会话显示器休眠时预览初始为黑（agent 后续可提供不受影响的预览源）；agent 启动/IPC/截图/输入尚未实现。

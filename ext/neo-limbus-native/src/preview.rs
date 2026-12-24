@@ -368,7 +368,9 @@ impl PreviewView {
         Ok(())
     }
 
-    fn close_viewer(&mut self) {
+    /// Stops the viewer process and WGC capture. The child session is left
+    /// running: closing the viewer only disconnects RDP, and the game goes on.
+    fn stop_viewer(&mut self) -> bool {
         let had_viewer = self.child.borrow().is_some();
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.alive.store(false, Ordering::SeqCst);
@@ -391,9 +393,12 @@ impl PreviewView {
         if let Some(control) = self.capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = control.stop();
         }
-        self.session.store(-1, Ordering::SeqCst);
-        if had_viewer {
-            self.emit("disconnected", Some("远程窗口已关闭"), None);
+        had_viewer
+    }
+
+    fn close_viewer(&mut self) {
+        if self.stop_viewer() {
+            self.emit("closed", Some("远程窗口已退出；游戏仍在子会话中运行，预览暂停"), None);
         }
     }
 
@@ -463,12 +468,18 @@ impl PreviewView {
             id if id >= 0 => id as u32,
             _ => win::child_session_id().unwrap_or(0),
         };
-        if child != 0 && win::logoff_session(child) {
+        if child == 0 {
+            self.session.store(-1, Ordering::SeqCst);
+            self.stop_viewer();
+            self.emit("logged_off", Some("没有活动的子会话，已退出"), None);
+        } else if win::logoff_session(child) {
             log(&format!("WTSLogoffSession({child}) ok"));
-            self.close_viewer();
+            self.session.store(-1, Ordering::SeqCst);
+            self.stop_viewer();
+            self.emit("logged_off", Some("子会话已注销"), None);
         } else {
             self.emit(
-                "connected",
+                "logoff_failed",
                 Some("注销子会话需要管理员权限（当前进程未提权）：请以管理员身份运行本应用，或在子会话内注销。"),
                 None,
             );
@@ -572,6 +583,10 @@ fn read_viewer(
                     );
                 }
             }
+            Some("view") => {
+                let view = event.get("view").and_then(JsonValue::as_str).unwrap_or("shown");
+                ctx.emit("view", json!({"view": view}));
+            }
             Some("state") => {
                 let state = event.get("state").and_then(JsonValue::as_str).unwrap_or("error");
                 let detail = event.get("detail").and_then(JsonValue::as_str);
@@ -596,16 +611,16 @@ fn read_viewer(
             Some("closed") => {
                 saw_closed = true;
                 log("viewer closed");
-                session.store(-1, Ordering::SeqCst);
                 if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
                     let _ = control.stop();
                 }
+                let child = session.load(Ordering::Relaxed);
                 ctx.emit(
                     "state",
                     json!({
                         "state": "closed",
-                        "detail": "远程窗口已关闭",
-                        "session": JsonValue::Null,
+                        "detail": "远程窗口已退出；游戏仍在子会话中运行，预览暂停",
+                        "session": if child >= 0 { JsonValue::from(child) } else { JsonValue::Null },
                         "notes": "viewer not running",
                         "signInName": win::sign_in_name(),
                         "width": DESKTOP_WIDTH,
@@ -619,16 +634,16 @@ fn read_viewer(
     }
     log("viewer stdout closed");
     if !saw_closed && alive.load(Ordering::Relaxed) && generation.load(Ordering::Relaxed) == my_generation {
-        session.store(-1, Ordering::SeqCst);
         if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = control.stop();
         }
+        let child = session.load(Ordering::Relaxed);
         ctx.emit(
             "state",
             json!({
                 "state": "closed",
-                "detail": "远程窗口进程已退出",
-                "session": JsonValue::Null,
+                "detail": "远程窗口进程已退出；游戏仍在子会话中运行，预览暂停",
+                "session": if child >= 0 { JsonValue::from(child) } else { JsonValue::Null },
                 "notes": "viewer not running",
                 "signInName": win::sign_in_name(),
                 "width": DESKTOP_WIDTH,
@@ -710,6 +725,10 @@ impl NativeComponent for PreviewView {
                 self.connect(user, password);
             }
             "close" | "disconnect" => self.close_viewer(),
+            "park" => {
+                let offscreen = args.get("offscreen").and_then(JsonValue::as_bool).unwrap_or(false);
+                self.send(json!({"cmd":"park", "offscreen": offscreen}));
+            }
             "viewOnly" => {
                 let on = args.get("on").and_then(JsonValue::as_bool).unwrap_or(true);
                 self.view_only(on);
@@ -717,11 +736,17 @@ impl NativeComponent for PreviewView {
             "focus" => {
                 self.send(json!({"cmd":"focus"}));
             }
-            "show" => {
-                self.send(json!({"cmd":"show"}));
+            "show" | "restore" => {
+                self.send(json!({"cmd":"restore"}));
             }
             "logoff" => self.logoff(),
-            "sync" => self.emit("idle", None, None),
+            "sync" => match win::child_session_id() {
+                Some(child) => {
+                    self.session.store(child as i64, Ordering::SeqCst);
+                    self.emit("closed", Some("远程窗口未打开；子会话仍在运行"), None);
+                }
+                None => self.emit("idle", None, None),
+            },
             _ => {}
         }
     }

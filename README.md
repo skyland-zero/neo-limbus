@@ -8,7 +8,8 @@ NSH（0.10）TSX + Rust 原生组件的 Windows 试验项目：**NSH 只做控�
 
 ```
 NSH（App.tsx + ext/neo-limbus-native）
-├─ 控制台：打开/关闭远程窗口、仅观看/手动、注销、凭据
+├─ 控制台：打开/隐藏/退出远程窗口、仅观看/手动、注销、凭据
+├─ 退出 NSH：提示“保持挂机（最小化）/ 停止并注销 / 取消”
 ├─ 舞台：neo-limbus.preview（Rust）
 │   ├─ 启动/驱动 neo-limbus-viewer.exe（stdin/stdout JSON 行）
 │   ├─ 收到 viewer 的 HWND 后用 WGC 抓窗口（约 2s 一帧）
@@ -19,8 +20,9 @@ neo-limbus-viewer.exe（Zig build → C 源码）
 ├─ 普通顶窗 WS_OVERLAPPEDWINDOW（无 WS_EX_NOREDIRECTIONBITMAP）
 ├─ AtlAxWin 真子窗口 + MsRdpClient9NotSafeForScripting
 ├─ ConnectToChildSession=true，1920×1080，凭据弹窗禁用
-├─ 进程只连一次；quit/关窗时 Disconnect 后直接退出（不 DestroyWindow）
-└─ stdout: ready / window{hwnd} / state / closed
+├─ 进程只连一次；quit 时 Disconnect 后直接退出（不 DestroyWindow）
+├─ 关窗/最小化只“park”：移到 NSH 客户区内、z-order 底部（RDP 保持连接）
+└─ stdout: ready / window{hwnd} / view / state / closed
 ```
 
 ## 构建与运行
@@ -46,7 +48,8 @@ stdin（NSH → viewer）：
 {"cmd":"connect","user":"MicrosoftAccount\\you@outlook.com","password":"..."}
 {"cmd":"connect"}
 {"cmd":"viewOnly","on":true}
-{"cmd":"focus"} {"cmd":"show"} {"cmd":"hide"}
+{"cmd":"focus"} {"cmd":"show"|"restore"} {"cmd":"park"}
+{"cmd":"park","offscreen":true}
 {"cmd":"preview"}      // 兼容；帧实际由 NSH 的 WGC 抓
 {"cmd":"quit"}
 ```
@@ -56,13 +59,17 @@ stdout（viewer → NSH）：
 ```json
 {"event":"ready"}
 {"event":"window","hwnd":123456}
-{"event":"state","state":"connecting|connected|logging_in|disconnected|error","reason":0,"detail":null,"session":2}
+{"event":"view","view":"shown|parked|offscreen"}
+{"event":"state","state":"connecting|connected|logging_in|disconnected|error","reason":0,"detail":null,"session":3}
 {"event":"closed"}
 ```
 
 - `connect` 不带凭据时先尝试自动登录；失败由 NSH 打开应用内凭据表单。
-- `quit` / 关闭 viewer 窗口 / NSH 退出（stdin EOF）→ `Disconnect()` 并退出进程；每次打开都是新进程、新控件（新控件才能自动解锁已锁定的子会话）。
+- `park`：把 viewer 移到 NSH 客户区内、置底，window 仍可见/合成，WGC 继续出帧；NSH 最小化时 viewer 自动移到屏外（`offscreen`），RDP 连接和游戏进程保持。关窗/X/最小化按钮都走 park，不会退出进程。
+- `quit`：只由 NSH 的“退出远程窗口”发送；`Disconnect()` 后进程退出，子会话和游戏继续（预览暂停）。重新打开会新起 process/控件并连回同一子会话。
+- `show` / `restore`：把 viewer 恢复到 park 前保存的位置并前台；如果 NSH 已最小化，viewer 会由 park 跟随逻辑在恢复后重新停回 NSH 后面。
 - 进程内**不** `DestroyWindow` RDP 控件：会触发控件 RPC 线程 `0xc000041d`；交给进程退出回收。
+- `neo-limbus.preview` 额外把 `sync` 时仍存在的子会话报告为 `closed` + `session`，重开 NSH 也能显示“游戏继续”。
 
 ## 为什么预览用 WGC
 
@@ -70,6 +77,8 @@ RDP ActiveX 的画面是 DirectX 渲染：`PrintWindow(..., 3)`、`WM_PRINTCLIEN
 
 - 抓帧间隔 2s；WGC 是“有变化才出帧”，空闲时预览保持最后一帧。
 - 预览缩到 480 宽（保持比例），Direct2D `B8G8R8A8_UNORM` + `ALPHA_MODE_IGNORE` 绘制并 letterbox。
+- **隐藏远程窗口时 viewer 不是 SW_HIDE，而是移到 NSH 客户区内、置底**：窗口仍可见/合成，WGC 能抓到被完全遮挡的 RDP 画面（实测在隐藏状态下，子会话里打开记事本，预览帧继续增加）。
+- NSH 最小化时 viewer 自动移到虚拟屏幕外；此时 RDP 表面不更新（预览会黑/停留），但 NSH 不可见；恢复 NSH 后 viewer 会自动移回 NSH 后面，预览恢复（实测）。
 - 子会话显示器休眠时初始画面可能是黑的：在远程窗口里切“手动操作”点一下即可唤醒。
 
 ## 账户与凭据
@@ -82,25 +91,29 @@ RDP ActiveX 的画面是 DirectX 渲染：`PrintWindow(..., 3)`、`WM_PRINTCLIEN
 
 ## 已验证（2026-12-24）
 
-- `zig build` 成功；viewer 连接 `DESKTOP-E34833H\aalc` 子会话（1920×1080），`state=connected session=2`。
-- `windows-capture` 探针从 viewer HWND 抓到完整子会话桌面（壁纸、任务栏、Tailscale 窗口），说明 WGC 路径可行。
+- `zig build` 成功；viewer 连接 `DESKTOP-E34833H\aalc` 子会话（1920×1080），`state=connected session=2/3`。
+- `windows-capture` 探针从 viewer HWND 抓到完整子会话桌面（壁纸、任务栏、Tailscale/Notepad），说明 WGC 路径可行。
 - NSH 端到端：
   - 打开远程窗口 → viewer 进程启动 → `neo-limbus.preview` 收到 HWND 并启动 WGC；
-  - 应用内凭据表单提交（`LogonUserW` 预检通过）→ 舞台显示子会话桌面，状态“子会话已连接”，session=2；
-  - 远程窗口被 NSH 完全遮挡时，WGC 仍能抓到 RDP 画面（探针实测桌面完整）；
-  - 关闭远程窗口（NSH 按钮）→ viewer 退出、预览保留最后一帧、状态“远程窗口已关闭”；
-  - 直接关闭 viewer 窗口（WM_CLOSE）→ NSH 感知 `closed` 并停止 WGC；
-  - 重新打开 → 新 viewer/新控件自动解锁已锁定的子会话（session=2），WGC 恢复出帧；
-  - 子会话显示器休眠时 WGC 抓到黑屏；在 viewer 里点一下（手动模式）唤醒后恢复正常画面；
-  - 注销子会话（未提权）→ 返回 Win32 5，界面提示“注销子会话需要管理员权限”，预览继续刷新；
-  - 关闭 NSH 主窗口 → `nsh run` 正常退出，viewer 进程不残留。
-- 预览帧裁掉 viewer 标题栏（16:9），480×269；Direct2D letterbox 显示。
+  - 应用内凭据表单提交（`LogonUserW` 预检通过）→ 舞台显示子会话桌面，状态“子会话已连接”；
+  - **隐藏远程窗口** → viewer 移到 NSH 客户区内、置底；舞台预览继续刷新；用计划任务在 session 3 打开记事本，预览帧 `seq` 继续增加；
+  - **打开远程窗口** → viewer 恢复到保存的位置（1268,646,2572,1430）并前台；
+  - **退出远程窗口** → viewer 进程退出，session 3 的 explorer/dwm/Notepad 仍在；NSH 显示“远程窗口已退出（游戏继续）”，session=3，预览暂停；
+  - 重开 NSH/重连 viewer → `sync` 能报告仍在运行的 session 3；新 viewer 连回同一子会话；
+  - 关闭 NSH 主窗口 → 退出提示（保持挂机/停止并注销/取消）；选“保持挂机”后 NSH 最小化、viewer 移到屏外、游戏继续；恢复 NSH 后 viewer 自动回到 NSH 后面，预览恢复；
+  - “停止并注销”在 NSH 未提权时按预期显示“需要管理员权限”，应用不退出；
+  - 管理员辅助脚本执行 `logoff 3`：65 个进程清零、会话消失；UU远程/向日葵的子会话实例随之退出；
+  - 关闭 viewer/NSH 后无残留进程。
+- 预览缩到 480×269；Direct2D letterbox 显示；`position: absolute` 填满舞台，窗口较矮时按高度 letterbox。
+- 退出提示在窄窗口下使用 `maxWidth: 92%` 和按钮换行，未再被裁切。
 
 ## 已知限制 / 待办
 
 - WGC 无变化不出帧；子会话显示器休眠时初始预览可能是黑的（在 viewer 手动模式下点一下唤醒）。后续子会话 agent 可提供定时预览源。
-- 非提权进程 `WTSLogoffSession` 结束另一用户会话会返回 Win32 5；界面提示“需要管理员”。
-- 关闭 viewer 用 `Disconnect` + 进程退出；不要在进程内销毁 RDP 控件窗口。
+- NSH 最小化时 viewer 在屏外，WGC 会停止/黑帧；恢复 NSH 后自动回位并恢复，但恢复瞬间可能短暂黑一下。
+- 非提权进程 `WTSLogoffSession` 结束另一用户会话会返回 Win32 5；界面提示“需要管理员”。成功注销路径需要 NSH 以管理员运行（或等子会话 agent 从内部注销）。
+- **只要子会话保持登录，网易 UU远程（`GameViewerServer.exe`）和向日葵（`AweSun.exe`）可能自动驻留/被客户端连到该子会话**。如果 UU远程 也用于主桌面，不要为此停用 `GameViewerService`；显式注销子会话即可清除。挂机时避免 UU远程同时操作子会话。
+- 退出 NSH 选“保持挂机”目前只是最小化 NSH（viewer 屏外）；真正退出 NSH 且游戏继续需要 Phase 5 agent 接管预览/唤醒。
 - 自动化 agent（子会话内 `ScreenDC`/`PrintWindow` + `SendInput`、计划任务启动、IPC）尚未实现。
 
 ## 前置条件（与 ok-script 子会话一致）

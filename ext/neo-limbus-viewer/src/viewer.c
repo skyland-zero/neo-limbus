@@ -9,16 +9,24 @@
  *
  * stdin  commands: {"cmd":"connect","user":"...","password":"..."}
  *                  {"cmd":"viewOnly","on":true}
- *                  {"cmd":"focus"} {"cmd":"show"} {"cmd":"hide"}
+ *                  {"cmd":"focus"} {"cmd":"show"|"restore"} {"cmd":"park"}
  *                  {"cmd":"preview"}  (accepted, no effect: NSH captures)
  *                  {"cmd":"quit"}
  * stdout events:   {"event":"ready"}
  *                  {"event":"window","hwnd":N}
+ *                  {"event":"view","view":"shown"|"parked"|"offscreen"}
  *                  {"event":"state","state":"...","reason":N,"detail":null,"session":N}
  *                  {"event":"closed"}
+ *
+ * Close and minimize park the window behind the NSH console (inside its client
+ * area, at the bottom of the z-order) instead of hiding it: the RDP session
+ * stays connected (the game keeps running), and WGC can still capture the
+ * composed window. While NSH is minimized the viewer waits off-screen. `quit`
+ * is the only way to end the viewer; NSH sends it.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <tlhelp32.h>
 #include <objbase.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -41,6 +49,12 @@ static RdpControl *g_rdp = NULL;
 static int g_view_only = 1;
 static int g_quit = 0;
 static int g_closed_sent = 0;
+static int g_parked = 0;
+static int g_saved_maximized = 0;
+static int g_saved_valid = 0;
+static RECT g_saved_rect;
+static HWND g_cover = NULL;
+static int g_park_mode = 0; /* 0 shown, 1 under NSH, 2 off-screen */
 static FILE *g_log = NULL;
 static CRITICAL_SECTION g_io_lock;
 static int g_lock_ready = 0;
@@ -168,6 +182,13 @@ static void emit_state(const char *state, const char *detail, long reason) {
     out_line(line);
 }
 
+static void emit_view(const char *view) {
+    if (!g_hwnd || g_quit) return;
+    char line[96];
+    snprintf(line, sizeof line, "{\"event\":\"view\",\"view\":\"%s\"}", view);
+    out_line(line);
+}
+
 static WCHAR *utf8_to_wstr(const char *s, WCHAR *out, size_t cap) {
     out[0] = 0;
     if (!s || !s[0]) return out;
@@ -269,6 +290,195 @@ static void apply_view_only(void) {
     } else {
         SetFocus(g_ax);
     }
+}
+
+/* ---------------------------------------------------------- park support */
+
+static DWORD parent_process_id(void) {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof pe);
+    pe.dwSize = sizeof pe;
+    DWORD me = GetCurrentProcessId();
+    DWORD parent = 0;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (pe.th32ProcessID == me) {
+                parent = pe.th32ParentProcessID;
+                break;
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return parent;
+}
+
+struct CoverSearch {
+    DWORD pid;
+    HWND found;
+};
+
+static BOOL CALLBACK cover_cb(HWND hwnd, LPARAM lparam) {
+    struct CoverSearch *s = (struct CoverSearch *)lparam;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != s->pid) return TRUE;
+    WCHAR cls[128];
+    if (!GetClassNameW(hwnd, cls, ARRAY_LEN(cls))) return TRUE;
+    if (wcscmp(cls, L"NshWindow") != 0) return TRUE;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER) != NULL) return TRUE;
+    s->found = hwnd;
+    return FALSE;
+}
+
+static HWND find_cover_window(void) {
+    if (g_cover && IsWindow(g_cover)) return g_cover;
+    DWORD parent = parent_process_id();
+    if (!parent) return NULL;
+    struct CoverSearch s;
+    s.pid = parent;
+    s.found = NULL;
+    EnumWindows(cover_cb, (LPARAM)&s);
+    g_cover = s.found;
+    if (g_cover) log_msg("park cover: NshWindow hwnd=%p", (void *)g_cover);
+    return g_cover;
+}
+
+static int cover_usable(void) {
+    return g_cover && IsWindow(g_cover) && IsWindowVisible(g_cover) && !IsIconic(g_cover);
+}
+
+static void set_park_mode(int mode) {
+    if (g_park_mode == mode) return;
+    g_park_mode = mode;
+    if (mode == 1) emit_view("parked");
+    else if (mode == 2) emit_view("offscreen");
+}
+
+/*
+ * The RDP surface stops updating when the window is entirely off-screen.
+ * While the NSH window is visible, tuck the viewer inside its client area and
+ * at the bottom of the z-order: fully occluded but composed, so WGC keeps
+ * capturing the live child session. If NSH is minimized, move off-screen.
+ */
+static void place_under_cover(void) {
+    RECT cr;
+    POINT org = { 0, 0 };
+    if (!GetClientRect(g_cover, &cr)) return;
+    if (!ClientToScreen(g_cover, &org)) return;
+    int margin = 6;
+    int w = cr.right - 2 * margin;
+    int h = cr.bottom - 2 * margin;
+    if (w < 480) w = 480;
+    if (h < 320) h = 320;
+    int x = org.x + margin;
+    int y = org.y + margin;
+    RECT cur;
+    if (!GetWindowRect(g_hwnd, &cur)) return;
+    if (cur.left == x && cur.top == y && cur.right - cur.left == w && cur.bottom - cur.top == h) {
+        return;
+    }
+    if (!SetWindowPos(g_hwnd, HWND_BOTTOM, x, y, w, h, SWP_NOACTIVATE)) {
+        log_msg("park under cover: SetWindowPos failed: %lu", GetLastError());
+        return;
+    }
+    log_msg("viewer under NSH at %d,%d %dx%d", x, y, w, h);
+}
+
+static void place_offscreen(void) {
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    if (vw <= 0) vw = GetSystemMetrics(SM_CXSCREEN);
+    RECT cur;
+    if (!GetWindowRect(g_hwnd, &cur)) return;
+    int w = cur.right - cur.left;
+    int h = cur.bottom - cur.top;
+    if (w <= 0 || h <= 0) return;
+    int x = vx + vw + 16;
+    int y = vy + 16;
+    if (cur.left == x && cur.top == y) return;
+    if (!SetWindowPos(g_hwnd, HWND_BOTTOM, x, y, w, h, SWP_NOACTIVATE)) {
+        log_msg("park off-screen: SetWindowPos failed: %lu", GetLastError());
+        return;
+    }
+    log_msg("viewer off-screen at %d,%d", x, y);
+}
+
+static void follow_park(void) {
+    if (!g_parked || g_quit) return;
+    if (!g_cover || !IsWindow(g_cover)) g_cover = find_cover_window();
+    if (cover_usable()) {
+        place_under_cover();
+        set_park_mode(1);
+    } else {
+        place_offscreen();
+        set_park_mode(2);
+    }
+}
+
+static void park_window(int offscreen) {
+    if (!g_hwnd || g_quit) return;
+    if (!g_parked) {
+        if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+        if (IsZoomed(g_hwnd)) {
+            g_saved_maximized = 1;
+            ShowWindow(g_hwnd, SW_RESTORE);
+        } else {
+            g_saved_maximized = 0;
+        }
+
+        RECT rect;
+        if (!GetWindowRect(g_hwnd, &rect)) {
+            log_msg("park: GetWindowRect failed: %lu", GetLastError());
+            return;
+        }
+        int w = rect.right - rect.left;
+        int h = rect.bottom - rect.top;
+        if (w <= 0 || h <= 0) return;
+        g_saved_rect = rect;
+        g_saved_valid = 1;
+        g_parked = 1;
+        g_cover = find_cover_window();
+        if (g_cover) {
+            log_msg("viewer parking (saved %ld,%ld,%ld,%ld max=%d)",
+                    (long)rect.left, (long)rect.top, (long)rect.right, (long)rect.bottom,
+                    g_saved_maximized);
+        } else {
+            log_msg("viewer parking without an NSH cover (saved %ld,%ld,%ld,%ld max=%d)",
+                    (long)rect.left, (long)rect.top, (long)rect.right, (long)rect.bottom,
+                    g_saved_maximized);
+        }
+    }
+    if (offscreen || !cover_usable()) {
+        place_offscreen();
+        set_park_mode(2);
+    } else {
+        place_under_cover();
+        set_park_mode(1);
+    }
+}
+
+static void restore_window(void) {
+    if (!g_hwnd || g_quit) return;
+    if (g_parked && g_saved_valid) {
+        int w = g_saved_rect.right - g_saved_rect.left;
+        int h = g_saved_rect.bottom - g_saved_rect.top;
+        SetWindowPos(g_hwnd, NULL, g_saved_rect.left, g_saved_rect.top, w, h,
+                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        ShowWindow(g_hwnd, g_saved_maximized ? SW_MAXIMIZE : SW_SHOWNORMAL);
+    } else {
+        ShowWindow(g_hwnd, SW_SHOW);
+        if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
+    }
+    g_parked = 0;
+    g_park_mode = 0;
+    SetForegroundWindow(g_hwnd);
+    if (!g_view_only && g_ax) SetFocus(g_ax);
+    log_msg("viewer shown");
+    emit_view("shown");
 }
 
 static void begin_connect(const WCHAR *user, const WCHAR *password) {
@@ -430,15 +640,17 @@ static void handle_command(char *line) {
         log_msg("viewOnly=%d", g_view_only);
         apply_view_only();
     } else if (!strcmp(cmd, "focus")) {
+        if (g_parked) {
+            log_msg("focus ignored: viewer is parked");
+            return;
+        }
         SetForegroundWindow(g_hwnd);
         if (!g_view_only && g_ax) SetFocus(g_ax);
-    } else if (!strcmp(cmd, "show")) {
-        ShowWindow(g_hwnd, SW_SHOW);
-        if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
-        SetForegroundWindow(g_hwnd);
-        if (!g_view_only && g_ax) SetFocus(g_ax);
-    } else if (!strcmp(cmd, "hide")) {
-        ShowWindow(g_hwnd, SW_HIDE);
+    } else if (!strcmp(cmd, "show") || !strcmp(cmd, "restore")) {
+        restore_window();
+    } else if (!strcmp(cmd, "park") || !strcmp(cmd, "hide")) {
+        int offscreen = json_get_bool(line, "offscreen", 0);
+        park_window(offscreen);
     } else if (!strcmp(cmd, "preview")) {
         /* Frames come from NSH's Windows Graphics Capture of this window. */
         log_msg("preview is captured by NSH (WGC); nothing to do");
@@ -463,11 +675,23 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
             }
             return 0;
         case WM_TIMER:
-            if (wparam == TIMER_STATE) poll_state();
+            if (wparam == TIMER_STATE) {
+                poll_state();
+                follow_park();
+            }
             return 0;
         case WM_CLOSE:
-            request_quit();
+            /* Closing the window only parks it: the RDP session and the game
+             * keep running. NSH sends `quit` to end the viewer. */
+            park_window(0);
             return 0;
+        case WM_SYSCOMMAND:
+            /* Minimizing would stop WGC frames; park behind NSH instead. */
+            if ((wparam & 0xfff0) == SC_MINIMIZE) {
+                park_window(0);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_APP_COMMAND: {
             char *line = (char *)lparam;
             if (line) {
@@ -573,7 +797,7 @@ int main(void) {
     int y = work.top + ((work.bottom - work.top) - win_h) / 2;
 
     g_hwnd = CreateWindowExW(
-        0, L"NeoLimbusViewer", L"Neo Limbus · 子会话",
+        WS_EX_TOOLWINDOW, L"NeoLimbusViewer", L"Neo Limbus · 子会话",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         x, y, win_w, win_h,
         NULL, NULL, GetModuleHandleW(NULL), NULL);
@@ -606,6 +830,7 @@ int main(void) {
 
     out_line("{\"event\":\"ready\"}");
     emit_window();
+    emit_view("shown");
     log_msg("ready: hwnd=%p ax=%p", (void *)g_hwnd, (void *)g_ax);
 
     HANDLE reader = CreateThread(NULL, 0, stdin_reader, NULL, 0, NULL);
