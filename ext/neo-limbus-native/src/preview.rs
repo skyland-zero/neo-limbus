@@ -528,6 +528,7 @@ fn read_viewer(
     my_generation: u64,
 ) {
     let reader = BufReader::new(stdout);
+    let mut saw_closed = false;
     for line in reader.lines() {
         let Ok(line) = line else { break };
         let line = line.trim();
@@ -593,6 +594,7 @@ fn read_viewer(
                 ctx.emit("state", payload);
             }
             Some("closed") => {
+                saw_closed = true;
                 log("viewer closed");
                 session.store(-1, Ordering::SeqCst);
                 if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -616,6 +618,24 @@ fn read_viewer(
         }
     }
     log("viewer stdout closed");
+    if !saw_closed && alive.load(Ordering::Relaxed) && generation.load(Ordering::Relaxed) == my_generation {
+        session.store(-1, Ordering::SeqCst);
+        if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = control.stop();
+        }
+        ctx.emit(
+            "state",
+            json!({
+                "state": "closed",
+                "detail": "远程窗口进程已退出",
+                "session": JsonValue::Null,
+                "notes": "viewer not running",
+                "signInName": win::sign_in_name(),
+                "width": DESKTOP_WIDTH,
+                "height": DESKTOP_HEIGHT,
+            }),
+        );
+    }
 }
 
 impl NativeComponent for PreviewView {
