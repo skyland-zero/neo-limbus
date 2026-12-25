@@ -127,6 +127,27 @@ pub fn scanTaskDefs(alloc: std.mem.Allocator, io: std.Io, root: []const u8) ![]a
     return out.toOwnedSlice(alloc);
 }
 
+const CancelWatch = struct {
+    ctx: *context_mod.Context,
+    vm: *lua_vm_mod.Vm,
+    done: *std.atomic.Value(u32),
+};
+
+fn cancelWatchMain(w: CancelWatch) void {
+    while (w.done.load(.acquire) == 0) {
+        if (w.ctx.isCancelled()) {
+            // Keep re-cancelling every 50ms until the runner exits, in case
+            // another call_entry started after the first cancellation.
+            while (w.done.load(.acquire) == 0) {
+                w.vm.cancel();
+                _ = w.ctx.sleepMs(50);
+            }
+            return;
+        }
+        _ = w.ctx.sleepMs(50);
+    }
+}
+
 pub const RunContext = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -285,6 +306,17 @@ pub fn runTask(
         return .fault;
     };
     defer vm.deinit();
+
+    // Cooperative cancel watchdog: ctx.isCancelled() may flip while Lua is stuck
+    // inside a long-running step() call; vm.cancel() installs an async hook that
+    // raises from the Lua VM even in tight loops.
+    var watch_done = std.atomic.Value(u32).init(0);
+    const watch = CancelWatch{ .ctx = ctx, .vm = &vm, .done = &watch_done };
+    const watch_th = std.Thread.spawn(.{ .stack_size = 256 * 1024 }, cancelWatchMain, .{watch}) catch null;
+    defer {
+        watch_done.store(1, .release);
+        if (watch_th) |t| t.join();
+    }
 
     // Bind dummy lanes so out_ret works cleanly.
     var out_i: [16]i32 = @splat(0);

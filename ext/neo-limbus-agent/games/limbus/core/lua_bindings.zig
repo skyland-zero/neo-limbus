@@ -47,8 +47,8 @@ pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *aalc_mo
 
 pub fn destroyTaskHost(th: *TaskHost) void {
     th.engine.mutex.lockUncancelable(th.io);
-    defer th.engine.mutex.unlock(th.io);
     th.engine.releaseAllRefs();
+    th.engine.mutex.unlock(th.io);
     if (th.opts_json.len > 0) th.allocator.free(th.opts_json);
     if (th.model.len > 0) th.allocator.free(th.model);
     if (th.yolo) |y| y.deinit();

@@ -4,3 +4,5 @@ target/
 zig-out/
 
 ext/neo-limbus-agent/zig-pkg/
+__pycache__/
+tools/aalc_bridge/__pycache__/

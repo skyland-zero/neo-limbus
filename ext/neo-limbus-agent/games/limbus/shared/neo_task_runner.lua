@@ -180,7 +180,11 @@ function M.make(spec)
             ok, err = pcall(entry)
         end
         restore()
-        if not ok then error(err, 0) end
+        if not ok then
+            if Auto and Auto.log then pcall(Auto.log, "error", "entry threw: " .. tostring(err)) end
+            error(err, 0)
+        end
+        if Auto and Auto.log then pcall(Auto.log, "debug", "entry returned: " .. tostring(err)) end
 
         if type(spec.post) == "function" then
             spec.post(opts)
@@ -214,7 +218,7 @@ function M.make(spec)
             state = 1
             finished = true
         end
-        if state == 1 or state == 2 or state == 3 then return 1 end
+        -- start() contract: 0 = launched; step() reports done/failed/cancelled.
         return 0
     end
 

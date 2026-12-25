@@ -718,8 +718,14 @@ const Builder = struct {
         return switch (from_layer) {
             .task => blk: {
                 const tid = from_task orelse return self.fail("require('{s}') 缺少任务上下文", .{spec});
-                const base = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ tid, joined });
-                break :blk self.checkModule(base, spec);
+                const task_base = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ tid, joined });
+                const task_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ fgo_root, task_base });
+                if (self.isFile(task_path)) break :blk self.checkModule(task_base, spec);
+                // Fallback: flat single-segment requires resolve to shared modules.
+                const shared_base = try std.fmt.allocPrint(self.alloc, "shared/{s}", .{joined});
+                const shared_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ fgo_root, shared_base });
+                if (self.isFile(shared_path)) break :blk self.checkModule(shared_base, spec);
+                return self.fail("require('{s}') 未找到模块 {s}", .{ spec, task_path });
             },
             .battle => blk: {
                 const base = try std.fmt.allocPrint(self.alloc, "battle/{s}", .{joined});

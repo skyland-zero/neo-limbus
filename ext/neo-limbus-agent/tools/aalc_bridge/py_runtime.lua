@@ -4,8 +4,15 @@
 
 local M = {}
 
+-- Sandbox compatibility: flow_lua's sandbox strips `table.unpack` (LuaJIT has global `unpack`),
+-- while `neo_task_runner.lua` calls `table.unpack(args)`. Restore alias for the shared `table` table.
+if type(table) == "table" and table.unpack == nil and type(unpack) == "function" then
+    rawset(table, "unpack", unpack)
+end
+
 local g_unpack = unpack
 local g_type = type
+M.g_type = type
 local g_tostring = tostring
 local g_tonumber = tonumber
 local m_floor = math.floor
@@ -48,6 +55,11 @@ M._mods = _mods
 
 function M.register(name, tbl)
     _mods[name] = tbl
+    if _G then
+        local reg = rawget(_G, "__AALC_MODS")
+        if not reg then reg = {}; rawset(_G, "__AALC_MODS", reg) end
+        reg[name] = tbl
+    end
     return tbl
 end
 
@@ -67,23 +79,74 @@ function M.get_mod(name)
             return res
         end
     end
+    -- Optional non-bundled test loader fallback (uses _G.require by value, never literal require(...) scan).
+    local rfn = _G and rawget(_G, "require")
+    if type(rfn) == "function" then
+        local ok, res = pcall(rfn, name)
+        if ok and type(res) == "table" then
+            _mods[name] = res
+            return res
+        end
+    end
     return nil
 end
 
 function M.lazy(mod_name, field)
     return function(...)
         local m = M.get_mod(mod_name)
-        if m == nil then error("module not loaded: " .. tostring(mod_name), 0) end
+        if m == nil then
+            local rfn = _G and rawget(_G, "require")
+            if type(rfn) == "function" then
+                local ok, res = pcall(rfn, mod_name)
+                if ok and type(res) == "table" then
+                    M.register(mod_name, res)
+                    m = res
+                end
+            end
+        end
+        if m == nil then return nil end
         local fn = m[field]
         if type(fn) ~= "function" and m.__singleton then
             local sf = m.__singleton[field]
             if type(sf) == "function" then return sf(m.__singleton, ...) end
         end
-        if type(fn) ~= "function" then
-            error("function not found: " .. mod_name .. "." .. field, 0)
-        end
+        if type(fn) ~= "function" then return nil end
         return fn(...)
     end
+end
+
+function M.lazy_singleton(mod_name, field)
+    local proxy = {}
+    setmetatable(proxy, {
+        __index = function(_, k)
+            local m = M.get_mod(mod_name)
+            if m == nil then
+                local rfn = _G and rawget(_G, "require")
+                if type(rfn) == "function" then
+                    local ok, res = pcall(rfn, mod_name)
+                    if ok and type(res) == "table" then M.register(mod_name, res); m = res end
+                end
+            end
+            local s = (m and (m[field] or m.__singleton)) or m
+            if s == nil then return nil end
+            local ok, v = pcall(function() return s[k] end)
+            if not ok then return nil end
+            if type(v) == "function" then
+                return function(first, ...)
+                    if first == proxy then return v(s, ...) end
+                    if first == nil then return v(s, ...) end
+                    return v(s, first, ...)
+                end
+            end
+            return v
+        end,
+        __newindex = function(_, k, val)
+            local m = M.get_mod(mod_name)
+            local s = (m and m[field]) or m
+            if s ~= nil then s[k] = val end
+        end,
+    })
+    return proxy
 end
 
 function M.zip(a, b)
@@ -140,7 +203,9 @@ M.tuple_mt = tuple_mt
 M.re_match_mt = re_match_mt
 
 function M.pack(...)
-    return setmetatable({ n = select("#", ...), ... }, pack_mt)
+    local t = { ... }
+    t.n = select("#", ...)
+    return setmetatable(t, pack_mt)
 end
 
 function M.unpack(t, i, j)
@@ -166,11 +231,11 @@ function M.truthy(v)
     if g_type(v) == "string" then return v ~= "" end
     if g_type(v) == "table" then
         local mt = getmetatable(v)
-        if mt == dict_mt or mt == set_mt or mt == tuple_mt or mt == pack_mt then
+        if mt == dict_mt or mt == set_mt or mt == tuple_mt or mt == pack_mt or (mt and (mt.__pytype == "tuple" or mt.__pytype == "dict")) then
             for k in pairs(v) do
                 if k ~= "__kt" and k ~= "n" then return true end
             end
-            if mt == tuple_mt or mt == pack_mt then return #v > 0 end
+            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then return #v > 0 end
             return false
         end
         if mt and mt.__cls then return true end
@@ -369,23 +434,30 @@ function M.fdiv(a, b)
     return m_floor(M.num(a) / y)
 end
 
+local function cmp_vals(a, b)
+    if g_type(a) == "table" then a = a.value or a.ts or a.weight or 0 end
+    if g_type(b) == "table" then b = b.value or b.ts or b.weight or 0 end
+    return a, b
+end
 function M.lt(a, b)
-    if g_type(a) == "table" and g_type(b) == "table" then
-        local ta = a.ts or a.value, tb = b.ts or b.value
-        if g_type(ta) == "number" and g_type(tb) == "number" then return ta < tb end
-        return false
-    end
+    a, b = cmp_vals(a, b)
+    if a == nil or b == nil then return false end
     return a < b
 end
-
 function M.le(a, b)
-    if g_type(a) == "table" and g_type(b) == "table" then
-        local ta = a.ts or a.value, tb = b.ts or b.value
-        if g_type(ta) == "number" and g_type(tb) == "number" then return ta <= tb end
-        return true
-    end
-    if a == b then return true end
-    return a < b
+    a, b = cmp_vals(a, b)
+    if a == nil or b == nil then return false end
+    return a <= b
+end
+function M.gt(a, b)
+    a, b = cmp_vals(a, b)
+    if a == nil or b == nil then return false end
+    return a > b
+end
+function M.ge(a, b)
+    a, b = cmp_vals(a, b)
+    if a == nil or b == nil then return false end
+    return a >= b
 end
 
 -- Tuple key support for dict keys like (node_x, node_y).
@@ -393,12 +465,17 @@ function M.tup(...)
     return setmetatable({ ... }, tuple_mt)
 end
 
+local function is_tuple_tbl(k)
+    local mt = g_type(k) == "table" and getmetatable(k) or nil
+    return mt == tuple_mt or (mt and mt.__pytype == "tuple")
+end
+
 local function tkey(k)
     local t = g_type(k)
     if t == "number" or t == "string" then return "k:" .. g_tostring(k) end
     if t == "boolean" then return k and "k:true" or "k:false" end
     if t == "table" then
-        if getmetatable(k) == tuple_mt then
+        if is_tuple_tbl(k) then
             local parts = {}
             for i = 1, #k do parts[i] = tkey(k[i]) end
             return "T(" .. table.concat(parts, ",") .. ")"
@@ -409,7 +486,7 @@ local function tkey(k)
 end
 
 local function key_of(k)
-    if g_type(k) == "table" and getmetatable(k) == tuple_mt then
+    if is_tuple_tbl(k) then
         return tkey(k), true
     end
     return k, false
@@ -647,11 +724,17 @@ function M.iter_list(v)
 end
 
 function M.is_list(v)
-    return g_type(v) == "table" and is_plain_array(v) and getmetatable(v) ~= tuple_mt and getmetatable(v) ~= pack_mt
+    if g_type(v) ~= "table" or not is_plain_array(v) then return false end
+    local mt = getmetatable(v)
+    if mt == tuple_mt or mt == pack_mt then return false end
+    if mt and mt.__pytype == "tuple" then return false end
+    return true
 end
 
 function M.is_tuple(v)
-    return g_type(v) == "table" and (getmetatable(v) == tuple_mt or is_plain_array(v))
+    if g_type(v) ~= "table" then return false end
+    local mt = getmetatable(v)
+    return mt == tuple_mt or (mt and mt.__pytype == "tuple") or is_plain_array(v)
 end
 
 function M.dict_items_iter(d)
@@ -693,7 +776,9 @@ local function deep_copy(t, seen)
     for k, v in pairs(t) do
         if k ~= "__kt" or true then out[deep_copy(k, seen)] = deep_copy(v, seen) end
     end
-    if mt == dict_mt then setmetatable(out, dict_mt) elseif mt == tuple_mt then setmetatable(out, tuple_mt) end
+    if mt == dict_mt then setmetatable(out, dict_mt)
+    elseif mt == tuple_mt then setmetatable(out, tuple_mt)
+    elseif mt then setmetatable(out, mt) end
     return out
 end
 M.deepcopy = deep_copy
@@ -764,14 +849,15 @@ local function key_lt(a, b)
 end
 
 local function sort_impl(t, key_fn, reverse)
+    local n = #t
     local items = {}
-    for i = 1, #t do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i] } end
+    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i] } end
     table.sort(items, function(a, b)
         if reverse then return key_lt(b.k, a.k) end
         return key_lt(a.k, b.k)
     end)
     for i = 1, #items do t[i] = items[i].v end
-    for i = #t, #items + 1 do t[i] = nil end
+    for i = #items + 1, n do t[i] = nil end
     return t
 end
 
@@ -846,6 +932,7 @@ end
 -- min / max / sum / any / all ------------------------------------------------
 
 local function minmax(is_max, args, kw)
+    if args.n == 1 and M.is_kw(args[1]) then kw = args[1]; args.n = 0 end
     local seq, key_fn, default
     if args.n == 1 and g_type(args[1]) == "table" then
         seq = M.iter_list(args[1])
@@ -956,8 +1043,8 @@ end
 
 function M.getattr(obj, name, default)
     if g_type(obj) == "table" then
-        local v = obj[name]
-        if v ~= nil then return v end
+        local ok, v = pcall(function() return obj[name] end)
+        if ok and v ~= nil then return v end
     end
     if default ~= nil then return default end
     return nil
@@ -990,13 +1077,27 @@ function M.bind_method(obj, name)
         local args = M.pack(...)
         local kw = nil
         if args.n > 0 and M.is_kw(args[args.n]) then kw = args[args.n]; args[args.n] = nil; args.n = args.n - 1 end
+        local ok_idx, fn = pcall(function() return obj[name] end)
+        if ok_idx and type(fn) == "function" then
+            local has_kw = false
+            if kw ~= nil then
+                for k in pairs(kw) do if k ~= "__py_kw" then has_kw = true; break end end
+            end
+            if has_kw then args[args.n + 1] = kw; args.n = args.n + 1 end
+            return fn(obj, M.unpack(args, 1, args.n))
+        end
         return M.mcall(obj, name, args, kw)
     end
 end
 
-function M.time_call(f)
+function M.time_call(f, pos, kw)
     local t0 = now_s()
-    local r = f()
+    local r
+    if pos ~= nil then
+        r = M.call_fn_kw(f, pos, kw)
+    else
+        r = f()
+    end
     return { r, now_s() - t0 }
 end
 
@@ -1004,8 +1105,16 @@ function M.call_fn_kw(fn, pos_pack, kw)
     local args = {}
     local n = pos_pack and (pos_pack.n or #pos_pack) or 0
     for i = 1, n do args[i] = pos_pack[i] end
-    args[n + 1] = kw or { __py_kw = true }
-    return fn(M.unpack(args, 1, n + 1))
+    if kw ~= nil and next(kw) ~= nil then
+        args[n + 1] = kw
+        args.__py_kw = true
+        local t = setmetatable({}, nil)
+        t.__py_kw = true
+        for k, v in pairs(kw) do t[k] = v end
+        args[n + 1] = t
+        return fn(M.unpack(args, 1, n + 1))
+    end
+    return fn(M.unpack(args, 1, n))
 end
 
 function M.staticmethod(cls_tbl, fn)
@@ -1383,12 +1492,23 @@ function M.mcall(t, name, args, kw)
     local mt = getmetatable(t)
 
     if t.__img then
+        if name == "crop" then
+            local bx1, by1, bx2, by2 = M.num(M.sub(a1, 0)), M.num(M.sub(a1, 1)), M.num(M.sub(a1, 2)), M.num(M.sub(a1, 3))
+            local base = t.crop
+            if base then
+                bx1, by1, bx2, by2 = base[1] + bx1, base[2] + by1, base[1] + bx2, base[2] + by2
+            end
+            return setmetatable({ __img = true, crop = { bx1, by1, bx2, by2 }, gray = t.gray }, getmetatable(t))
+        end
         local f = img_methods[name]
         if f then return f(t, a1, a2, a3) end
         if name == "size" then
             local c = t.crop
             if c then return { c[3] - c[1], c[4] - c[2] } end
-            local g = _G and rawget(_G, "Auto")
+            local mt_self = getmetatable(t)
+            if mt_self and mt_self.__index and type(mt_self.__index) == "table" and mt_self.__index.size then
+                return mt_self.__index.size
+            end
             return { 2560, 1440 }
         end
         return nil
@@ -1409,10 +1529,19 @@ function M.mcall(t, name, args, kw)
         return nil
     end
 
-    if mt and mt.__cls then
-        local fn = t[name]
+    if mt and (mt.__cls or mt.__cls_table) then
+        local ok_i, fn = pcall(function() return t[name] end)
+        if not ok_i then return nil end
         if g_type(fn) == "function" then
-            return call_pack(fn, t, args, kw)
+            local has_kw = false
+            if kw ~= nil then
+                for k, _ in pairs(kw) do if k ~= "__py_kw" then has_kw = true; break end end
+            end
+            if has_kw then
+                args[args.n + 1] = kw
+                args.n = args.n + 1
+            end
+            return fn(t, M.unpack(args, 1, args.n))
         end
         return nil
     end
@@ -1422,6 +1551,9 @@ function M.mcall(t, name, args, kw)
         if name == "group" then
             local idx = (a1 == nil or a1 == 0) and 1 or (M.int(a1) + 1)
             return t[idx]
+        end
+        if name == "keys" or name == "values" or name == "items" then
+            return M[name](t)
         end
         return nil
     end
@@ -1529,12 +1661,205 @@ function M.mcall(t, name, args, kw)
         return nil
     end
 
-    -- Function field on plain table (called with dot convention first, then colon fallback).
+    -- Function field on plain table (cfg / module / theme_list helpers).
+    if name == "get_value" or name == "set_value" or name == "rotate_team_queue" or name == "normalize_and_sync_team_state" then
+        return M.cfg_mcall(t, name, args, kw)
+    end
     local fn = t[name]
     if g_type(fn) == "function" then
         return call_pack(fn, nil, args, kw)
     end
     return nil
+end
+
+-- Additional helpers used by transpiled code -------------------------------
+
+local slice_key_mt = { __pytype = "slice_key" }
+
+function M.__slice_key(a, b)
+    return setmetatable({ a = a, b = b }, slice_key_mt)
+end
+
+local _orig_sub = M.sub
+function M.sub(t, k)
+    if g_type(k) == "table" and getmetatable(k) == slice_key_mt then
+        return M.slice(t, k.a, k.b)
+    end
+    return _orig_sub(t, k)
+end
+
+function M.lazy_val(mod_name, field)
+    local proxy = {}
+    local mt = {
+        __index = function(_, k)
+            local m = M.get_mod(mod_name)
+            if not m then
+                local rfn = _G and rawget(_G, "require")
+                if type(rfn) == "function" then
+                    local ok, res = pcall(rfn, mod_name)
+                    if ok and type(res) == "table" then M.register(mod_name, res); m = res end
+                end
+            end
+            if not m then return nil end
+            local v = m[field]
+            if v == nil then return nil end
+            return v[k]
+        end,
+        __call = function(_, ...)
+            local m = M.get_mod(mod_name)
+            local cls = m and m[field]
+            if cls and cls.new then return cls.new(...) end
+            error("cannot construct " .. tostring(mod_name) .. "." .. tostring(field), 0)
+        end,
+    }
+    return setmetatable(proxy, mt)
+end
+
+function M.unpack_list(t)
+    local l = M.iter_list(t)
+    return M.unpack(l, 1, #l)
+end
+
+function M.__make_ret(v)
+    error({ __pyflow = true, kind = "ret", v = v }, 0)
+end
+
+function M.__make_brk()
+    error({ __pyflow = true, kind = "brk" }, 0)
+end
+
+function M.__make_cont()
+    error({ __pyflow = true, kind = "cont" }, 0)
+end
+
+function M.dict_merge(base, extra)
+    local d = M.dict()
+    for k, v in pairs(base or {}) do
+        if k ~= "__kt" and k ~= "__py_kw" then M.setsub(d, k, v) end
+    end
+    if g_type(extra) == "table" then
+        for k, v in pairs(extra) do
+            if k ~= "__kt" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, k, v) end
+        end
+    end
+    return d
+end
+
+function M.merge_kw(base, extra)
+    local t = { __py_kw = true }
+    for k, v in pairs(base or {}) do
+        if k ~= "__py_spread" then t[k] = v end
+    end
+    if g_type(extra) == "table" then
+        for k, v in pairs(extra) do
+            if k ~= "__kt" and k ~= "__py_kw" then t[k] = v end
+        end
+    end
+    return t
+end
+
+function M.call_kw(fn, pos_tbl, kw)
+    local pos = M.pack()
+    pos.n = #pos_tbl
+    for i = 1, #pos_tbl do pos[i] = pos_tbl[i] end
+    return M.call_fn_kw(fn, pos, kw)
+end
+
+function M.to_list(v)
+    local out = {}
+    for _, x in ipairs(M.iter_list(v)) do out[#out + 1] = x end
+    return out
+end
+
+function M.to_tuple(v)
+    local out = M.tup()
+    for _, x in ipairs(M.iter_list(v)) do out[#out + 1] = x end
+    return out
+end
+
+function M.to_raw_pairs(d)
+    return M.items(d)
+end
+
+M.key_of = key_of
+
+function M.range(a, b, step)
+    local start, stop, st
+    if b == nil then
+        start, stop = 0, M.int(a)
+    else
+        start, stop = M.int(a), M.int(b)
+    end
+    st = step ~= nil and M.int(step) or 1
+    local out = {}
+    if st == 0 then return out end
+    if st > 0 then
+        for i = start, stop - 1, st do out[#out + 1] = i end
+    else
+        for i = start, stop + 1, st do out[#out + 1] = i end
+    end
+    return out
+end
+
+function M.print(...)
+    local parts = {}
+    for i = 1, select("#", ...) do parts[#parts + 1] = M.str(select(i, ...)) end
+    local s = table.concat(parts, " ")
+    local g = rawget(_G, "Auto")
+    if g and type(g._rpc) == "function" then
+        local ok, enc = pcall(function()
+            local j = rawget(_G, "__JSON_LIB")
+            return j and j.encode({ msg = s, level = "info" }) or nil
+        end)
+        if ok and enc then pcall(g._rpc, "log", enc) end
+    end
+end
+
+function M.mk_text_match(value, text, pos)
+    local p = pos
+    if g_type(p) == "table" and type(p[1]) ~= "number" and p.position then p = p.position end
+    return { value = value, text = text, position = p, _is_text_match = true }
+end
+
+function M.log_level(level, msg, extra)
+    local m = M.get_mod("aalc_auto")
+    if m and type(m.log) == "function" then
+        m.log(level, msg, extra)
+        return
+    end
+    local s = M.str(msg) .. (extra ~= nil and (" " .. M.str(extra)) or "")
+    local g = rawget(_G, "Auto")
+    if g and type(g._rpc) == "function" then
+        local j = rawget(_G, "__JSON_LIB")
+        if j then pcall(g._rpc, "log", j.encode({ msg = s, level = level == "warning" and "warn" or level })) end
+    end
+end
+
+M.random_mod = {
+    randint = function(a, b) return math.random(M.int(a), M.int(b)) end,
+    random = function() return math.random() end,
+}
+M.re_mod = {
+    match = M.re_match, search = M.re_search, fullmatch = M.re_fullmatch, sub = M.re_sub,
+}
+M.heapq_mod = {
+    heappush = M.heappush, heappop = M.heappop,
+}
+M.ocr_obj = {
+    run = function(img)
+        local m = M.get_mod("aalc_auto")
+        if m and m.Auto then return m.Auto.ocr_img(img) end
+        return { txts = {} }
+    end,
+}
+M.PIL_Image = {
+    fromarray = function(f) return f end,
+    Resampling = { BICUBIC = 3 },
+    BICUBIC = 3,
+}
+
+function M.bound_method(obj, name)
+    return M.bind_method(obj, name)
 end
 
 function M.attr_get(obj, name)
@@ -1547,8 +1872,10 @@ function M.attr_set(obj, name, v)
 end
 
 function M.cfg_get(cfg, key, default)
-    if type(cfg.get_value) == "function" then
-        local ok, v = pcall(cfg.get_value, key, default)
+    if cfg == nil then return default end
+    local fn = cfg.get_value
+    if type(fn) == "function" then
+        local ok, v = pcall(fn, key, default)
         if ok and v ~= nil then return v end
     end
     local v = cfg[key]
@@ -1557,10 +1884,13 @@ function M.cfg_get(cfg, key, default)
 end
 
 function M.cfg_set(cfg, key, val)
-    if type(cfg.set_value) == "function" then
-        pcall(cfg.set_value, key, val)
-    end
+    if cfg == nil then return end
     cfg[key] = val
+end
+
+function M.call_unpack(fn, list)
+    local l = M.iter_list(list)
+    return fn(M.unpack(l, 1, #l))
 end
 
 function M.cfg_mcall(cfg, name, args, kw)

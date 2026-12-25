@@ -12,6 +12,10 @@ local json = (function()
     error("aalc_auto: json module unavailable", 0)
 end)()
 
+if type(table) == "table" and table.unpack == nil and type(unpack) == "function" then
+    rawset(table, "unpack", unpack)
+end
+
 local raw_global_auto = rawget(_G, "Auto")
 local raw_rpc = raw_global_auto and raw_global_auto._rpc
 
@@ -58,7 +62,13 @@ local function call(op, tbl)
     local payload = encode_safe(tbl or {})
     local ok_c, rc, s = pcall(raw_rpc, op, payload)
     if not ok_c then
+        if tostring(rc):find("__neo_cancelled__", 1, true) or tostring(s):find("__neo_cancelled__", 1, true) then
+            error("__neo_cancelled__", 0)
+        end
         return nil, "rpc_exception"
+    end
+    if rc == -9 or s == '{"cancelled":true}' then
+        error("__neo_cancelled__", 0)
     end
     if rc ~= 0 then
         return nil, "cancelled_or_err:" .. tostring(rc)
@@ -66,13 +76,17 @@ local function call(op, tbl)
     if type(s) ~= "string" or s == "" then
         return {}
     end
-    local ok_d, v = pcall(json.decode, s)
-    if not ok_d or type(v) ~= "table" then
-        return nil, "decode_err"
+    local v = s
+    if type(s) ~= "table" then
+        local ok_d, dv = pcall(json.decode, s)
+        if not ok_d or type(dv) ~= "table" then
+            return nil, "decode_err"
+        end
+        v = dv
     end
     if v.cancelled == true or v.ok == false and v.clicked == nil and v.w == nil and v.pressed == nil and v.saved == nil then
         -- Only treat cancelled explicitly as failure (screenshot returns ok=0 on missing window).
-        if v.cancelled == true then return nil, "cancelled" end
+        if v.cancelled == true then error("__neo_cancelled__", 0) end
     end
     return v
 end
@@ -218,6 +232,12 @@ M.path_manager = path_manager
 
 -- Coordinate helpers ----------------------------------------------------------
 
+local tuple_mt = { __pytype = "tuple" }
+local function mk_tuple(x, y)
+    return setmetatable({ x, y }, tuple_mt)
+end
+M.mk_tuple = mk_tuple
+
 local function to_point_array(p)
     if type(p) ~= "table" then return nil end
     if type(p[1]) == "number" and type(p[2]) == "number" then return { p[1], p[2] } end
@@ -243,6 +263,12 @@ local function is_string_array(t)
     return true
 end
 
+local function is_dict_like(t)
+    if type(t) ~= "table" then return false end
+    if is_string_array(t) then return false end
+    return true
+end
+
 local function format_text_result(v, target)
     if type(v) ~= "table" then return false end
     if v.only_text then
@@ -253,23 +279,21 @@ local function format_text_result(v, target)
         return out
     end
     if not v.found then
-        if type(target) == "table" and not is_string_array(target) then return nil end
+        if is_dict_like(target) then return nil end
         return false
     end
-    if v.text_match or (type(target) == "table" and not is_string_array(target)) then
+    if v.text_match or is_dict_like(target) then
         local pos = to_point_array(v.pos or v) or { v.x or 0, v.y or 0 }
         return {
             value = v.weight or 0,
             text = v.key or "",
-            position = pos,
-            x = pos[1],
-            y = pos[2],
+            position = mk_tuple(pos[1], pos[2]),
             _is_text_match = true,
         }
     end
     if v.all_true then return true end
     local pos = to_point_array(v.pos or v) or { v.x or 0, v.y or 0 }
-    return pos
+    return mk_tuple(pos[1], pos[2])
 end
 
 -- Image handle emulation ------------------------------------------------------
@@ -366,6 +390,8 @@ function Auto.width()
     return math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
 end
 
+M._last_shot_s = M._last_shot_s or 0
+
 function Auto.take_screenshot(args, kw)
     local gray = true
     local interval = nil
@@ -380,11 +406,19 @@ function Auto.take_screenshot(args, kw)
     elseif type(args) == "table" and args[2] ~= nil then
         interval = args[2]
     end
-    local iv_ms = math.floor((interval and tonumber(interval) or 0) * 1000)
+    local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85
+    local t = now_s()
+    if iv_s > 0 and t - M._last_shot_s < iv_s and t - M._last_shot_s >= 0 then
+        M.sleep(math.min(iv_s - (t - M._last_shot_s), 0.85))
+    end
+    local iv_ms = math.floor(iv_s * 1000)
     local v = call("screenshot", { interval_ms = iv_ms })
-    if v and v.ok == true then
+    M._last_shot_s = now_s()
+    if v and (v.ok == true or v.ok == 1) then
         return make_img(nil, gray)
     end
+    -- Yield cooperatively via sleep on failed capture so `while take_screenshot() is None` loops stay responsive.
+    M.sleep(0.05)
     return nil
 end
 
@@ -412,10 +446,7 @@ function Auto.img_crop(img, box)
     return { __img = true, crop = b }
 end
 
-function Auto.get_bbox(arg1)
-    local path = arg1
-    if type(arg1) == "table" and arg1.__img_path then path = arg1.__img_path end
-    if type(path) ~= "string" then return nil end
+local function raw_template_bbox(path)
     local v = call("get_bbox", { path = path })
     if v and v.found and type(v.bbox) == "table" then
         return { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
@@ -423,19 +454,37 @@ function Auto.get_bbox(arg1)
     return nil
 end
 
+function Auto.get_bbox(arg1)
+    local path = arg1
+    if type(arg1) == "table" and arg1.__img_path then path = arg1.__img_path end
+    if type(path) ~= "string" then return nil end
+    -- Zig get_bbox returns 1440p-based non-black bbox of the template (t.bbox at ch=1440);
+    -- AALC ImageUtils.get_bbox(load_image(path)) resizes image to current height -> scale by height/1440.
+    local b = raw_template_bbox(path)
+    if not b then return nil end
+    local sc = Auto.height() / 1440
+    return {
+        math.floor(b[1] * sc + 0.5),
+        math.floor(b[2] * sc + 0.5),
+        math.floor(b[3] * sc + 0.5),
+        math.floor(b[4] * sc + 0.5),
+    }
+end
+
 function Auto.get_template_bbox_raw(path)
-    return Auto.get_bbox(path)
+    return raw_template_bbox(path)
 end
 
 function Auto.get_template_position(path, output)
-    local v = call("template_position", { path = path })
-    if v and v.found then
-        if output == "bbox" and type(v.bbox) == "table" then
-            return { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
-        end
-        if type(v.center) == "table" then return { v.center[1], v.center[2] } end
-        local c = to_crop_array(v.bbox)
-        if c then return { math.floor((c[1] + c[3]) / 2), math.floor((c[2] + c[4]) / 2) } end
+    local b = raw_template_bbox(path)
+    if b then
+        local sc = Auto.height() / 1440
+        local l = math.floor(b[1] * sc)
+        local t = math.floor(b[2] * sc)
+        local r = math.ceil(b[3] * sc)
+        local bt = math.ceil(b[4] * sc)
+        if output == "bbox" then return { l, t, r, bt } end
+        return { math.floor((l + r) / 2), math.floor((t + bt) / 2) }
     end
     return nil
 end
@@ -544,8 +593,8 @@ function Auto.find_element(arg1, kwargs, ...)
     local v = call("find_element", body)
     if v and v.found then
         local pt = to_point_array(v.pos or v)
-        if pt then return pt end
-        if v.x and v.y then return { v.x, v.y } end
+        if pt then return mk_tuple(pt[1], pt[2]) end
+        if v.x and v.y then return mk_tuple(v.x, v.y) end
     end
     return nil
 end
@@ -573,7 +622,16 @@ function Auto.find_language_text(arg1, kwargs)
         all_text = req.all_text == true,
     }
     local v = call("find_language_text", body)
-    local r = format_text_result(v, type(req.zh_text) == "table" and req.zh_text or req.en_text)
+    -- Dict target: check whether the matched target was a dict (zh or en dict)
+    local tgt_for_fmt = req.zh_text
+    if type(req.zh_text) == "table" and not is_string_array(req.zh_text) then
+        tgt_for_fmt = req.zh_text
+    elseif type(req.en_text) == "table" and not is_string_array(req.en_text) then
+        tgt_for_fmt = req.en_text
+    else
+        tgt_for_fmt = req.zh_text or req.en_text
+    end
+    local r = format_text_result(v, tgt_for_fmt)
     if r == nil or r == false then return false end
     -- Keep Lua path_manager language synced with Zig engine language detection.
     local lg = call("get_language", {})
@@ -698,12 +756,19 @@ function Auto.identify_nodes(bus_x)
     local out = {}
     for _, item in ipairs(v.nodes) do
         if type(item) == "table" then
-            local cls = item[1]
-            local c = item[2]
+            -- Zig identifyNodesOp writes {"cls":..., "x":..., "y":..., "score":...}
+            local cls = item.cls or item[1]
             local cx, cy = 0, 0
-            if type(c) == "table" then
-                cx = c[1] or c.x or 0
-                cy = c[2] or c.y or 0
+            if item.x ~= nil and item.y ~= nil then
+                cx, cy = item.x, item.y
+            else
+                local c = item[2]
+                if type(c) == "table" then
+                    cx = c[1] or c.x or 0
+                    cy = c[2] or c.y or 0
+                else
+                    cx, cy = item[2] or 0, item[3] or 0
+                end
             end
             if type(cls) == "string" then
                 out[#out + 1] = { cls, { math.floor(cx), math.floor(cy) } }
@@ -716,9 +781,12 @@ end
 
 function Auto.find_feature_element(target, pic_crop, min_matches)
     -- Approximate AALC ORB feature fallback with template matching on the node crop.
-    local req = type(target) == "table" and target or nil
-    local t = req and req[1] or target
-    local pc = pic_crop or (req and req[2])
+    local t = target
+    local pc = pic_crop
+    if type(pic_crop) == "number" then
+        -- called as (target, min_matches) with pic_crop as positional 2nd arg? not expected
+        pc = nil
+    end
     local v = call("find_element", {
         target = t, find_type = "image", threshold = 0.72, take_screenshot = false,
         my_crop = to_crop_array(pc), model = "aggressive",
@@ -943,5 +1011,66 @@ end
 M.sleep = M.sleep
 M.now_s = now_s
 M.json = json
+
+function Auto.threshold_img(img, threshold)
+    local crop = (type(img) == "table") and img.crop or nil
+    return { false, { __img = true, crop = crop, threshold = threshold } }
+end
+
+-- Merge pure-Lua helpers onto the global `Auto` table while keeping the bridge
+-- primitives (`_rpc`, `_rpc_raw`, `now_ms`, `now_s`, `sleep`, `cancelled`) intact.
+do
+    local g = rawget(_G, "Auto")
+    if type(g) ~= "table" then
+        g = {}
+        rawset(_G, "Auto", g)
+    end
+    if type(g._rpc) ~= "function" and type(raw_rpc) == "function" then g._rpc = raw_rpc end
+    -- Bridge compatibility: neo_task_runner.lua calls `Auto._rpc({ op = ... })` with ONE table arg and
+    -- expects a decoded Lua table back, whereas lua_engine's `Auto._rpc` is `__rpc(op, args)` (string op).
+    -- Wrap global Auto._rpc so BOTH conventions work safely.
+    do
+        local existing_rpc = g._rpc
+        if type(existing_rpc) == "function" and existing_rpc ~= raw_rpc then
+            local adapter = function(a, b, ...)
+                if type(a) == "table" and b == nil and type(a.op) == "string" then
+                    local op = a.op
+                    local rest = {}
+                    for k, v in pairs(a) do if k ~= "op" then rest[k] = v end end
+                    local rc, s = raw_rpc(op, encode_safe(rest))
+                    if rc ~= 0 then return { ok = false, cancelled = (rc == -9), code = rc } end
+                    if type(s) == "table" then return s end
+                    if type(s) == "string" and s ~= "" then
+                        local ok, v = pcall(json.decode, s)
+                        if ok and v ~= nil then return v end
+                    end
+                    return { ok = true }
+                end
+                return existing_rpc(a, b, ...)
+            end
+            -- Preserve `rawget(_G,"Auto")._rpc` pointer used in our own module: `raw_rpc` local is already saved above,
+            -- so our own `call()` continues using raw string mode via `raw_rpc`.
+            pcall(function() g._rpc = adapter end)
+            if g._rpc ~= adapter then
+                -- `g` might have metatable __newindex protection; try rawset (still safe in pre-bundled shared module).
+                rawset(g, "_rpc", adapter)
+            end
+        end
+    end
+    if type(g.now_s) ~= "function" then g.now_s = function() return now_s() end end
+    if type(g.now_ms) ~= "function" then g.now_ms = function() return now_ms() end end
+    if type(g.sleep) ~= "function" then
+        g.sleep = function(sec) M.sleep(sec) end
+    end
+    for k, v in pairs(Auto) do
+        if g[k] == nil and type(v) == "function" then
+            g[k] = v
+        end
+    end
+    if type(g.log) ~= "function" then
+        g.log = function(a, b, ...) M.log(a, b, ...) end
+    end
+    rawset(_G, "cfg", type(rawget(_G, "cfg")) == "table" and rawget(_G, "cfg") or cfg_obj or {})
+end
 
 return M
