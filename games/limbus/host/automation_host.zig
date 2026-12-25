@@ -10,8 +10,7 @@
 const std = @import("std");
 const automation = @import("neo_automation");
 const limbus = @import("neo_limbus_game");
-
-extern fn wni_http_local(port: c_int, method: [*:0]const u8, path: [*:0]const u8, body: [*:0]const u8, out_body: [*]u8, out_cap: c_int) c_int;
+const win32 = automation.win32;
 
 pub const AutomationHost = struct {
     allocator: std.mem.Allocator,
@@ -86,7 +85,7 @@ pub const AutomationHost = struct {
         defer allocator.free(b_z);
         const out = try allocator.alloc(u8, 512 * 1024);
         errdefer allocator.free(out);
-        const n = wni_http_local(@intCast(self.port), m_z.ptr, p_z.ptr, b_z.ptr, out.ptr, @intCast(out.len));
+        const n = win32.wni_http_local(@intCast(self.port), m_z.ptr, p_z.ptr, b_z.ptr, out.ptr, @intCast(out.len));
         if (n < 0) {
             const err_json = try std.fmt.allocPrint(allocator, "{{\"error\":\"local http failed ({})\"}}", .{n});
             return err_json;

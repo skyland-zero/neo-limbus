@@ -5,9 +5,19 @@
 extern "C" {
 #endif
 
-/* Locates the target game window: prefers class UnityWndClass titled
- * "LimbusCompany" when exe_utf8 is default, otherwise largest visible window
- * of the process exe_utf8. Returns 1 and *hwnd_out on success. */
+enum {
+    WNI_BACKEND_SEND_INPUT = 0,
+    WNI_BACKEND_POST_MESSAGE = 1,
+};
+
+/* Locates the largest visible non-tool window of process `exe_utf8`. If no
+ * matching process window is found and optional class/title hints are given,
+ * falls back to a visible window matching class_hint_utf8 (exact) and/or
+ * title_hint_utf8 (substring). Returns 1 and *hwnd_out on success. */
+int wni_find_window(const char *exe_utf8, const char *class_hint_utf8,
+                    const char *title_hint_utf8, void **hwnd_out);
+
+/* Convenience wrapper for wni_find_window(exe_utf8, NULL, NULL, hwnd_out). */
 int wni_find_game_window(const char *exe_utf8, void **hwnd_out);
 
 /* Gets client area size of hwnd in pixels. Returns 1 on success. */
@@ -17,15 +27,18 @@ int wni_client_size(void *hwnd, int *w_out, int *h_out);
 int wni_ensure_not_minimized(void *hwnd);
 
 /* Captures the client area into dst_rgba (tightly packed top-down RGBA,
- * capacity dst_cap bytes, expected w*h*4). Uses caller-provided src_rgba
- * scratch buffer of the same capacity. Swizzles BGRA->RGBA.
- * Returns 1 on success, 0 on failure. */
+ * capacity expected w*h*4). Returns 1 on success, 0 on failure. */
 int wni_capture_client_rgba(void *hwnd, uint8_t *dst_rgba, int *w_out, int *h_out);
 
-/* Hybrid input policy: mouse input always uses foreground SendInput (absolute
- * virtual-desktop coords); keyboard and text input always use PostMessage
- * (WM_KEYDOWN/WM_KEYUP/WM_CHAR). wni_set_input_mode/wni_get_input_mode are
- * kept for API/Lua compatibility and do not switch the backend. */
+/* Independent input backend selection (WNI_BACKEND_SEND_INPUT or
+ * WNI_BACKEND_POST_MESSAGE). Defaults to SendInput for both so callers opt
+ * into PostMessage per-game as needed. */
+int wni_set_mouse_backend(int backend);
+int wni_get_mouse_backend(void);
+int wni_set_key_backend(int backend);
+int wni_get_key_backend(void);
+
+/* Legacy compatibility flag; does not override explicit mouse/key backends. */
 int wni_set_input_mode(int bg_mode);
 int wni_get_input_mode(void);
 
@@ -37,14 +50,14 @@ int wni_drag(void *hwnd, int x0, int y0, int x1, int y1, int duration_ms, int ho
 int wni_scroll(void *hwnd, int x, int y, int delta);
 
 /* Virtual-key press/release by VK code. Ensures US English layout for ASCII
- * letters so CJK IMEs cannot swallow 'p'. */
+ * letters so CJK IMEs cannot swallow keys such as 'p'. */
 int wni_key_press(void *hwnd, int vk, int hold_ms);
 int wni_key_down(void *hwnd, int vk);
 int wni_key_up(void *hwnd, int vk);
 void wni_ensure_us_layout(void);
 int wni_text(void *hwnd, const char *utf8);
 
-/* Launches a URL or executable path (e.g. steam://rungameid/1973530). */
+/* Launches a URL or executable path. */
 int wni_launch(const char *path_or_url_utf8);
 int wni_kill_process(const char *exe_name_utf8);
 

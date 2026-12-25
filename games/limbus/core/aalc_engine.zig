@@ -17,25 +17,14 @@ const vision = automation.vision;
 const stb_mod = automation.stb;
 const ocr_mod = automation.ocr;
 const ort_mod = automation.ort;
+const win32 = automation.win32;
+
+const window_class_hint: [*:0]const u8 = "UnityWndClass";
+const window_title_hint: [*:0]const u8 = "LimbusCompany";
 
 extern fn LoadLibraryExW(lpLibFileName: [*:0]const u16, hFile: ?*anyopaque, dwFlags: u32) ?*anyopaque;
 extern fn GetModuleHandleW(lpModuleName: [*:0]const u16) ?*anyopaque;
 extern fn GetProcAddress(hModule: *anyopaque, lpProcName: [*:0]const u8) usize;
-extern fn wni_find_game_window(exe_utf8: [*:0]const u8, hwnd_out: *?*anyopaque) c_int;
-extern fn wni_client_size(hwnd: ?*anyopaque, w_out: *c_int, h_out: *c_int) c_int;
-extern fn wni_capture_client_rgba(hwnd: ?*anyopaque, dst_rgba: [*]u8, w_out: *c_int, h_out: *c_int) c_int;
-extern fn wni_tap(hwnd: ?*anyopaque, x: c_int, y: c_int, times: c_int) c_int;
-extern fn wni_down(hwnd: ?*anyopaque, x: c_int, y: c_int) c_int;
-extern fn wni_move(hwnd: ?*anyopaque, x: c_int, y: c_int) c_int;
-extern fn wni_up(hwnd: ?*anyopaque, x: c_int, y: c_int) c_int;
-extern fn wni_drag(hwnd: ?*anyopaque, x0: c_int, y0: c_int, x1: c_int, y1: c_int, duration_ms: c_int, hold_ms: c_int) c_int;
-extern fn wni_scroll(hwnd: ?*anyopaque, x: c_int, y: c_int, delta: c_int) c_int;
-extern fn wni_key_press(hwnd: ?*anyopaque, vk: c_int, hold_ms: c_int) c_int;
-extern fn wni_text(hwnd: ?*anyopaque, s: [*:0]const u8) c_int;
-extern fn wni_launch(path_or_url: [*:0]const u8) c_int;
-extern fn wni_kill_process(exe_name: [*:0]const u8) c_int;
-extern fn wni_set_input_mode(bg_mode: c_int) c_int;
-extern fn nlc_sleep_ms(ms: u32) void;
 
 const FnCcMatch = *const fn ([*]const u8, c_int, c_int, [*]const u8, c_int, c_int, c_int, c_int, c_int, c_int, c_int, *f64, *c_int, *c_int) callconv(.c) c_int;
 const FnCcMatchAll = *const fn ([*]const u8, c_int, c_int, [*]const u8, c_int, c_int, c_int, c_int, c_int, c_int, f64, f64, c_int, [*]f64, [*]c_int, [*]c_int, *c_int) callconv(.c) c_int;
@@ -187,7 +176,7 @@ pub const Engine = struct {
 
     pub fn setInputMode(self: *Engine, bg: bool) void {
         _ = self;
-        _ = wni_set_input_mode(if (bg) 1 else 0);
+        _ = win32.wni_set_input_mode(if (bg) 1 else 0);
     }
 
     pub fn resetPaths(self: *Engine) void {
@@ -200,14 +189,14 @@ pub const Engine = struct {
     pub fn takeScreenshot(self: *Engine) bool {
         if (self.offline_frame and self.has_frame) return true;
         var h: ?*anyopaque = null;
-        if (wni_find_game_window(self.exe_name.ptr, &h) == 0) {
+        if (win32.wni_find_window(self.exe_name.ptr, window_class_hint, window_title_hint, &h) == 0) {
             self.has_frame = false;
             return false;
         }
         self.hwnd = h;
         var w: c_int = 0;
         var hh: c_int = 0;
-        if (wni_client_size(h, &w, &hh) == 0 or w <= 0 or hh <= 0) return false;
+        if (win32.wni_client_size(h, &w, &hh) == 0 or w <= 0 or hh <= 0) return false;
         const wu: usize = @intCast(w);
         const hu: usize = @intCast(hh);
         const need_rgba = wu * hu * 4;
@@ -222,7 +211,7 @@ pub const Engine = struct {
         }
         var out_w: c_int = w;
         var out_h: c_int = hh;
-        if (wni_capture_client_rgba(h, self.rgba.ptr, &out_w, &out_h) == 0) return false;
+        if (win32.wni_capture_client_rgba(h, self.rgba.ptr, &out_w, &out_h) == 0) return false;
         if (out_w != w or out_h != hh) {
             const r2 = self.allocator.alloc(u8, @intCast(out_w * out_h * 4)) catch return false;
             const g2 = self.allocator.alloc(u8, @intCast(out_w * out_h)) catch {
@@ -317,7 +306,7 @@ pub const Engine = struct {
     fn sleepMs(self: *Engine, ms: i64) void {
         _ = self;
         if (ms <= 0) return;
-        nlc_sleep_ms(@intCast(@min(ms, 600_000)));
+        win32.nlc_sleep_ms(@intCast(@min(ms, 600_000)));
     }
 
     // ---------------- Template loading & AALC path selection ----------------
@@ -1008,7 +997,7 @@ pub const Engine = struct {
     pub fn mouseClick(self: *Engine, x: i32, y: i32, times: i32) bool {
         if (self.hwnd == null) {
             var h: ?*anyopaque = null;
-            if (wni_find_game_window(self.exe_name.ptr, &h) == 0) return false;
+            if (win32.wni_find_window(self.exe_name.ptr, window_class_hint, window_title_hint, &h) == 0) return false;
             self.hwnd = h;
         }
         const now = @as(i64, @intCast(GetTickCount64()));
@@ -1017,7 +1006,7 @@ pub const Engine = struct {
             if (wait > 0) self.sleepMs(wait);
         }
         self.last_click_ms = @as(i64, @intCast(GetTickCount64()));
-        const ok = wni_tap(self.hwnd, x, y, times) != 0;
+        const ok = win32.wni_tap(self.hwnd, x, y, times) != 0;
         return ok;
     }
 
@@ -1026,11 +1015,11 @@ pub const Engine = struct {
         const oy = if (offset) y + self.randInt(-10, 10) else y;
         if (std.mem.eql(u8, action, "drag")) {
             self.sleepMs(200);
-            _ = wni_drag(self.hwnd, ox, oy, ox + dx, oy + dy, 100, 500);
+            _ = win32.wni_drag(self.hwnd, ox, oy, ox + dx, oy + dy, 100, 500);
         } else if (std.mem.eql(u8, action, "drag_down")) {
-            _ = wni_drag(self.hwnd, ox, oy, ox, oy + @as(i32, @intFromFloat(300.0 * (@as(f64, @floatFromInt(self.clientH())) / 1080.0))), 400, 0);
+            _ = win32.wni_drag(self.hwnd, ox, oy, ox, oy + @as(i32, @intFromFloat(300.0 * (@as(f64, @floatFromInt(self.clientH())) / 1080.0))), 400, 0);
         } else if (std.mem.eql(u8, action, "scroll")) {
-            _ = wni_scroll(self.hwnd, ox, oy, dx);
+            _ = win32.wni_scroll(self.hwnd, ox, oy, dx);
         } else {
             _ = self.mouseClick(ox, oy, times);
         }
@@ -1038,23 +1027,23 @@ pub const Engine = struct {
 
     pub fn mouseDrag(self: *Engine, x: i32, y: i32, drag_time_ms: i32, dx: i32, dy: i32) void {
         self.sleepMs(200);
-        _ = wni_drag(self.hwnd, x, y, x + dx, y + dy, drag_time_ms, 500);
+        _ = win32.wni_drag(self.hwnd, x, y, x + dx, y + dy, drag_time_ms, 500);
     }
 
     pub fn mouseDragDown(self: *Engine, x: i32, y: i32, reverse: i32) void {
         const s = @as(f64, @floatFromInt(self.clientH())) / 1080.0;
         const dist: i32 = @intFromFloat(@round(300.0 * s * @as(f64, @floatFromInt(reverse))));
         self.sleepMs(100);
-        _ = wni_drag(self.hwnd, x, y, x, y + dist, 400, 0);
+        _ = win32.wni_drag(self.hwnd, x, y, x, y + dist, 400, 0);
     }
 
     pub fn mouseSwipeForScroll(self: *Engine, x: i32, y: i32, duration_ms: i32, dx: i32, dy: i32) void {
         self.sleepMs(100);
-        _ = wni_drag(self.hwnd, x, y, x + dx, y + dy, @max(100, duration_ms), 100);
+        _ = win32.wni_drag(self.hwnd, x, y, x + dx, y + dy, @max(100, duration_ms), 100);
     }
 
     pub fn mouseMove(self: *Engine, x: i32, y: i32) void {
-        _ = wni_move(self.hwnd, x, y);
+        _ = win32.wni_move(self.hwnd, x, y);
         self.sleepMs(150);
     }
 
@@ -1067,14 +1056,14 @@ pub const Engine = struct {
     }
 
     pub fn mouseScroll(self: *Engine, direction: i32) void {
-        _ = wni_scroll(self.hwnd, self.clientH(), self.clientH(), direction * 120);
+        _ = win32.wni_scroll(self.hwnd, self.clientH(), self.clientH(), direction * 120);
     }
 
     /// Mouse drag connecting multiple waypoints (skill chain in battle).
     pub fn mouseDragLink(self: *Engine, pts: []const i32) void {
         if (pts.len < 4) return;
         self.sleepMs(200);
-        _ = wni_down(self.hwnd, pts[0], pts[1]);
+        _ = win32.wni_down(self.hwnd, pts[0], pts[1]);
         var i: usize = 2;
         while (i + 1 < pts.len) : (i += 2) {
             const x0 = pts[i - 2];
@@ -1084,12 +1073,12 @@ pub const Engine = struct {
             for (1..6) |k| {
                 const cx = x0 + @divTrunc((x1 - x0) * @as(i32, @intCast(k)), 5);
                 const cy = y0 + @divTrunc((y1 - y0) * @as(i32, @intCast(k)), 5);
-                _ = wni_move(self.hwnd, cx, cy);
+                _ = win32.wni_move(self.hwnd, cx, cy);
                 self.sleepMs(30);
             }
         }
         self.sleepMs(120);
-        _ = wni_up(self.hwnd, pts[pts.len - 2], pts[pts.len - 1]);
+        _ = win32.wni_up(self.hwnd, pts[pts.len - 2], pts[pts.len - 1]);
     }
 
     /// AALC `find_skill3` helper: finds x centers of skill-3 color clusters in a crop.
@@ -1145,7 +1134,7 @@ pub const Engine = struct {
 
     pub fn keyPress(self: *Engine, key_name: []const u8) bool {
         const vk = vkFromName(key_name) orelse return false;
-        const ok = wni_key_press(self.hwnd, vk, 35) != 0;
+        const ok = win32.wni_key_press(self.hwnd, vk, 35) != 0;
         self.sleepMs(80);
         return ok;
     }
@@ -1153,17 +1142,17 @@ pub const Engine = struct {
     pub fn inputText(self: *Engine, text: []const u8) void {
         const z = self.allocator.dupeSentinel(u8, text, 0) catch return;
         defer self.allocator.free(z);
-        _ = wni_text(self.hwnd, z.ptr);
+        _ = win32.wni_text(self.hwnd, z.ptr);
     }
 
     pub fn launch(self: *Engine, path_or_url: []const u8) bool {
         const z = self.allocator.dupeSentinel(u8, path_or_url, 0) catch return false;
         defer self.allocator.free(z);
-        return wni_launch(z.ptr) != 0;
+        return win32.wni_launch(z.ptr) != 0;
     }
 
     pub fn killGame(self: *Engine) void {
-        _ = wni_kill_process("LimbusCompany.exe");
+        _ = win32.wni_kill_process("LimbusCompany.exe");
         self.sleepMs(5000);
     }
 };

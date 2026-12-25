@@ -8,11 +8,35 @@
 #include <string.h>
 
 static int g_bg_mode = 0;
+static int g_mouse_backend = WNI_BACKEND_SEND_INPUT;
+static int g_key_backend = WNI_BACKEND_SEND_INPUT;
 
 static int to_wide(const char *s, WCHAR *out, int cap) {
     out[0] = 0;
     if (!s || !*s) return 0;
     return MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cap) > 0;
+}
+
+static int normalize_backend(int backend) {
+    return backend == WNI_BACKEND_POST_MESSAGE ? WNI_BACKEND_POST_MESSAGE : WNI_BACKEND_SEND_INPUT;
+}
+
+int wni_set_mouse_backend(int backend) {
+    g_mouse_backend = normalize_backend(backend);
+    return g_mouse_backend;
+}
+
+int wni_get_mouse_backend(void) {
+    return g_mouse_backend;
+}
+
+int wni_set_key_backend(int backend) {
+    g_key_backend = normalize_backend(backend);
+    return g_key_backend;
+}
+
+int wni_get_key_backend(void) {
+    return g_key_backend;
 }
 
 int wni_set_input_mode(int bg_mode) {
@@ -46,9 +70,11 @@ int wni_ensure_not_minimized(void *hwnd_v) {
 
 typedef struct {
     const WCHAR *exe;
+    const WCHAR *class_hint;
+    const WCHAR *title_hint;
     HWND best_exe;
     uint64_t best_exe_area;
-    HWND limbus_cls;
+    HWND best_hint;
 } WinFind;
 
 static const WCHAR *base_name_w(const WCHAR *p) {
@@ -63,14 +89,22 @@ static BOOL CALLBACK find_win_cb(HWND hwnd, LPARAM lp) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     if (ex & WS_EX_TOOLWINDOW) return TRUE;
 
-    WCHAR cls[64] = {0};
-    GetClassNameW(hwnd, cls, 64);
-    WCHAR title[128] = {0};
-    GetWindowTextW(hwnd, title, 128);
-    if (wcscmp(cls, L"UnityWndClass") == 0 && wcsstr(title, L"LimbusCompany") != NULL) {
-        if (!f->limbus_cls) f->limbus_cls = hwnd;
+    if ((f->class_hint || f->title_hint) && !f->best_hint) {
+        int match = 1;
+        if (f->class_hint) {
+            WCHAR cls[128] = {0};
+            GetClassNameW(hwnd, cls, 128);
+            if (wcscmp(cls, f->class_hint) != 0) match = 0;
+        }
+        if (match && f->title_hint) {
+            WCHAR title[256] = {0};
+            GetWindowTextW(hwnd, title, 256);
+            if (wcsstr(title, f->title_hint) == NULL) match = 0;
+        }
+        if (match) f->best_hint = hwnd;
     }
 
+    if (!f->exe || !*f->exe) return TRUE;
     RECT r;
     if (!GetWindowRect(hwnd, &r)) return TRUE;
     int w = r.right - r.left, h = r.bottom - r.top;
@@ -95,19 +129,31 @@ static BOOL CALLBACK find_win_cb(HWND hwnd, LPARAM lp) {
     return TRUE;
 }
 
-int wni_find_game_window(const char *exe_utf8, void **hwnd_out) {
+int wni_find_window(const char *exe_utf8, const char *class_hint_utf8,
+                    const char *title_hint_utf8, void **hwnd_out) {
     if (!hwnd_out) return 0;
     *hwnd_out = NULL;
-    WCHAR exe[MAX_PATH];
-    if (!to_wide(exe_utf8 && *exe_utf8 ? exe_utf8 : "LimbusCompany.exe", exe, MAX_PATH)) return 0;
+    WCHAR exe[MAX_PATH] = {0};
+    WCHAR cls[128] = {0};
+    WCHAR title[256] = {0};
+    int has_exe = (exe_utf8 && *exe_utf8 && to_wide(exe_utf8, exe, MAX_PATH));
+    int has_cls = (class_hint_utf8 && *class_hint_utf8 && to_wide(class_hint_utf8, cls, 128));
+    int has_title = (title_hint_utf8 && *title_hint_utf8 && to_wide(title_hint_utf8, title, 256));
+    if (!has_exe && !has_cls && !has_title) return 0;
     WinFind f;
     ZeroMemory(&f, sizeof f);
-    f.exe = base_name_w(exe);
+    f.exe = has_exe ? base_name_w(exe) : NULL;
+    f.class_hint = has_cls ? cls : NULL;
+    f.title_hint = has_title ? title : NULL;
     EnumWindows(find_win_cb, (LPARAM)&f);
-    HWND pick = f.best_exe ? f.best_exe : f.limbus_cls;
+    HWND pick = f.best_exe ? f.best_exe : f.best_hint;
     if (!pick) return 0;
     *hwnd_out = (void *)pick;
     return 1;
+}
+
+int wni_find_game_window(const char *exe_utf8, void **hwnd_out) {
+    return wni_find_window(exe_utf8, NULL, NULL, hwnd_out);
 }
 
 static void bgra_to_rgba(const uint8_t *src, int src_stride, int w, int h, uint8_t *dst) {
@@ -220,18 +266,32 @@ static int is_extended_vk(int vk) {
     }
 }
 
+static int post_mouse(HWND hwnd, UINT msg, int cx, int cy, WPARAM wp) {
+    LPARAM lp = MAKELPARAM(cx & 0xFFFF, cy & 0xFFFF);
+    return PostMessageW(hwnd, msg, wp, lp) ? 1 : 0;
+}
+
 int wni_tap(void *hwnd_v, int x, int y, int times) {
     HWND hwnd = (HWND)hwnd_v;
     if (!wni_client_size(hwnd, &(int){0}, &(int){0})) return 0;
     if (times <= 0) times = 1;
     if (times > 20) times = 20;
     for (int i = 0; i < times; ++i) {
-        activate_window(hwnd);
-        send_mouse_abs(hwnd, x, y, 0, 0);
-        Sleep(30);
-        send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
-        Sleep(50);
-        send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
+        if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+            PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
+            post_mouse(hwnd, WM_MOUSEMOVE, x, y, 0);
+            Sleep(20);
+            post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+            Sleep(50);
+            post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
+        } else {
+            activate_window(hwnd);
+            send_mouse_abs(hwnd, x, y, 0, 0);
+            Sleep(30);
+            send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
+            Sleep(50);
+            send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
+        }
         Sleep(60);
     }
     return 1;
@@ -241,6 +301,9 @@ int wni_down(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    }
     activate_window(hwnd);
     send_mouse_abs(hwnd, x, y, 0, 0);
     Sleep(20);
@@ -252,6 +315,9 @@ int wni_move(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_MOUSEMOVE, x, y, MK_LBUTTON);
+    }
     send_mouse_abs(hwnd, x, y, 0, 0);
     return 1;
 }
@@ -260,6 +326,9 @@ int wni_up(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
+    }
     send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
     return 1;
 }
@@ -294,6 +363,11 @@ int wni_scroll(void *hwnd_v, int x, int y, int delta) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        int sx = x, sy = y;
+        client_to_screen_pt(hwnd, x, y, &sx, &sy);
+        return PostMessageW(hwnd, WM_MOUSEWHEEL, (WPARAM)(short)delta, MAKELPARAM(sx & 0xFFFF, sy & 0xFFFF)) ? 1 : 0;
+    }
     activate_window(hwnd);
     send_mouse_abs(hwnd, x, y, 0, 0);
     Sleep(15);
@@ -318,9 +392,20 @@ int wni_key_down(void *hwnd_v, int vk) {
     if (!wni_client_size(hwnd, &w, &h)) return 0;
     if (vk >= 'A' && vk <= 'Z') wni_ensure_us_layout();
     UINT scan = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
-    LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16);
-    if (is_extended_vk(vk)) lp |= (1 << 24);
-    return PostMessageW(hwnd, WM_KEYDOWN, (WPARAM)vk, lp) ? 1 : 0;
+    if (g_key_backend == WNI_BACKEND_POST_MESSAGE) {
+        LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16);
+        if (is_extended_vk(vk)) lp |= (1 << 24);
+        return PostMessageW(hwnd, WM_KEYDOWN, (WPARAM)vk, lp) ? 1 : 0;
+    }
+    activate_window(hwnd);
+    INPUT in;
+    ZeroMemory(&in, sizeof in);
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = (WORD)vk;
+    in.ki.wScan = (WORD)scan;
+    if (is_extended_vk(vk)) in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+    SendInput(1, &in, sizeof(INPUT));
+    return 1;
 }
 
 int wni_key_up(void *hwnd_v, int vk) {
@@ -328,9 +413,19 @@ int wni_key_up(void *hwnd_v, int vk) {
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
     UINT scan = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
-    LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16) | (1 << 30) | (1u << 31);
-    if (is_extended_vk(vk)) lp |= (1 << 24);
-    return PostMessageW(hwnd, WM_KEYUP, (WPARAM)vk, lp) ? 1 : 0;
+    if (g_key_backend == WNI_BACKEND_POST_MESSAGE) {
+        LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16) | (1 << 30) | (1u << 31);
+        if (is_extended_vk(vk)) lp |= (1 << 24);
+        return PostMessageW(hwnd, WM_KEYUP, (WPARAM)vk, lp) ? 1 : 0;
+    }
+    INPUT in;
+    ZeroMemory(&in, sizeof in);
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = (WORD)vk;
+    in.ki.wScan = (WORD)scan;
+    in.ki.dwFlags = KEYEVENTF_KEYUP | (is_extended_vk(vk) ? KEYEVENTF_EXTENDEDKEY : 0);
+    SendInput(1, &in, sizeof(INPUT));
+    return 1;
 }
 
 int wni_key_press(void *hwnd_v, int vk, int hold_ms) {
@@ -348,7 +443,18 @@ int wni_text(void *hwnd_v, const char *utf8) {
     if (!utf8 || !to_wide(utf8, wbuf, 512)) return 0;
     int n = (int)wcslen(wbuf);
     for (int i = 0; i < n; ++i) {
-        PostMessageW(hwnd, WM_CHAR, wbuf[i], 0);
+        if (g_key_backend == WNI_BACKEND_POST_MESSAGE) {
+            PostMessageW(hwnd, WM_CHAR, wbuf[i], 0);
+        } else {
+            INPUT in[2];
+            ZeroMemory(in, sizeof in);
+            in[0].type = INPUT_KEYBOARD;
+            in[0].ki.wScan = wbuf[i];
+            in[0].ki.dwFlags = KEYEVENTF_UNICODE;
+            in[1] = in[0];
+            in[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+            SendInput(2, in, sizeof(INPUT));
+        }
         Sleep(10);
     }
     return 1;

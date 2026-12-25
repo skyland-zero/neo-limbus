@@ -257,7 +257,7 @@ fn findOneInner(th: *TaskHost, obj: std.json.ObjectMap, out: *std.Io.Writer) !vo
     const loops: i32 = if (getBool(obj, "take_screenshot", false) and max_retries > 1) max_retries else 1;
     var r = aalc_mod.Engine.FindImageResult{};
     for (0..@intCast(loops)) |attempt| {
-        if (attempt > 0) nlc_sleep_ms(1000);
+        if (attempt > 0) win32.nlc_sleep_ms(1000);
         r = eng.findImage(target.string, .{ .threshold = threshold, .model = model, .my_crop = crop }, false, min_dist);
         if (r.found) break;
     }
@@ -358,7 +358,7 @@ fn findTextInner(th: *TaskHost, obj: std.json.ObjectMap, out: *std.Io.Writer) !v
     try out.writeAll("{\"ok\":true,\"found\":false,\"text_miss\":true}");
 }
 
-extern fn nlc_sleep_ms(ms: u32) void;
+const win32 = automation.win32;
 
 fn a2(a: std.mem.Allocator) std.mem.Allocator {
     return a;
@@ -446,7 +446,7 @@ fn dispatch(th: *TaskHost, op: []const u8, obj: std.json.ObjectMap, out: *std.Io
         var fy: i32 = 0;
         const loops: i32 = if (take_ss and max_retries > 1) max_retries else 1;
         for (0..@intCast(loops)) |attempt| {
-            if (attempt > 0) nlc_sleep_ms(1000);
+            if (attempt > 0) win32.nlc_sleep_ms(1000);
             var buf: [512]u8 = undefined;
             // Build find_element args by reusing obj with take_screenshot=true on first iter
             var copy_obj = obj;

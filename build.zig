@@ -88,13 +88,40 @@ pub fn build(b: *std.Build) void {
     });
     limbus_game_mod.addImport("neo_automation", auto_mod);
 
-    const flags = [_][]const u8{
+    const win32_flags = [_][]const u8{
         "-std=c11",
         "-DUNICODE",
         "-D_UNICODE",
         "-D_CRT_SECURE_NO_WARNINGS",
         "-D_WIN32_WINNT=0x0A00",
     };
+
+    const addWin32Platform = struct {
+        fn apply(mod: *std.Build.Module, include_ipc: bool, flags_ptr: []const []const u8) void {
+            if (include_ipc) {
+                mod.addCSourceFiles(.{
+                    .files = &.{
+                        "framework/platform/win32/capture.c",
+                        "framework/platform/win32/ipc.c",
+                        "framework/platform/win32/framering.c",
+                        "framework/platform/win32/win_input.c",
+                    },
+                    .flags = flags_ptr,
+                });
+            } else {
+                mod.addCSourceFiles(.{
+                    .files = &.{
+                        "framework/platform/win32/capture.c",
+                        "framework/platform/win32/win_input.c",
+                    },
+                    .flags = flags_ptr,
+                });
+            }
+            for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
+                mod.linkSystemLibrary(lib, .{});
+            }
+        }
+    }.apply;
 
     const agent_mod = b.createModule(.{
         .target = target,
@@ -104,18 +131,7 @@ pub fn build(b: *std.Build) void {
     });
     agent_mod.addImport("neo_automation", auto_mod);
     agent_mod.addImport("neo_limbus_game", limbus_game_mod);
-    agent_mod.addCSourceFiles(.{
-        .files = &.{
-            "games/limbus/native/win32/capture.c",
-            "games/limbus/native/win32/ipc.c",
-            "games/limbus/native/win32/framering.c",
-            "games/limbus/native/win32/win_input.c",
-        },
-        .flags = &flags,
-    });
-    for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
-        agent_mod.linkSystemLibrary(lib, .{});
-    }
+    addWin32Platform(agent_mod, true, &win32_flags);
 
     const agent = b.addExecutable(.{
         .name = "neo-limbus-agent",
@@ -133,16 +149,7 @@ pub fn build(b: *std.Build) void {
     });
     srv_mod.addImport("neo_automation", auto_mod);
     srv_mod.addImport("neo_limbus_game", limbus_game_mod);
-    srv_mod.addCSourceFiles(.{
-        .files = &.{
-            "games/limbus/native/win32/capture.c",
-            "games/limbus/native/win32/win_input.c",
-        },
-        .flags = &flags,
-    });
-    for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
-        srv_mod.linkSystemLibrary(lib, .{});
-    }
+    addWin32Platform(srv_mod, false, &win32_flags);
     const srv = b.addExecutable(.{ .name = "limbus-automation-server", .root_module = srv_mod });
     srv.subsystem = .console;
     b.installArtifact(srv);
@@ -156,16 +163,7 @@ pub fn build(b: *std.Build) void {
     });
     mcp_mod.addImport("neo_automation", auto_mod);
     mcp_mod.addImport("neo_limbus_game", limbus_game_mod);
-    mcp_mod.addCSourceFiles(.{
-        .files = &.{
-            "games/limbus/native/win32/capture.c",
-            "games/limbus/native/win32/win_input.c",
-        },
-        .flags = &flags,
-    });
-    for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
-        mcp_mod.linkSystemLibrary(lib, .{});
-    }
+    addWin32Platform(mcp_mod, false, &win32_flags);
     const mcp_exe = b.addExecutable(.{ .name = "limbus-automation-mcp", .root_module = mcp_mod });
     mcp_exe.subsystem = .console;
     b.installArtifact(mcp_exe);
@@ -229,16 +227,7 @@ pub fn build(b: *std.Build) void {
     });
     smoke_mod.addImport("neo_automation", auto_mod);
     smoke_mod.addImport("neo_limbus_game", limbus_game_mod);
-    smoke_mod.addCSourceFiles(.{
-        .files = &.{
-            "games/limbus/native/win32/capture.c",
-            "games/limbus/native/win32/win_input.c",
-        },
-        .flags = &flags,
-    });
-    for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
-        smoke_mod.linkSystemLibrary(lib, .{});
-    }
+    addWin32Platform(smoke_mod, false, &win32_flags);
     const smoke_exe = b.addExecutable(.{ .name = "limbus-lua-smoke", .root_module = smoke_mod });
     b.installArtifact(smoke_exe);
     // OpenCV shim prebuilt install (extended with TM_CCOEFF_NORMED + red-dot regions)
@@ -270,16 +259,7 @@ pub fn build(b: *std.Build) void {
     });
     vt_mod.addImport("neo_automation", auto_mod);
     vt_mod.addImport("neo_limbus_game", limbus_game_mod);
-    vt_mod.addCSourceFiles(.{
-        .files = &.{
-            "games/limbus/native/win32/capture.c",
-            "games/limbus/native/win32/win_input.c",
-        },
-        .flags = &flags,
-    });
-    for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
-        vt_mod.linkSystemLibrary(lib, .{});
-    }
+    addWin32Platform(vt_mod, false, &win32_flags);
     const vt_exe = b.addExecutable(.{ .name = "limbus-vision-test", .root_module = vt_mod });
     b.installArtifact(vt_exe);
     const vt_run = b.addRunArtifact(vt_exe);

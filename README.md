@@ -10,11 +10,10 @@ NSH（0.10）TSX + Rust 原生组件的 Windows 试验项目：**NSH 只做控�
 
 ```
 neo-limbus/
-├─ framework/                  通用自动化内核（Engine/LuaJIT/OpenCV shim/OCR/REST/MCP）
-├─ games/limbus/               Limbus 游戏包
+├─ framework/                  通用自动化内核（Engine/LuaJIT/OpenCV shim/OCR/REST/MCP/device_win/platform/win32+wgc_shim）
+├─ games/limbus/               Limbus 游戏包（策略配置、模板、Lua 任务）
 │  ├─ host/                    agent_main / server_main / mcp_main / automation_host
 │  ├─ core/                    AALC 模板/OCR/颜色引擎 + Lua 绑定
-│  ├─ native/                  device_session + win32/（capture/ipc/framering/win_input）
 │  ├─ shared/ + <task>/        Lua 编排积木 / 任务（构建期合成 dist/<task>.lua）
 │  ├─ assets/                  images / model / ocr
 │  └─ tools/                   build_lua / vision_test / lua_smoke
@@ -49,7 +48,7 @@ neo-limbus-viewer.exe（根 zig build → C 源码）
 
 neo-limbus-agent.exe（子会话内，根 zig build）
 ├─ 内嵌 framework/ 自动化引擎（LuaJIT 任务、AALC 视觉、REST/SSE、MCP）
-├─ games/limbus/native/ 的 Win32 会话设备（截图 + SendInput/PostMessage）
+├─ 内嵌 framework/ 自动化引擎与 Win32 会话设备（WGC/PrintWindow/BitBlt + 可配置 SendInput/PostMessage）
 └─ 命名管道 + framering 供 NSH/调试侧读取
 ```
 

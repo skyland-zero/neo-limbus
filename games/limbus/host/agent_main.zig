@@ -1,49 +1,11 @@
 const std = @import("std");
 const backend = @import("backend.zig");
 const automation = @import("neo_automation");
+const limbus = @import("neo_limbus_game");
+const win32 = automation.win32;
 const autohost_mod = @import("automation_host.zig");
 
-const NlcFrame = extern struct {
-    pixels: ?[*]u8,
-    width: c_int,
-    height: c_int,
-    stride: c_int,
-    seq: u64,
-    timestamp_ms: i64,
-    backend: c_int,
-};
-
-extern fn nlc_init(out_dir: [*:0]const u8) c_int;
-extern fn nlc_shutdown() void;
-extern fn nlc_keep_display(on: c_int) void;
-extern fn nlc_find_process_window(exe: [*:0]const u8, hwnd_out: *?*anyopaque) c_int;
-extern fn nlc_capture_screen(frame: *NlcFrame) c_int;
-extern fn nlc_capture_window(hwnd: ?*anyopaque, frame: *NlcFrame) c_int;
-extern fn nlc_log_text(msg: [*:0]const u8) void;
-extern fn nlc_logf(fmt: [*:0]const u8, ...) void;
-extern fn nlc_pipe_create(name: [*:0]const u8) c_int;
-extern fn nlc_pipe_accept() c_int;
-extern fn nlc_pipe_read_line(out: [*]u8, cap: c_int) c_int;
-extern fn nlc_pipe_write_line(line: [*]const u8, len: c_int) c_int;
-extern fn nlc_pipe_disconnect() void;
-extern fn nlc_pipe_shutdown() void;
-extern fn nlc_framering_create(name: [*:0]const u8, width: c_int, height: c_int) c_int;
-extern fn nlc_framering_write(frame: *const NlcFrame) c_int;
-extern fn nlc_framering_error(msg: [*:0]const u8) void;
-extern fn nlc_framering_seq() u64;
-extern fn nlc_framering_state() c_int;
-extern fn nlc_framering_close() void;
-extern fn nlc_write_text_file(path: [*:0]const u8, text: [*:0]const u8) c_int;
-extern fn nlc_session_info(user: [*]u8, cap: c_int, session: *u32) c_int;
-extern fn nlc_make_token(out: [*]u8, cap: c_int) c_int;
-extern fn nlc_logoff_current_session() c_int;
-extern fn nlc_sleep_ms(ms: u32) void;
-extern fn nlc_pid() u32;
-extern fn nlc_ticks_ms() u64;
-extern fn wni_http_local(port: c_int, method: [*:0]const u8, path: [*:0]const u8, body: [*:0]const u8, out_body: [*]u8, out_cap: c_int) c_int;
-extern fn wni_find_game_window(exe_utf8: [*:0]const u8, hwnd_out: *?*anyopaque) c_int;
-extern fn wni_tap(hwnd: ?*anyopaque, x: c_int, y: c_int, times: c_int) c_int;
-extern fn wni_key_press(hwnd: ?*anyopaque, vk: c_int, hold_ms: c_int) c_int;
+const NlcFrame = win32.Frame;
 
 var g_autohost: ?*autohost_mod.AutomationHost = null;
 var g_io: ?std.Io = null;
@@ -69,7 +31,7 @@ fn log(allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) vo
     defer allocator.free(msg);
     const z = allocator.printSentinel("{s}", .{msg}, 0) catch return;
     defer allocator.free(z);
-    nlc_log_text(z.ptr);
+    win32.nlc_log_text(z.ptr);
 }
 
 fn userName() []const u8 {
@@ -136,7 +98,7 @@ fn jsonEscape(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
 
 fn sendRaw(line: []const u8) void {
     if (line.len == 0) return;
-    _ = nlc_pipe_write_line(line.ptr, @intCast(line.len));
+    _ = win32.nlc_pipe_write_line(line.ptr, @intCast(line.len));
 }
 
 fn sendFmt(buf: []u8, comptime fmt: []const u8, args: anytype) void {
@@ -326,7 +288,7 @@ fn handleCommand(
         authorized.* = true;
         var buf: [512]u8 = undefined;
         sendFmt(&buf, "{{\"event\":\"hello\",\"ok\":true,\"pid\":{},\"session\":{},\"user\":\"{s}\"}}",
-            .{ nlc_pid(), g_session, userName() });
+            .{ win32.nlc_pid(), g_session, userName() });
         return;
     }
 
@@ -337,7 +299,7 @@ fn handleCommand(
 
     if (std.mem.eql(u8, cmd, "ping")) {
         var buf: [256]u8 = undefined;
-        sendFmt(&buf, "{{\"event\":\"pong\",\"ts\":{}}}", .{nlc_ticks_ms()});
+        sendFmt(&buf, "{{\"event\":\"pong\",\"ts\":{}}}", .{win32.nlc_ticks_ms()});
         return;
     }
     if (std.mem.eql(u8, cmd, "status")) {
@@ -345,18 +307,18 @@ fn handleCommand(
         sendFmt(&buf,
             "{{\"event\":\"status\",\"pid\":{},\"session\":{},\"user\":\"{s}\",\"pipe\":\"{s}\",\"preview\":{},\"intervalMs\":{},\"frames\":{},\"seq\":{},\"captureOk\":{},\"state\":{},\"target\":\"{s}\",\"uptimeMs\":{}}}",
             .{
-                nlc_pid(),
+                win32.nlc_pid(),
                 g_session,
                 userName(),
                 pipe_name,
                 if (g_preview_on.load(.acquire) != 0) @as(u32, 1) else @as(u32, 0),
                 g_interval_ms.load(.acquire),
                 g_frames.load(.monotonic),
-                nlc_framering_seq(),
+                win32.nlc_framering_seq(),
                 g_last_ok.load(.acquire),
-                @as(u32, @intCast(nlc_framering_state())),
+                @as(u32, @intCast(win32.nlc_framering_state())),
                 target,
-                nlc_ticks_ms() - g_start_ms,
+                win32.nlc_ticks_ms() - g_start_ms,
             });
         return;
     }
@@ -381,17 +343,28 @@ fn handleCommand(
             return;
         };
         defer allocator.free(target_z);
+        const is_limbus = std.ascii.eqlIgnoreCase(target, "LimbusCompany.exe");
         var hwnd: ?*anyopaque = null;
-        if (wni_find_game_window(target_z.ptr, &hwnd) == 0) {
+        if (win32.wni_find_window(
+            target_z.ptr,
+            if (is_limbus) limbus.window_class_hint else null,
+            if (is_limbus) limbus.window_title_hint else null,
+            &hwnd,
+        ) == 0) {
             sendError("tap", "target window not found");
             return;
         }
         const x: c_int = @intCast(findInt(line, "\"x\"", 0));
         const y: c_int = @intCast(findInt(line, "\"y\"", 0));
         const times: c_int = @intCast(findInt(line, "\"times\"", 1));
-        const ok = wni_tap(hwnd, x, y, times);
+        const ok = win32.wni_tap(hwnd, x, y, times);
         var buf: [256]u8 = undefined;
-        sendFmt(&buf, "{{\"event\":\"tap\",\"ok\":{s},\"x\":{},\"y\":{},\"backend\":\"sendinput\"}}", .{ if (ok != 0) "true" else "false", x, y });
+        sendFmt(&buf, "{{\"event\":\"tap\",\"ok\":{s},\"x\":{},\"y\":{},\"backend\":\"{s}\"}}", .{
+            if (ok != 0) "true" else "false",
+            x,
+            y,
+            win32.getMouseBackend().name(),
+        });
         return;
     }
     if (std.mem.eql(u8, cmd, "key")) {
@@ -400,34 +373,44 @@ fn handleCommand(
             return;
         };
         defer allocator.free(target_z);
+        const is_limbus = std.ascii.eqlIgnoreCase(target, "LimbusCompany.exe");
         var hwnd: ?*anyopaque = null;
-        if (wni_find_game_window(target_z.ptr, &hwnd) == 0) {
+        if (win32.wni_find_window(
+            target_z.ptr,
+            if (is_limbus) limbus.window_class_hint else null,
+            if (is_limbus) limbus.window_title_hint else null,
+            &hwnd,
+        ) == 0) {
             sendError("key", "target window not found");
             return;
         }
         const vk: c_int = @intCast(findInt(line, "\"vk\"", 0x1B));
         const hold_ms: c_int = @intCast(findInt(line, "\"holdMs\"", 60));
-        const ok = wni_key_press(hwnd, vk, hold_ms);
+        const ok = win32.wni_key_press(hwnd, vk, hold_ms);
         var buf: [256]u8 = undefined;
-        sendFmt(&buf, "{{\"event\":\"key\",\"ok\":{s},\"vk\":{},\"backend\":\"postmessage\"}}", .{ if (ok != 0) "true" else "false", vk });
+        sendFmt(&buf, "{{\"event\":\"key\",\"ok\":{s},\"vk\":{},\"backend\":\"{s}\"}}", .{
+            if (ok != 0) "true" else "false",
+            vk,
+            win32.getKeyBackend().name(),
+        });
         return;
     }
     if (std.mem.eql(u8, cmd, "wake")) {
-        nlc_keep_display(1);
+        win32.nlc_keep_display(1);
         sendRaw("{\"event\":\"wake\",\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, cmd, "logoff")) {
         sendRaw("{\"event\":\"logoff\",\"ok\":true}");
-        nlc_sleep_ms(100);
-        if (nlc_logoff_current_session() == 0) {
+        win32.nlc_sleep_ms(100);
+        if (win32.nlc_logoff_current_session() == 0) {
             sendError("logoff", "ExitWindowsEx failed");
         }
         return;
     }
     if (std.mem.eql(u8, cmd, "quit")) {
         sendRaw("{\"event\":\"bye\"}");
-        nlc_sleep_ms(150);
+        win32.nlc_sleep_ms(150);
         g_quit.store(1, .release);
         return;
     }
@@ -440,13 +423,13 @@ fn heartbeat(frames: u64) void {
     sendFmt(&buf,
         "{{\"event\":\"heartbeat\",\"seq\":{},\"frames\":{},\"preview\":{},\"intervalMs\":{},\"captureOk\":{},\"state\":{},\"ts\":{}}}",
         .{
-            nlc_framering_seq(),
+            win32.nlc_framering_seq(),
             frames,
             on,
             g_interval_ms.load(.acquire),
             g_last_ok.load(.acquire),
-            @as(u32, @intCast(nlc_framering_state())),
-            nlc_ticks_ms(),
+            @as(u32, @intCast(win32.nlc_framering_state())),
+            win32.nlc_ticks_ms(),
         });
 }
 
@@ -457,18 +440,18 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
     var last_error_log: u64 = 0;
 
     while (g_quit.load(.acquire) == 0) {
-        const now = nlc_ticks_ms();
+        const now = win32.nlc_ticks_ms();
         if (g_preview_on.load(.acquire) != 0 and now >= next_capture) {
             const interval = g_interval_ms.load(.acquire);
             next_capture = now + interval;
 
             var hwnd: ?*anyopaque = null;
-            const found = !force_desktop and nlc_find_process_window(target.ptr, &hwnd) != 0;
+            const found = !force_desktop and win32.nlc_find_process_window(target.ptr, &hwnd) != 0;
             var cf: NlcFrame = undefined;
             const ok: c_int = if (found)
-                nlc_capture_window(hwnd, &cf)
+                win32.nlc_capture_window(hwnd, &cf)
             else
-                nlc_capture_screen(&cf);
+                win32.nlc_capture_screen(&cf);
 
             if (ok != 0) {
                 if (cf.pixels) |p| {
@@ -482,7 +465,7 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
                         .backend = cf.backend,
                     };
                     _ = backend.onFrame(&frame);
-                    _ = nlc_framering_write(&cf);
+                    _ = win32.nlc_framering_write(&cf);
                     frames += 1;
                     g_frames.store(frames, .monotonic);
                     g_last_ok.store(1, .release);
@@ -490,15 +473,15 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
             } else {
                 g_last_ok.store(0, .release);
                 if (found) {
-                    nlc_framering_error("window capture failed");
+                    win32.nlc_framering_error("window capture failed");
                 } else if (force_desktop) {
-                    nlc_framering_error("desktop capture failed");
+                    win32.nlc_framering_error("desktop capture failed");
                 } else {
-                    nlc_framering_error("target window not found");
+                    win32.nlc_framering_error("target window not found");
                 }
                 if (now - last_error_log >= 5000) {
                     last_error_log = now;
-                    nlc_logf("preview: capture failed target=%s found=%d", target.ptr, @as(c_int, @intFromBool(found)));
+                    win32.nlc_logf("preview: capture failed target=%s found=%d", target.ptr, @as(c_int, @intFromBool(found)));
                 }
             }
         }
@@ -506,7 +489,7 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
             next_heartbeat = now + 1000;
             heartbeat(frames);
         }
-        nlc_sleep_ms(25);
+        win32.nlc_sleep_ms(25);
     }
 }
 
@@ -516,26 +499,26 @@ fn controlLoop(
     target: []const u8,
 ) void {
     while (g_quit.load(.acquire) == 0) {
-        if (nlc_pipe_accept() == 0) {
-            nlc_sleep_ms(500);
+        if (win32.nlc_pipe_accept() == 0) {
+            win32.nlc_sleep_ms(500);
             continue;
         }
         log(allocator, "pipe: client connected", .{});
         var authorized = false;
         const buf_mem = allocator.alloc(u8, 65536) catch {
-            nlc_pipe_disconnect();
+            win32.nlc_pipe_disconnect();
             return;
         };
         defer allocator.free(buf_mem);
         const buf = buf_mem;
         while (g_quit.load(.acquire) == 0) {
-            const n = nlc_pipe_read_line(buf.ptr, @intCast(buf.len));
+            const n = win32.nlc_pipe_read_line(buf.ptr, @intCast(buf.len));
             if (n <= 0) break;
             const line = buf[0..@intCast(n)];
             handleCommand(allocator, line, &authorized, pipe_name, target);
         }
         g_preview_on.store(0, .release);
-        nlc_pipe_disconnect();
+        win32.nlc_pipe_disconnect();
         log(allocator, "pipe: client disconnected", .{});
     }
 }
@@ -594,30 +577,31 @@ fn run(init: std.process.Init) !void {
     const ring_z = try allocator.printSentinel("{s}", .{ring_name}, 0);
     defer allocator.free(ring_z);
 
-    if (nlc_init(out_z.ptr) == 0) return error.CaptureInit;
-    if (nlc_pipe_create(pipe_z.ptr) == 0) return error.PipeCreate;
-    if (nlc_framering_create(ring_z.ptr, 480, 270) == 0) return error.RingCreate;
+    if (win32.nlc_init(out_z.ptr) == 0) return error.CaptureInit;
+    win32.applyInputPolicy(limbus.input_policy);
+    if (win32.nlc_pipe_create(pipe_z.ptr) == 0) return error.PipeCreate;
+    if (win32.nlc_framering_create(ring_z.ptr, 480, 270) == 0) return error.RingCreate;
 
-    _ = nlc_session_info(g_user[0..].ptr, @intCast(g_user.len), &g_session);
-    if (nlc_make_token(g_token[0..].ptr, @intCast(g_token.len)) != 0) {
+    _ = win32.nlc_session_info(g_user[0..].ptr, @intCast(g_user.len), &g_session);
+    if (win32.nlc_make_token(g_token[0..].ptr, @intCast(g_token.len)) != 0) {
         g_token_len = 32;
     }
 
-    g_start_ms = nlc_ticks_ms();
+    g_start_ms = win32.nlc_ticks_ms();
     const ring_json = try jsonEscape(allocator, ring_name);
     defer allocator.free(ring_json);
     const json = try std.fmt.allocPrint(allocator,
         "{{\"pid\":{},\"session\":{},\"user\":\"{s}\",\"pipe\":\"{s}\",\"frame\":\"{s}\",\"token\":\"{s}\",\"started\":{},\"target\":\"{s}\"}}\n",
-        .{ nlc_pid(), g_session, userName(), pipe_name, ring_json, g_token[0..g_token_len], g_start_ms, target });
+        .{ win32.nlc_pid(), g_session, userName(), pipe_name, ring_json, g_token[0..g_token_len], g_start_ms, target });
     defer allocator.free(json);
     const json_z = try allocator.printSentinel("{s}", .{json}, 0);
     defer allocator.free(json_z);
-    if (nlc_write_text_file(STATE_PATH, json_z.ptr) == 0) {
+    if (win32.nlc_write_text_file(STATE_PATH, json_z.ptr) == 0) {
         log(allocator, "state: failed to write {s}", .{STATE_PATH});
     }
 
     log(allocator, "agent start pid={} session={} user={s} target={s} pipe={s} token={}", .{
-        nlc_pid(), g_session, userName(), target, pipe_name, g_token_len,
+        win32.nlc_pid(), g_session, userName(), target, pipe_name, g_token_len,
     });
 
     // Start embedded automation framework (HTTP on loopback, Limbus game runtime).
@@ -642,7 +626,7 @@ fn run(init: std.process.Init) !void {
     g_quit.store(1, .release);
     thread.join();
 
-    nlc_pipe_shutdown();
-    nlc_framering_close();
-    nlc_shutdown();
+    win32.nlc_pipe_shutdown();
+    win32.nlc_framering_close();
+    win32.nlc_shutdown();
 }

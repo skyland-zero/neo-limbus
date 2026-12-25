@@ -1,6 +1,4 @@
-const nlc = struct {
-    extern fn nlc_log_text(msg: [*:0]const u8) void;
-};
+const win32 = @import("neo_automation").win32;
 
 /// The automation backend receives the capture buffer directly: no pipe, no
 /// PNG, no base64. In the real agent this is where vision/task state runs.
@@ -36,7 +34,7 @@ pub fn onFrame(frame: *const Frame) Stats {
 
     g_frames += 1;
     if (g_frames == 1 or g_frames % 30 == 0) {
-        nlc.nlc_log_text("backend: full-resolution frame received; vision/task stub ran");
+        win32.nlc_log_text("backend: full-resolution frame received; vision/task stub ran");
     }
     return .{ .lit_percent = percent, .sampled = sampled };
 }

@@ -436,7 +436,7 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 
 - NSH 前端从仓库根搬到 `ui/`；Rust 组件在 `ui/native/neo-limbus-native/`，`nsh.json` 依赖路径改为 `native/neo-limbus-native`。
 - 内嵌的 neo-fgo 工作区从 `ext/neo-limbus-agent/` 提升到根：`framework/`、`games/limbus/`、`assets/`、`third_party/`、`build.zig`。
-- agent 入口与 host：`games/limbus/host/{agent_main,automation_host,backend,server_main,mcp_main}.zig`；Win32 会话设备 C 源码在 `games/limbus/native/win32/`。
+- agent 入口与 host：`games/limbus/host/{agent_main,automation_host,backend,server_main,mcp_main}.zig`；通用 Win32 会话设备（`device_win.zig`）、C 源码（`framework/platform/win32/`）与 WGC shim（`framework/platform/wgc_shim/`）已下沉到 `framework/`，Limbus 侧保留进程名、窗口提示与 `SendInput` 鼠标 + `PostMessage` 按键策略。
 - viewer 从 `ext/neo-limbus-viewer/` 搬到 `tools/viewer/`，由根 `build.zig` 的 `viewer` 目标编译到 `zig-out/bin/neo-limbus-viewer.exe`；`preview.rs` 的路径解析同步更新。
 - 工具拆分：`build_lua/vision_test/lua_smoke` → `games/limbus/tools/`；`deploy_public.ps1`、`aalc_bridge/`、`lua_check.zig` → `dev/`；删除未接入构建的 `lua_task_smoke.zig`、`sync_ui_tasks.zig` 与旧 `probe.c`。
 - 清理 FGO 残留：`framework/host.zig`、`framework/engine/engine.zig` 默认游戏目录改 `games/limbus`；updater 默认地址/重启名改 neo-limbus。

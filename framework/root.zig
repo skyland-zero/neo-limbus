@@ -19,6 +19,8 @@ pub const device_adb = @import("device/device_adb.zig");
 pub const device_mumu = @import("device/device_mumu.zig");
 pub const device_mumu_win = @import("device/device_mumu_win.zig");
 pub const device_replay = @import("device/device_replay.zig");
+pub const device_win = @import("device/device_win.zig");
+pub const win32 = @import("platform/win32.zig");
 pub const jpeg = @import("vision/jpeg.zig");
 pub const png = @import("vision/png.zig");
 pub const stb = @import("vision/stb.zig");
@@ -57,6 +59,8 @@ test {
     _ = device;
     _ = device_adb;
     _ = device_mumu_win;
+    _ = device_win;
+    _ = win32;
     _ = ocr;
     _ = ort;
     _ = opencv_shim;

@@ -2,18 +2,28 @@
 
 const std = @import("std");
 const automation = @import("neo_automation");
-const SessionDevice = @import("native/device_session.zig").SessionDevice;
+const WinDevice = automation.device_win.WinDevice;
 const aalc_mod = @import("core/aalc_engine.zig");
 const lua_engine = @import("core/lua_engine.zig");
 
-pub const device_session = @import("native/device_session.zig");
+pub const device_win = automation.device_win;
 pub const aalc = aalc_mod;
 pub const runner = lua_engine;
+
+pub const default_exe: [*:0]const u8 = "LimbusCompany.exe";
+pub const window_class_hint: [*:0]const u8 = "UnityWndClass";
+pub const window_title_hint: [*:0]const u8 = "LimbusCompany";
+/// Limbus Company (Unity) accepts SendInput mouse clicks and PostMessage keys,
+/// while rejecting PostMessage clicks. Keep the policy in the game package.
+pub const input_policy: automation.device_win.InputPolicy = .{
+    .mouse = .send_input,
+    .key = .post_message,
+};
 
 pub const GameRuntime = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
-    device: *SessionDevice,
+    device: *WinDevice,
     limbus_engine: *aalc_mod.Engine,
     game_dir: []u8,
     lua_root: []u8,
@@ -23,9 +33,14 @@ pub const GameRuntime = struct {
     pub fn init(allocator: std.mem.Allocator, io: std.Io, game_dir: []const u8, image_root: []const u8, ocr_dir: []const u8) !*GameRuntime {
         const self = try allocator.create(GameRuntime);
         errdefer allocator.destroy(self);
-        const dev = try allocator.create(SessionDevice);
+        const dev = try allocator.create(WinDevice);
         errdefer allocator.destroy(dev);
-        dev.* = .{};
+        dev.* = .{
+            .target_exe = default_exe,
+            .window_class_hint = window_class_hint,
+            .window_title_hint = window_title_hint,
+            .input_policy = input_policy,
+        };
 
         const lim_eng = try aalc_mod.Engine.init(allocator, io, image_root, ocr_dir);
         errdefer lim_eng.deinit();
@@ -75,7 +90,7 @@ pub fn installWithRuntime(host: *automation.GameHost, rt: *GameRuntime) void {
     const eng = host.engine;
     eng.custom_device = rt.device.asDevice();
     eng.setLuaTasksDir(rt.game_dir);
-    rt.limbus_engine.setInputMode(true); // hybrid backend: SendInput mouse + PostMessage keyboard
+    rt.device.applyInputPolicy();
 
     const defs = lua_engine.scanTaskDefs(rt.allocator, rt.io, rt.game_dir) catch return;
     for (defs) |d| {
