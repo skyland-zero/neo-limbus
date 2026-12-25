@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "neo-limbus-native",
+      "version": "0.1.0",
+      "path": "native/neo-limbus-native",
+      "module": "neo-limbus-native"
+    }
+  ]
+}

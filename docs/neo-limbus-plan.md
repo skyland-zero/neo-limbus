@@ -89,7 +89,7 @@
 | 产品名 / 主窗口标题 | `Neo Limbus` |
 | 远程窗口标题 | `Neo Limbus · 子会话` |
 | 仓库名 | `neo-limbus`（当前目录 `<workspace>\neo-aalc` 可后期改名，Git 历史保留） |
-| `nsh.json` | `name: "neo-limbus"`，`id: "com.example.neolimbus"` |
+| `ui/nsh.json` | `name: "neo-limbus"`，`id: "com.example.neolimbus"` |
 | Rust crate | `neo-limbus-native` |
 | NSH 组件名 | `neo-limbus.preview` |
 | Zig viewer | `neo-limbus-viewer.exe` |
@@ -127,7 +127,7 @@ neo-limbus-agent.exe（Zig，运行在子会话 1920×1080 内）
 
 ## 5. 组件设计
 
-### 5.1 Zig viewer（`ext/neo-limbus-viewer/`）
+### 5.1 Zig viewer（`tools/viewer/`）
 
 **窗口与控件**
 
@@ -218,7 +218,7 @@ viewer → NSH（stdout）：
 - **凭据预检（可选但保留）**：`LogonUserW(LOGON32_LOGON_INTERACTIVE)` 检查本地缓存；1326 提示先同步本机密码（仅对微软账户路径）。不记录密码，不落盘（若以后做“记住密码”，按 ok-script 存 Credential Manager/DPAPI，可另议）。
 - `win.rs` 保留 `LogonUserW`、`WTS*`、`child_session_id`；RDP COM 部分迁到 viewer 的 C shim 后可删除或保留备用。
 
-### 5.4 TSX 界面（`App.tsx`）
+### 5.4 TSX 界面（`ui/App.tsx`）
 
 - 顶部栏：标题 `Neo Limbus`、状态、按钮：
   - `打开远程窗口`：若内存里已有密码可直接发 `connect`；否则打开凭据表单（用户名默认取 `win::sign_in_name()`，即 `MicrosoftAccount\邮箱`），提交后 `connect`；失败保持表单打开并清空密码。
@@ -289,19 +289,18 @@ viewer → NSH（stdout）：
 
 新增/修改：
 
-- `nsh.json`：`name`、`id` 改为 `neo-limbus` / `com.example.neolimbus`；依赖路径 `ext/neo-limbus-native`。
-- `ext/neo-limbus-native/`（由 `ext/neo-aalc-native/` 改名）：
+- `ui/nsh.json`：`name`、`id` 改为 `neo-limbus` / `com.example.neolimbus`；依赖路径 `native/neo-limbus-native`。
+- `ui/native/neo-limbus-native/`（由 `ext/neo-aalc-native/` 改名）：
   - `src/preview.rs`：新的 `neo-limbus.preview` 组件（替换旧 `rdp.rs`）；
   - `src/win.rs`：保留 `LogonUserW` 预检、`WTS*`、`child_session_id`、证书信任函数（若 viewer C shim 重复实现可精简）；
   - `src/lib.rs`：注册 `neo-limbus.preview`；
   - `Cargo.toml`：crate 名 `neo-limbus-native`。
-- `ext/neo-limbus-viewer/`（新建 Zig 项目）：
-  - `build.zig`、`build.zig.zon`
-  - `src/main.zig`（Win32 窗口/消息循环、stdin/stdout JSON 协议、预览抓帧）
+- `tools/viewer/`（根 `build.zig` 编译的 C 项目，产物 `zig-out/bin/neo-limbus-viewer.exe`）：
+  - `src/viewer.c`（Win32 窗口/消息循环、stdin/stdout JSON 协议、park/show）
   - `src/rdp_shim.c`、`src/rdp_shim.h`（ATL/COM、属性、Connect/Disconnect、状态、证书信任）
-- `App.tsx`：`neo-limbus.preview` 界面（打开/关闭远程窗口、预览舞台、凭据表单）。
-- `App.test.tsx`、`README.md`、`docs/neo-limbus-plan.md`。
-- 后续阶段：`ext/neo-limbus-agent/`（Zig 项目 + 计划任务注册逻辑）。
+- `ui/App.tsx`：`neo-limbus.preview` 界面（打开/关闭远程窗口、预览舞台、凭据表单）。
+- `ui/App.test.tsx`、`README.md`、`docs/neo-limbus-plan.md`。
+- 后续阶段：仓库根 `framework/` + `games/limbus/`（agent 入口 `games/limbus/host/agent_main.zig` + 计划任务注册逻辑）。
 
 重命名注意：
 
@@ -312,11 +311,11 @@ viewer → NSH（stdout）：
 ## 9. 实施阶段
 
 ### Phase 0：改名与骨架
-- `nsh.json`、crate/组件名、目录改名（如决定）；`nsh check`/`nsh test` 通过。
+- `ui/nsh.json`、crate/组件名、目录改名（如决定）；`nsh check`/`nsh test` 通过。
 - 删除旧 NSH 内嵌 RDP 代码前先保留在 git 历史（基线 `0af2324`）。
 
 ### Phase 1：Zig viewer 显示与输入（spike）
-- `ext/neo-limbus-viewer/` 建立 `zig build`（Zig 0.17.1）。
+- `tools/viewer/` 由根 `zig build` 的 viewer 目标编译（Zig 0.17.1）。
 - 普通窗口 + `AtlAxWin` 真子窗口 + C shim（属性/ConnectToChildSession/凭据/状态）。
 - 连接同用户子会话（必要时先用 `aalc` 验证），确认：
   - 1920×1080 画面显示、拖动/缩放顺滑（原生）；
@@ -389,7 +388,7 @@ Phase 0–3 的骨架已落地，和本方案原始设计的差异：
 
 ### 12.1 Zig 0.17 不再支持 `@cImport`
 
-Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因此改为**由 Zig 的构建系统编译 C 源码**（`zig build` + `src/viewer.c` + `src/rdp_shim.c`，Zig 自带 clang + mingw 头），产物仍是 Zig 项目 `ext/neo-limbus-viewer/`。构建脚本见 `build.zig`：`b.createModule` + `addCSourceFile` + `linkSystemLibrary(user32, gdi32, ole32, oleaut32, advapi32, crypt32, bcrypt, wtsapi32)`，subsystem 设为 windows（无控制台）。
+Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因此改为**由 Zig 的构建系统编译 C 源码**（`zig build` + `tools/viewer/src/viewer.c` + `tools/viewer/src/rdp_shim.c`，Zig 自带 clang + mingw 头），产物仍是 Zig 项目 `tools/viewer/`。构建脚本见 `build.zig`：`b.createModule` + `addCSourceFile` + `linkSystemLibrary(user32, gdi32, ole32, oleaut32, advapi32, crypt32, bcrypt, wtsapi32)`，subsystem 设为 windows（无控制台）。
 
 ### 12.2 预览帧改为 NSH 侧 WGC
 
@@ -402,11 +401,11 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 
 ### 12.3 已落地的文件
 
-- `nsh.json`：`name: "neo-limbus"`、`id: "com.example.neolimbus"`、依赖 `ext/neo-limbus-native`。
-- `ext/neo-limbus-native/`：crate 改名；`src/preview.rs` 新增 `neo-limbus.preview`（进程管理、stdin/stdout 协议、WGC 抓帧、Direct2D 预览、凭据预检、注销）；`src/win.rs` 保留 `LogonUserW`/WTS/`sign_in_name`；旧 `rdp.rs` 删除（Git 历史保留）。
-- `ext/neo-limbus-viewer/`：`build.zig`、`src/viewer.c`、`src/rdp_shim.c/h`。
-- `App.tsx`：Neo Limbus 控制台（打开/隐藏/退出远程窗口、仅观看/手动、注销、应用内凭据表单、2 秒 WGC 预览说明、退出 NSH 三选一提示）。
-- `App.test.tsx`：headless 标题测试；`nsh check`、`nsh test`（1 passed）通过。
+- `ui/nsh.json`：`name: "neo-limbus"`、`id: "com.example.neolimbus"`、依赖 `native/neo-limbus-native`。
+- `ui/native/neo-limbus-native/`：crate 改名；`src/preview.rs` 新增 `neo-limbus.preview`（进程管理、stdin/stdout 协议、WGC 抓帧、Direct2D 预览、凭据预检、注销）；`src/win.rs` 保留 `LogonUserW`/WTS/`sign_in_name`；旧 `rdp.rs` 删除（Git 历史保留）。
+- `tools/viewer/`：根 `build.zig` 的 viewer 目标；`src/viewer.c`、`src/rdp_shim.c/h`。
+- `ui/App.tsx`：Neo Limbus 控制台（打开/隐藏/退出远程窗口、仅观看/手动、注销、应用内凭据表单、2 秒 WGC 预览说明、退出 NSH 三选一提示）。
+- `ui/App.test.tsx`：headless 标题测试；`nsh check`、`nsh test`（1 passed）通过。
 - 验证：viewer 连接 `DESKTOP-E34833H\aalc` 子会话，`state=connected session=2/3`；`windows-capture` 探针成功抓到子会话桌面。
 
 ### 12.4 端到端验证结果
@@ -430,3 +429,15 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 - 未直接跑通：NSH 以管理员运行时“停止并注销”成功退出的完整 UI 路径；当前已验证未提权报错路径，以及外部管理员 `logoff` 成功。Phase 5 agent 从子会话内注销后再补。
 - 只要子会话保持登录，UU远程/向日葵可能驻留并连接到它；不为此停用 `GameViewerService`（主桌面的 UU远程仍需要），显式注销即可。
 - 待办：子会话显示器休眠时预览初始为黑（agent 后续可提供不受影响的预览源）；agent 启动/IPC/截图/输入尚未实现。
+
+### 12.6 目录结构调整（2026-12-25）
+
+按 `neo-fgo` 的布局把仓库改为“根 Zig 工作区 + 游戏包 + NSH 前端”：
+
+- NSH 前端从仓库根搬到 `ui/`；Rust 组件在 `ui/native/neo-limbus-native/`，`nsh.json` 依赖路径改为 `native/neo-limbus-native`。
+- 内嵌的 neo-fgo 工作区从 `ext/neo-limbus-agent/` 提升到根：`framework/`、`games/limbus/`、`assets/`、`third_party/`、`build.zig`。
+- agent 入口与 host：`games/limbus/host/{agent_main,automation_host,backend,server_main,mcp_main}.zig`；Win32 会话设备 C 源码在 `games/limbus/native/win32/`。
+- viewer 从 `ext/neo-limbus-viewer/` 搬到 `tools/viewer/`，由根 `build.zig` 的 `viewer` 目标编译到 `zig-out/bin/neo-limbus-viewer.exe`；`preview.rs` 的路径解析同步更新。
+- 工具拆分：`build_lua/vision_test/lua_smoke` → `games/limbus/tools/`；`deploy_public.ps1`、`aalc_bridge/`、`lua_check.zig` → `dev/`；删除未接入构建的 `lua_task_smoke.zig`、`sync_ui_tasks.zig` 与旧 `probe.c`。
+- 清理 FGO 残留：`framework/host.zig`、`framework/engine/engine.zig` 默认游戏目录改 `games/limbus`；updater 默认地址/重启名改 neo-limbus。
+- 未变：`games/limbus/*/dist/` 仍入库；`assets/ocr` 与 `games/limbus/assets/ocr` 两份暂时保留。

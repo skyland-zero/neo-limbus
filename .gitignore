@@ -2,7 +2,9 @@
 target/
 .zig-cache/
 zig-out/
+zig-pkg/
 
-ext/neo-limbus-agent/zig-pkg/
 __pycache__/
-tools/aalc_bridge/__pycache__/
+debug/
+logs/
+*.log

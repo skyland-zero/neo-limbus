@@ -6,8 +6,31 @@ NSH（0.10）TSX + Rust 原生组件的 Windows 试验项目：**NSH 只做控�
 
 ## 结构
 
+目录布局对齐 `neo-fgo`：根 Zig 工作区 + `games/limbus/` 游戏包 + `ui/` NSH 前端。
+
 ```
-NSH（App.tsx + ext/neo-limbus-native）
+neo-limbus/
+├─ framework/                  通用自动化内核（Engine/LuaJIT/OpenCV shim/OCR/REST/MCP）
+├─ games/limbus/               Limbus 游戏包
+│  ├─ host/                    agent_main / server_main / mcp_main / automation_host
+│  ├─ core/                    AALC 模板/OCR/颜色引擎 + Lua 绑定
+│  ├─ native/                  device_session + win32/（capture/ipc/framering/win_input）
+│  ├─ shared/ + <task>/        Lua 编排积木 / 任务（构建期合成 dist/<task>.lua）
+│  ├─ assets/                  images / model / ocr
+│  └─ tools/                   build_lua / vision_test / lua_smoke
+├─ ui/                         NSH 前端（App.tsx、nsh.json）
+│  └─ native/neo-limbus-native/  native 组件 neo-limbus.preview（Rust）
+├─ tools/viewer/               neo-limbus-viewer（C，根 build.zig 编译）
+├─ dev/                        部署/离线校验脚本（deploy_public、lua_check、aalc_bridge）
+├─ docs/                       neo-limbus-plan.md
+├─ assets/ocr/                 共享 OCR 模型与 onnxruntime.dll
+└─ third_party/                vendored（stb / opencv-shim / websocket）
+```
+
+进程分工：
+
+```
+NSH（ui/，TSX + neo-limbus-native）
 ├─ 控制台：打开/隐藏/退出远程窗口、仅观看/手动、注销、凭据
 ├─ 退出 NSH：提示“保持挂机（最小化）/ 停止并注销 / 取消”
 ├─ 舞台：neo-limbus.preview（Rust）
@@ -16,29 +39,41 @@ NSH（App.tsx + ext/neo-limbus-native）
 │   └─ Direct2D 画 480 宽 BGRA 预览（16:9 letterbox）
 └─ 不承载任何 RDP ActiveX
 
-neo-limbus-viewer.exe（Zig build → C 源码）
+neo-limbus-viewer.exe（根 zig build → C 源码）
 ├─ 普通顶窗 WS_OVERLAPPEDWINDOW（无 WS_EX_NOREDIRECTIONBITMAP）
 ├─ AtlAxWin 真子窗口 + MsRdpClient9NotSafeForScripting
 ├─ ConnectToChildSession=true，1920×1080，凭据弹窗禁用
 ├─ 进程只连一次；quit 时 Disconnect 后直接退出（不 DestroyWindow）
 ├─ 关窗/最小化只“park”：移到 NSH 客户区内、z-order 底部（RDP 保持连接）
 └─ stdout: ready / window{hwnd} / view / state / closed
+
+neo-limbus-agent.exe（子会话内，根 zig build）
+├─ 内嵌 framework/ 自动化引擎（LuaJIT 任务、AALC 视觉、REST/SSE、MCP）
+├─ games/limbus/native/ 的 Win32 会话设备（截图 + SendInput/PostMessage）
+└─ 命名管道 + framering 供 NSH/调试侧读取
 ```
 
 ## 构建与运行
 
 ```powershell
-# 远程窗口（Zig 0.17.1）；产物 ext/neo-limbus-viewer/zig-out/bin/neo-limbus-viewer.exe
-cd ext\neo-limbus-viewer
+# 根工作区（Zig 0.17.1）：agent/server/mcp/viewer + stb/flow_lua/opencv shim DLL
+# 产物统一在 zig-out\bin
 zig build
 
+# 只重建远程窗口
+zig build viewer
+
+# Limbus Lua 任务（dist/<task>.lua|json）
+zig build build-lua -- all
+
 # NSH
+cd ui
 nsh check
 nsh test          # headless（无原生组件）
-nsh run           # Windows 开发宿主，弹出 Neo Limbus
+nsh run .         # Windows 开发宿主，弹出 Neo Limbus
 ```
 
-viewer 路径优先取环境变量 `NEO_LIMBUS_VIEWER`，否则开发路径 `ext/neo-limbus-viewer/zig-out/bin/neo-limbus-viewer.exe`；打包后还会找宿主 exe 同目录的 `neo-limbus-viewer.exe`。
+viewer 路径优先取环境变量 `NEO_LIMBUS_VIEWER`，否则按开发布局找 `<repo>/zig-out/bin/neo-limbus-viewer.exe`；打包后还会找宿主 exe 同目录的 `neo-limbus-viewer.exe`。
 
 ## 协议（NSH ↔ viewer，JSON 行）
 
@@ -114,7 +149,7 @@ RDP ActiveX 的画面是 DirectX 渲染：`PrintWindow(..., 3)`、`WM_PRINTCLIEN
 - 非提权进程 `WTSLogoffSession` 结束另一用户会话会返回 Win32 5；界面提示“需要管理员”。成功注销路径需要 NSH 以管理员运行（或等子会话 agent 从内部注销）。
 - **只要子会话保持登录，网易 UU远程（`GameViewerServer.exe`）和向日葵（`AweSun.exe`）可能自动驻留/被客户端连到该子会话**。如果 UU远程 也用于主桌面，不要为此停用 `GameViewerService`；显式注销子会话即可清除。挂机时避免 UU远程同时操作子会话。
 - 退出 NSH 选“保持挂机”目前只是最小化 NSH（viewer 屏外）；真正退出 NSH 且游戏继续需要 Phase 5 agent 接管预览/唤醒。
-- 自动化 agent（子会话内 `ScreenDC`/`PrintWindow` + `SendInput`、计划任务启动、IPC）尚未实现。
+- 自动化 agent（`neo-limbus-agent.exe`）已内嵌 neo-fgo 移植的 framework 与 Limbus 游戏包，但 NSH 侧接管预览/唤醒的 IPC 尚未接线。
 
 ## 前置条件（与 ok-script 子会话一致）
 
