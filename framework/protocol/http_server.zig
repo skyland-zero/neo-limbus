@@ -34,7 +34,13 @@ const version_body =
 
 pub const max_request_body_bytes: usize = 1 << 20;
 
+threadlocal var t_cors_origin: ?[]const u8 = null;
+
 fn allowedCorsOrigin(req: *std.http.Server.Request) ?[]const u8 {
+    if (t_cors_origin) |orig| return orig;
+    // After readRequestBody() runs, std.http.Server.Request.iterateHeaders()
+    // asserts reader.state == .received_head in Zig 0.17.
+    if (req.server.reader.state != .received_head) return null;
     var it = req.iterateHeaders();
     while (it.next()) |h| {
         if (std.ascii.eqlIgnoreCase(h.name, "origin")) {
@@ -451,10 +457,13 @@ fn handleRequest(
     const path = target[0..path_end];
     const method = req.head.method;
 
+    t_cors_origin = null;
+    defer t_cors_origin = null;
     if (!originAndHostAllowed(req)) {
         respondError(req, alloc, .forbidden, "origin or host rejected", false);
         return false;
     }
+    t_cors_origin = if (allowedCorsOrigin(req)) |o| alloc.dupe(u8, o) catch null else null;
 
     if (method == .OPTIONS) {
         jsonResponse(req, .no_content, "", keep_alive);
