@@ -133,6 +133,28 @@ static HRESULT disp_put_i4(IDispatch *d, const WCHAR *name, LONG v) {
     return disp_put(d, name, &var);
 }
 
+static HRESULT disp_get_i4(IDispatch *d, const WCHAR *name, LONG *out) {
+    VARIANT var;
+    HRESULT hr = disp_get(d, name, &var);
+    if (FAILED(hr)) return hr;
+    if (var.vt == VT_I4) *out = var.lVal;
+    else if (var.vt == VT_UI4) *out = (LONG)var.ulVal;
+    else if (var.vt == VT_I2) *out = (LONG)var.iVal;
+    else hr = E_UNEXPECTED;
+    VariantClear(&var);
+    return hr;
+}
+
+static HRESULT disp_get_bool(IDispatch *d, const WCHAR *name, BOOL *out) {
+    VARIANT var;
+    HRESULT hr = disp_get(d, name, &var);
+    if (FAILED(hr)) return hr;
+    if (var.vt == VT_BOOL) *out = (var.boolVal != VARIANT_FALSE);
+    else hr = E_UNEXPECTED;
+    VariantClear(&var);
+    return hr;
+}
+
 static HRESULT disp_put_wstr(IDispatch *d, const WCHAR *name, const WCHAR *v) {
     VARIANT var;
     VariantInit(&var);
@@ -201,6 +223,82 @@ static HRESULT ext_get_bool(IMsRdpExtendedSettings *ext, const WCHAR *name, BOOL
     return hr;
 }
 
+static HRESULT ext_get_u4(IMsRdpExtendedSettings *ext, const WCHAR *name, ULONG *out) {
+    BSTR b = SysAllocString(name);
+    if (!b) return E_OUTOFMEMORY;
+    VARIANT var;
+    VariantInit(&var);
+    HRESULT hr = ext->lpVtbl->get_Property(ext, b, &var);
+    SysFreeString(b);
+    if (SUCCEEDED(hr)) {
+        if (var.vt == VT_UI4) *out = var.ulVal;
+        else if (var.vt == VT_I4 && var.lVal >= 0) *out = (ULONG)var.lVal;
+        else hr = E_UNEXPECTED;
+        VariantClear(&var);
+    }
+    return hr;
+}
+
+static IDispatch *get_advanced_settings(IDispatch *disp) {
+    static const WCHAR *const adv_names[] = {
+        L"AdvancedSettings9", L"AdvancedSettings8", L"AdvancedSettings7"
+    };
+    return disp_get_dispatch(disp, adv_names, 3);
+}
+
+/*
+ * Keeps the child session at a fixed 1920x1080 and enables SmartSizing so any
+ * resize of the AtlAxWin child only scales the rendered bitmap client-side.
+ * UpdateSessionDisplaySettings / SyncSessionDisplaySettings are never called.
+ */
+static HRESULT apply_smart_sizing(RdpControl *c, char *err, size_t err_len) {
+    IDispatch *adv = get_advanced_settings(c->disp);
+    if (!adv) {
+        set_err(err, err_len, "AdvancedSettings unavailable for SmartSizing");
+        return E_NOINTERFACE;
+    }
+    HRESULT hr = disp_put_bool(adv, L"SmartSizing", TRUE);
+    BOOL on = FALSE;
+    HRESULT ghr = SUCCEEDED(hr) ? disp_get_bool(adv, L"SmartSizing", &on) : hr;
+    adv->lpVtbl->Release(adv);
+    if (FAILED(hr)) {
+        set_err(err, err_len, "put SmartSizing=true failed: 0x%08lX", (unsigned long)hr);
+        return hr;
+    }
+    if (FAILED(ghr) || !on) {
+        set_err(err, err_len, "SmartSizing did not stick (hr=0x%08lX, on=%d)",
+                (unsigned long)ghr, (int)on);
+        return FAILED(ghr) ? ghr : E_FAIL;
+    }
+    return S_OK;
+}
+
+static HRESULT enforce_fixed_display(RdpControl *c, char *err, size_t err_len) {
+    HRESULT hr = disp_put_i4(c->disp, L"DesktopWidth", RDP_DESKTOP_WIDTH);
+    if (FAILED(hr)) {
+        set_err(err, err_len, "put DesktopWidth=%d failed: 0x%08lX",
+                RDP_DESKTOP_WIDTH, (unsigned long)hr);
+        return hr;
+    }
+    hr = disp_put_i4(c->disp, L"DesktopHeight", RDP_DESKTOP_HEIGHT);
+    if (FAILED(hr)) {
+        set_err(err, err_len, "put DesktopHeight=%d failed: 0x%08lX",
+                RDP_DESKTOP_HEIGHT, (unsigned long)hr);
+        return hr;
+    }
+
+    LONG w = 0, h = 0;
+    HRESULT w_hr = disp_get_i4(c->disp, L"DesktopWidth", &w);
+    HRESULT h_hr = disp_get_i4(c->disp, L"DesktopHeight", &h);
+    if (FAILED(w_hr) || FAILED(h_hr) || w != RDP_DESKTOP_WIDTH || h != RDP_DESKTOP_HEIGHT) {
+        set_err(err, err_len, "Desktop size did not stick (%ldx%ld, hr=0x%08lX/0x%08lX)",
+                (long)w, (long)h, (unsigned long)w_hr, (unsigned long)h_hr);
+        return E_FAIL;
+    }
+
+    return apply_smart_sizing(c, err, err_len);
+}
+
 /* --------------------------------------------------------------- ATL */
 
 typedef BOOL (WINAPI *PFN_ATL_AX_WIN_INIT)(void);
@@ -255,7 +353,7 @@ RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_
         c->ax = CreateWindowExW(
             0, L"AtlAxWin", clsid_text,
             WS_CHILD | WS_CLIPCHILDREN | WS_VISIBLE,
-            0, 0, width > 0 ? width : 1280, height > 0 ? height : 720,
+            0, 0, width > 0 ? width : RDP_DESKTOP_WIDTH, height > 0 ? height : RDP_DESKTOP_HEIGHT,
             parent, NULL, GetModuleHandleW(NULL), NULL);
         if (!c->ax) {
             set_err(err, err_len, "CreateWindowExW(AtlAxWin) failed: %lu", GetLastError());
@@ -299,24 +397,22 @@ RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_
     }
 
     disp_put_wstr(c->disp, L"Server", L"localhost");
-    disp_put_i4(c->disp, L"DesktopWidth", 1920);
-    disp_put_i4(c->disp, L"DesktopHeight", 1080);
     disp_put_i4(c->disp, L"ColorDepth", 32);
 
-    static const WCHAR *const adv_names[] = {
-        L"AdvancedSettings9", L"AdvancedSettings8", L"AdvancedSettings7"
-    };
-    IDispatch *adv = disp_get_dispatch(c->disp, adv_names, 3);
+    IDispatch *adv = get_advanced_settings(c->disp);
     if (adv) {
         disp_put_bool(adv, L"EnableCredSspSupport", TRUE);
         disp_put_i4(adv, L"AuthenticationLevel", 0);
-        disp_put_bool(adv, L"SmartSizing", TRUE);
         disp_put_bool(adv, L"RedirectDrives", FALSE);
         disp_put_bool(adv, L"RedirectPrinters", FALSE);
         disp_put_bool(adv, L"RedirectClipboard", FALSE);
         disp_put_bool(adv, L"EnableAutoReconnect", FALSE);
         disp_put_i4(adv, L"MaxReconnectAttempts", 0);
         adv->lpVtbl->Release(adv);
+    }
+
+    if (FAILED(enforce_fixed_display(c, err, err_len))) {
+        goto fail;
     }
 
     static const WCHAR *const sec_names[] = { L"SecuredSettings3", L"SecuredSettings2" };
@@ -342,7 +438,7 @@ RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_
         }
     }
 
-    EnableWindow(c->ax, FALSE); /* view-only until the app says otherwise */
+    EnableWindow(c->ax, TRUE); /* interactive by default, like Remote Desktop */
     return c;
 
 fail:
@@ -354,6 +450,40 @@ HWND rdp_shim_hwnd(RdpControl *control) {
     return control ? control->ax : NULL;
 }
 
+HRESULT rdp_shim_ensure_smart_sizing(RdpControl *control, char *err, size_t err_len) {
+    if (!control || !control->disp) return E_FAIL;
+    return apply_smart_sizing(control, err, err_len);
+}
+
+void rdp_shim_describe_display(RdpControl *control, char *out, size_t out_len) {
+    if (!out || out_len == 0) return;
+    if (!control || !control->disp) {
+        snprintf(out, out_len, "control=null");
+        return;
+    }
+    LONG w = -1, h = -1;
+    BOOL smart = FALSE;
+    HRESULT w_hr = disp_get_i4(control->disp, L"DesktopWidth", &w);
+    HRESULT h_hr = disp_get_i4(control->disp, L"DesktopHeight", &h);
+    HRESULT s_hr = E_NOINTERFACE;
+    IDispatch *adv = get_advanced_settings(control->disp);
+    if (adv) {
+        s_hr = disp_get_bool(adv, L"SmartSizing", &smart);
+        adv->lpVtbl->Release(adv);
+    }
+    ULONG zoom = 0, desk_scale = 0, dev_scale = 0;
+    HRESULT z_hr = control->ext ? ext_get_u4(control->ext, L"ZoomLevel", &zoom) : E_NOINTERFACE;
+    HRESULT ds_hr = control->ext ? ext_get_u4(control->ext, L"DesktopScaleFactor", &desk_scale) : E_NOINTERFACE;
+    HRESULT dv_hr = control->ext ? ext_get_u4(control->ext, L"DeviceScaleFactor", &dev_scale) : E_NOINTERFACE;
+    snprintf(out, out_len,
+             "desktop=%ldx%ld(hr=0x%lX/0x%lX) smartSizing=%d(hr=0x%lX) zoom=%lu(hr=0x%lX) scale=%lu/%lu(hr=0x%lX/0x%lX)",
+             (long)w, (long)h, (unsigned long)w_hr, (unsigned long)h_hr,
+             (int)smart, (unsigned long)s_hr,
+             (unsigned long)zoom, (unsigned long)z_hr,
+             (unsigned long)desk_scale, (unsigned long)dev_scale,
+             (unsigned long)ds_hr, (unsigned long)dv_hr);
+}
+
 HRESULT rdp_shim_connect(RdpControl *control, const WCHAR *user, const WCHAR *password,
                          char *err, size_t err_len) {
     if (!control || !control->disp) return E_FAIL;
@@ -361,6 +491,11 @@ HRESULT rdp_shim_connect(RdpControl *control, const WCHAR *user, const WCHAR *pa
     HRESULT hr = ext_put_bool(control->ext, L"ConnectToChildSession", TRUE);
     if (FAILED(hr)) {
         set_err(err, err_len, "ConnectToChildSession put failed: 0x%08lX", (unsigned long)hr);
+        return hr;
+    }
+
+    hr = enforce_fixed_display(control, err, err_len);
+    if (FAILED(hr)) {
         return hr;
     }
 

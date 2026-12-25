@@ -42,14 +42,17 @@ WINOLEAPI CoInitializeEx(LPVOID reserved, DWORD coinit);
 #define WM_APP_COMMAND (WM_APP + 1)
 #define TIMER_STATE 1
 #define STATE_INTERVAL_MS 250
+#define MIN_CLIENT_WIDTH 480
+#define MIN_CLIENT_HEIGHT 270 /* exact 16:9 */
 
 static HWND g_hwnd = NULL;
 static HWND g_ax = NULL;
 static RdpControl *g_rdp = NULL;
-static int g_view_only = 1;
+static int g_view_only = 0;
 static int g_quit = 0;
 static int g_closed_sent = 0;
 static int g_parked = 0;
+static int g_parking = 0;
 static int g_saved_maximized = 0;
 static int g_saved_valid = 0;
 static RECT g_saved_rect;
@@ -280,9 +283,161 @@ static int json_get_bool(const char *line, const char *key, int fallback) {
     return fallback;
 }
 
+/* ------------------------------------------------------- 16:9 geometry */
+
+static void adjust_window_rect_for_dpi(HWND hwnd, UINT dpi_override, RECT *rc,
+                                       DWORD style, BOOL menu, DWORD ex_style) {
+    typedef BOOL (WINAPI *adjust_dpi_fn)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    typedef UINT (WINAPI *get_dpi_win_fn)(HWND);
+    typedef UINT (WINAPI *get_dpi_sys_fn)(void);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    adjust_dpi_fn adj = user32
+        ? (adjust_dpi_fn)(void *)GetProcAddress(user32, "AdjustWindowRectExForDpi")
+        : NULL;
+    UINT dpi = dpi_override;
+    if (!dpi && user32) {
+        if (hwnd) {
+            get_dpi_win_fn get_win =
+                (get_dpi_win_fn)(void *)GetProcAddress(user32, "GetDpiForWindow");
+            if (get_win) dpi = get_win(hwnd);
+        }
+        if (!dpi) {
+            get_dpi_sys_fn get_sys =
+                (get_dpi_sys_fn)(void *)GetProcAddress(user32, "GetDpiForSystem");
+            if (get_sys) dpi = get_sys();
+        }
+    }
+    if (adj && dpi && adj(rc, style, menu, ex_style, dpi)) return;
+    AdjustWindowRectEx(rc, style, menu, ex_style);
+}
+
+static void get_nonclient_size(HWND hwnd, UINT dpi_override, DWORD style, BOOL menu,
+                               DWORD ex_style, int *out_nc_w, int *out_nc_h) {
+    RECT rc = { 0, 0, 0, 0 };
+    adjust_window_rect_for_dpi(hwnd, dpi_override, &rc, style, menu, ex_style);
+    *out_nc_w = rc.right - rc.left;
+    *out_nc_h = rc.bottom - rc.top;
+}
+
+static void get_hwnd_nonclient_size(HWND hwnd, UINT dpi_override, int *out_nc_w, int *out_nc_h) {
+    DWORD style = hwnd ? (DWORD)GetWindowLongPtrW(hwnd, GWL_STYLE) : 0;
+    DWORD ex_style = hwnd ? (DWORD)GetWindowLongPtrW(hwnd, GWL_EXSTYLE) : WS_EX_APPWINDOW;
+    BOOL menu = hwnd ? (GetMenu(hwnd) != NULL) : FALSE;
+    if (!style) style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+    get_nonclient_size(hwnd, dpi_override, style, menu, ex_style, out_nc_w, out_nc_h);
+}
+
+/*
+ * Computes the largest integer rectangle with exact 16:9 ratio that fits
+ * within avail_w x avail_h. Using floor division matches preview.rs's
+ * `full_w * 9 / 16` crop check so no extra row is trimmed in normal mode.
+ */
+static void fit_16_9_in_rect(int avail_w, int avail_h, int *out_w, int *out_h) {
+    if (avail_w <= 0 || avail_h <= 0) {
+        *out_w = 0;
+        *out_h = 0;
+        return;
+    }
+    int w, h;
+    if ((long long)avail_w * 9 <= (long long)avail_h * 16) {
+        w = avail_w;
+        h = (int)(((long long)w * 9) / 16);
+        if (h < 1) h = 1;
+    } else {
+        h = avail_h;
+        w = (int)(((long long)h * 16) / 9);
+        if (w < 1) w = 1;
+    }
+    *out_w = w;
+    *out_h = h;
+}
+
+static void layout_ax_child(HWND hwnd) {
+    if (!g_ax || !hwnd) return;
+    RECT rc;
+    if (!GetClientRect(hwnd, &rc)) return;
+    int cw = rc.right - rc.left;
+    int ch = rc.bottom - rc.top;
+    int ax_w = 0, ax_h = 0;
+    fit_16_9_in_rect(cw, ch, &ax_w, &ax_h);
+    int ax_x = (cw - ax_w) / 2;
+    int ax_y = (ch - ax_h) / 2;
+    MoveWindow(g_ax, ax_x, ax_y, ax_w, ax_h, TRUE);
+    if (ax_w < cw || ax_h < ch) {
+        InvalidateRect(hwnd, NULL, TRUE);
+    }
+}
+
+static void enforce_sizing_aspect_16_9(HWND hwnd, WPARAM edge, RECT *rc) {
+    if (!rc || IsZoomed(hwnd) || g_parked) return;
+    int nc_w = 0, nc_h = 0;
+    get_hwnd_nonclient_size(hwnd, 0, &nc_w, &nc_h);
+
+    int proposed_w = rc->right - rc->left;
+    int proposed_h = rc->bottom - rc->top;
+    int client_w = proposed_w - nc_w;
+    int client_h = proposed_h - nc_h;
+    if (client_w < MIN_CLIENT_WIDTH) client_w = MIN_CLIENT_WIDTH;
+    if (client_h < MIN_CLIENT_HEIGHT) client_h = MIN_CLIENT_HEIGHT;
+
+    switch (edge) {
+        case WMSZ_LEFT:
+        case WMSZ_RIGHT:
+            client_h = (int)(((long long)client_w * 9) / 16);
+            break;
+        case WMSZ_TOP:
+        case WMSZ_BOTTOM:
+            client_w = (int)(((long long)client_h * 16) / 9);
+            break;
+        case WMSZ_TOPLEFT:
+        case WMSZ_TOPRIGHT:
+        case WMSZ_BOTTOMLEFT:
+        case WMSZ_BOTTOMRIGHT: {
+            RECT cur;
+            int width_drives = 1;
+            if (GetWindowRect(hwnd, &cur)) {
+                int dw = abs(proposed_w - (cur.right - cur.left));
+                int dh = abs(proposed_h - (cur.bottom - cur.top));
+                width_drives = ((long long)dw * 9 >= (long long)dh * 16);
+            }
+            if (width_drives) {
+                client_h = (int)(((long long)client_w * 9) / 16);
+            } else {
+                client_w = (int)(((long long)client_h * 16) / 9);
+            }
+            break;
+        }
+        default:
+            return;
+    }
+
+    if (client_w < MIN_CLIENT_WIDTH || client_h < MIN_CLIENT_HEIGHT) {
+        client_w = MIN_CLIENT_WIDTH;
+        client_h = MIN_CLIENT_HEIGHT;
+    }
+
+    int win_w = client_w + nc_w;
+    int win_h = client_h + nc_h;
+
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT) {
+        rc->left = rc->right - win_w;
+    } else {
+        rc->right = rc->left + win_w;
+    }
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT || edge == WMSZ_TOPRIGHT) {
+        rc->top = rc->bottom - win_h;
+    } else {
+        rc->bottom = rc->top + win_h;
+    }
+}
+
 /* ------------------------------------------------------- state machine */
 
 static void apply_view_only(void) {
+    if (g_hwnd) {
+        SetWindowTextW(g_hwnd,
+                       g_view_only ? L"Neo Limbus · 子会话（仅观看）" : L"Neo Limbus · 子会话");
+    }
     if (!g_ax) return;
     EnableWindow(g_ax, g_view_only ? FALSE : TRUE);
     if (g_view_only) {
@@ -369,12 +524,20 @@ static void place_under_cover(void) {
     if (!GetClientRect(g_cover, &cr)) return;
     if (!ClientToScreen(g_cover, &org)) return;
     int margin = 6;
-    int w = cr.right - 2 * margin;
-    int h = cr.bottom - 2 * margin;
-    if (w < 480) w = 480;
-    if (h < 320) h = 320;
-    int x = org.x + margin;
-    int y = org.y + margin;
+    int avail_w = cr.right - 2 * margin;
+    int avail_h = cr.bottom - 2 * margin;
+    int nc_w = 0, nc_h = 0;
+    get_hwnd_nonclient_size(g_hwnd, 0, &nc_w, &nc_h);
+    int cw = 0, ch = 0;
+    fit_16_9_in_rect(avail_w - nc_w, avail_h - nc_h, &cw, &ch);
+    if (cw < MIN_CLIENT_WIDTH || ch < MIN_CLIENT_HEIGHT) {
+        cw = MIN_CLIENT_WIDTH;
+        ch = MIN_CLIENT_HEIGHT;
+    }
+    int w = cw + nc_w;
+    int h = ch + nc_h;
+    int x = org.x + margin + (avail_w > w ? (avail_w - w) / 2 : 0);
+    int y = org.y + margin + (avail_h > h ? (avail_h - h) / 2 : 0);
     RECT cur;
     if (!GetWindowRect(g_hwnd, &cur)) return;
     if (cur.left == x && cur.top == y && cur.right - cur.left == w && cur.bottom - cur.top == h) {
@@ -421,6 +584,7 @@ static void follow_park(void) {
 
 static void park_window(int offscreen) {
     if (!g_hwnd || g_quit) return;
+    g_parking = 1;
     if (!g_parked) {
         if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
         if (IsZoomed(g_hwnd)) {
@@ -433,11 +597,15 @@ static void park_window(int offscreen) {
         RECT rect;
         if (!GetWindowRect(g_hwnd, &rect)) {
             log_msg("park: GetWindowRect failed: %lu", GetLastError());
+            g_parking = 0;
             return;
         }
         int w = rect.right - rect.left;
         int h = rect.bottom - rect.top;
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0) {
+            g_parking = 0;
+            return;
+        }
         g_saved_rect = rect;
         g_saved_valid = 1;
         g_parked = 1;
@@ -459,11 +627,17 @@ static void park_window(int offscreen) {
         place_under_cover();
         set_park_mode(1);
     }
+    g_parking = 0;
 }
 
 static void restore_window(void) {
     if (!g_hwnd || g_quit) return;
-    if (g_parked && g_saved_valid) {
+    int was_parked = g_parked;
+    /* Clear parked flags before ShowWindow/SetWindowPos so re-entrant
+     * WM_ACTIVATE does not recurse back into restore_window(). */
+    g_parked = 0;
+    g_park_mode = 0;
+    if (was_parked && g_saved_valid) {
         int w = g_saved_rect.right - g_saved_rect.left;
         int h = g_saved_rect.bottom - g_saved_rect.top;
         SetWindowPos(g_hwnd, NULL, g_saved_rect.left, g_saved_rect.top, w, h,
@@ -473,8 +647,6 @@ static void restore_window(void) {
         ShowWindow(g_hwnd, SW_SHOW);
         if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
     }
-    g_parked = 0;
-    g_park_mode = 0;
     SetForegroundWindow(g_hwnd);
     if (!g_view_only && g_ax) SetFocus(g_ax);
     log_msg("viewer shown");
@@ -513,6 +685,11 @@ static void begin_connect(const WCHAR *user, const WCHAR *password) {
             password && password[0] ? 1 : 0);
     char err[256] = { 0 };
     HRESULT hr = rdp_shim_connect(g_rdp, user, password, err, sizeof err);
+    {
+        char info[256] = { 0 };
+        rdp_shim_describe_display(g_rdp, info, sizeof info);
+        log_msg("display before connect: %s", info);
+    }
     if (SUCCEEDED(hr)) {
         emit_state("connecting", NULL, 0);
     } else {
@@ -585,7 +762,16 @@ static void poll_state(void) {
         if (changed) {
             g_stage = STAGE_CONNECTED;
             g_stage_since = GetTickCount();
-            log_msg("child session %d active", child);
+            {
+                char s_err[256] = { 0 };
+                HRESULT s_hr = rdp_shim_ensure_smart_sizing(g_rdp, s_err, sizeof s_err);
+                if (FAILED(s_hr)) {
+                    log_msg("SmartSizing verify on connect failed: %s", s_err);
+                }
+                char info[256] = { 0 };
+                rdp_shim_describe_display(g_rdp, info, sizeof info);
+                log_msg("child session %d active (%s)", child, info);
+            }
             emit_state("connected", NULL, reason);
             /* The child session may have its display asleep: a click wakes
              * it. The user can click the viewer, or NSH can later drive the
@@ -636,7 +822,7 @@ static void handle_command(char *line) {
     } else if (!strcmp(cmd, "quit")) {
         request_quit();
     } else if (!strcmp(cmd, "viewOnly")) {
-        g_view_only = json_get_bool(line, "on", 1);
+        g_view_only = json_get_bool(line, "on", 0);
         log_msg("viewOnly=%d", g_view_only);
         apply_view_only();
     } else if (!strcmp(cmd, "focus")) {
@@ -668,12 +854,30 @@ static void handle_command(char *line) {
 static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
         case WM_SIZE:
-            if (g_ax) {
-                RECT rc;
-                GetClientRect(hwnd, &rc);
-                MoveWindow(g_ax, 0, 0, rc.right, rc.bottom, TRUE);
-            }
+            layout_ax_child(hwnd);
             return 0;
+        case WM_SIZING:
+            enforce_sizing_aspect_16_9(hwnd, wparam, (RECT *)lparam);
+            return TRUE;
+        case WM_DPICHANGED: {
+            RECT *suggested = (RECT *)lparam;
+            if (suggested && !IsZoomed(hwnd) && !g_parked) {
+                UINT new_dpi = HIWORD(wparam);
+                int nc_w = 0, nc_h = 0;
+                get_hwnd_nonclient_size(hwnd, new_dpi, &nc_w, &nc_h);
+                int cw = 0, ch = 0;
+                fit_16_9_in_rect((suggested->right - suggested->left) - nc_w,
+                                 (suggested->bottom - suggested->top) - nc_h, &cw, &ch);
+                if (cw < MIN_CLIENT_WIDTH || ch < MIN_CLIENT_HEIGHT) {
+                    cw = MIN_CLIENT_WIDTH;
+                    ch = MIN_CLIENT_HEIGHT;
+                }
+                SetWindowPos(hwnd, NULL, suggested->left, suggested->top,
+                             cw + nc_w, ch + nc_h, SWP_NOZORDER | SWP_NOACTIVATE);
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
         case WM_TIMER:
             if (wparam == TIMER_STATE) {
                 poll_state();
@@ -685,6 +889,16 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
              * keep running. NSH sends `quit` to end the viewer. */
             park_window(0);
             return 0;
+        case WM_ACTIVATE:
+            /* Clicking the standalone taskbar icon or Alt-Tabbing while parked
+             * should restore the saved size/position instead of letting
+             * follow_park() push the window back under NSH. */
+            if (g_parked && !g_parking && !g_quit && LOWORD(wparam) != WA_INACTIVE) {
+                log_msg("viewer activated while parked: restoring");
+                restore_window();
+                return 0;
+            }
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_SYSCOMMAND:
             /* Minimizing would stop WGC frames; park behind NSH instead. */
             if ((wparam & 0xfff0) == SC_MINIMIZE) {
@@ -702,8 +916,10 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
         }
         case WM_GETMINMAXINFO: {
             MINMAXINFO *mm = (MINMAXINFO *)lparam;
-            mm->ptMinTrackSize.x = 480;
-            mm->ptMinTrackSize.y = 320;
+            int nc_w = 0, nc_h = 0;
+            get_hwnd_nonclient_size(hwnd, 0, &nc_w, &nc_h);
+            mm->ptMinTrackSize.x = MIN_CLIENT_WIDTH + nc_w;
+            mm->ptMinTrackSize.y = MIN_CLIENT_HEIGHT + nc_h;
             return 0;
         }
         default:
@@ -787,18 +1003,33 @@ int main(void) {
         return 1;
     }
 
-    RECT frame = { 0, 0, 1280, 720 };
-    AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
-    int win_w = frame.right - frame.left;
-    int win_h = frame.bottom - frame.top;
+    DWORD ex_style = WS_EX_APPWINDOW;
+    DWORD style = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+    int nc_w = 0, nc_h = 0;
+    get_nonclient_size(NULL, 0, style, FALSE, ex_style, &nc_w, &nc_h);
     RECT work;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    int max_cw = (work.right - work.left) - nc_w;
+    int max_ch = (work.bottom - work.top) - nc_h;
+    int init_cw = RDP_DESKTOP_WIDTH;
+    int init_ch = RDP_DESKTOP_HEIGHT;
+    if (init_cw > max_cw || init_ch > max_ch) {
+        fit_16_9_in_rect(max_cw, max_ch, &init_cw, &init_ch);
+    }
+    if (init_cw < MIN_CLIENT_WIDTH || init_ch < MIN_CLIENT_HEIGHT) {
+        init_cw = MIN_CLIENT_WIDTH;
+        init_ch = MIN_CLIENT_HEIGHT;
+    }
+    int win_w = init_cw + nc_w;
+    int win_h = init_ch + nc_h;
     int x = work.left + ((work.right - work.left) - win_w) / 2;
     int y = work.top + ((work.bottom - work.top) - win_h) / 2;
+    if (x < work.left) x = work.left;
+    if (y < work.top) y = work.top;
 
     g_hwnd = CreateWindowExW(
-        WS_EX_TOOLWINDOW, L"NeoLimbusViewer", L"Neo Limbus · 子会话",
-        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        ex_style, L"NeoLimbusViewer", L"Neo Limbus · 子会话",
+        style,
         x, y, win_w, win_h,
         NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (!g_hwnd) {
@@ -809,6 +1040,8 @@ int main(void) {
 
     RECT rc;
     GetClientRect(g_hwnd, &rc);
+    log_msg("initial client size: %ldx%ld (window %dx%d at %d,%d)",
+            (long)rc.right, (long)rc.bottom, win_w, win_h, x, y);
     char create_err[256] = { 0 };
     g_rdp = rdp_shim_create(g_hwnd, rc.right, rc.bottom, create_err, sizeof create_err);
     if (!g_rdp) {
@@ -819,8 +1052,13 @@ int main(void) {
         return 1;
     }
     g_ax = rdp_shim_hwnd(g_rdp);
-    MoveWindow(g_ax, 0, 0, rc.right, rc.bottom, TRUE);
-    g_view_only = 1;
+    layout_ax_child(g_hwnd);
+    {
+        char info[256] = { 0 };
+        rdp_shim_describe_display(g_rdp, info, sizeof info);
+        log_msg("initial display config: %s", info);
+    }
+    g_view_only = 0;
     apply_view_only();
 
     ShowWindow(g_hwnd, SW_SHOW);

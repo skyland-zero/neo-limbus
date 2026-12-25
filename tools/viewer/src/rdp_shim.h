@@ -19,14 +19,25 @@ typedef struct RdpControl RdpControl;
 HRESULT rdp_shim_init(char *err, size_t err_len);
 int rdp_shim_ready(void);
 
+#define RDP_DESKTOP_WIDTH 1920
+#define RDP_DESKTOP_HEIGHT 1080
+
 /*
  * Creates the AtlAxWin child and the control, applies the static properties
- * (localhost, 1920x1080, child session, no credential prompts, no
- * redirections), and returns it. `ax` is moved by the caller on WM_SIZE.
+ * (localhost, fixed 1920x1080 with SmartSizing client-side scaling, child
+ * session, no credential prompts, no redirections), and returns it.
+ * `ax` is sized and centered as 16:9 by the caller on WM_SIZE.
  */
 RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_t err_len);
 
 HWND rdp_shim_hwnd(RdpControl *control);
+
+/* Re-asserts SmartSizing=TRUE (safe while connected) so window resizing only
+ * scales the client image and never changes the child session resolution. */
+HRESULT rdp_shim_ensure_smart_sizing(RdpControl *control, char *err, size_t err_len);
+
+/* Formats current DesktopWidth/DesktopHeight/SmartSizing/extended scale props. */
+void rdp_shim_describe_display(RdpControl *control, char *out, size_t out_len);
 
 /* Sets Domain/UserName/ClearTextPassword, then Connect(). */
 HRESULT rdp_shim_connect(RdpControl *control, const wchar_t *user, const wchar_t *password,
