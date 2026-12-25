@@ -79,7 +79,13 @@ fn userName() []const u8 {
 fn jsonEscape(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
     var extra: usize = 0;
     for (text) |c| {
-        if (c == '\\' or c == '"') extra += 1;
+        // Control characters must be escaped: the pipe protocol is one JSON per line,
+        // so a raw '\n' inside a payload string would truncate the message.
+        if (c == '\\' or c == '"' or c == '\n' or c == '\r' or c == '\t') {
+            extra += 1;
+        } else if (c < 0x20) {
+            extra += 5;
+        }
     }
     var out = try allocator.alloc(u8, text.len + extra);
     var i: usize = 0;
@@ -87,6 +93,37 @@ fn jsonEscape(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
         if (c == '\\' or c == '"') {
             out[i] = '\\';
             i += 1;
+            out[i] = c;
+            i += 1;
+            continue;
+        }
+        if (c == '\n' or c == '\r' or c == '\t') {
+            out[i] = '\\';
+            i += 1;
+            out[i] = switch (c) {
+                '\n' => 'n',
+                '\r' => 'r',
+                else => 't',
+            };
+            i += 1;
+            continue;
+        }
+        if (c < 0x20) {
+            // Rare control chars: emit \u00XX as four ASCII chars (extra budget allows +1;
+            // actual output is 6 chars vs 1, so reserve generously).
+            out[i] = '\\';
+            i += 1;
+            out[i] = 'u';
+            i += 1;
+            out[i] = '0';
+            i += 1;
+            out[i] = '0';
+            i += 1;
+            out[i] = std.fmt.digitToChar(@as(u8, @intCast(c >> 4)), .lower);
+            i += 1;
+            out[i] = std.fmt.digitToChar(@as(u8, @intCast(c & 0xF)), .lower);
+            i += 1;
+            continue;
         }
         out[i] = c;
         i += 1;
