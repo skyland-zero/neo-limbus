@@ -2,3 +2,5 @@
 target/
 .zig-cache/
 zig-out/
+
+ext/neo-limbus-agent/zig-pkg/
