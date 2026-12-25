@@ -747,3 +747,249 @@ pub fn check_logon(user: &str, domain: Option<&str>, password: &str) -> Result<(
         Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32)
     }
 }
+
+// ---------------------------------------------------------------- Windows Credential Manager
+
+pub const CHILD_SESSION_CRED_TARGET: &str = "Neo Limbus/child-session/localhost";
+
+const CRED_TYPE_GENERIC: u32 = 1;
+const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
+const CRED_MAX_CREDENTIAL_BLOB_SIZE: usize = 5 * 512;
+const ERROR_NOT_FOUND: u32 = 1168;
+
+#[repr(C)]
+struct FileTime {
+    dw_low_date_time: u32,
+    dw_high_date_time: u32,
+}
+
+#[repr(C)]
+struct CredentialW {
+    flags: u32,
+    cred_type: u32,
+    target_name: *mut u16,
+    comment: *mut u16,
+    last_written: FileTime,
+    credential_blob_size: u32,
+    credential_blob: *mut u8,
+    persist: u32,
+    attribute_count: u32,
+    attributes: *mut c_void,
+    target_alias: *mut u16,
+    user_name: *mut u16,
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+    fn CredReadW(
+        target_name: *const u16,
+        cred_type: u32,
+        flags: u32,
+        credential: *mut *mut CredentialW,
+    ) -> i32;
+    fn CredDeleteW(target_name: *const u16, cred_type: u32, flags: u32) -> i32;
+    fn CredFree(buffer: *mut c_void);
+}
+
+pub struct SavedCredential {
+    pub user: String,
+    pub password: String,
+}
+
+impl Drop for SavedCredential {
+    fn drop(&mut self) {
+        zero_string(&mut self.password);
+    }
+}
+
+pub fn zero_string(s: &mut String) {
+    // SAFETY: writing ASCII 0 bytes keeps UTF-8 valid.
+    unsafe {
+        for b in s.as_bytes_mut() {
+            ptr::write_volatile(b, 0);
+        }
+    }
+    s.clear();
+}
+
+fn zero_bytes(buf: &mut [u8]) {
+    for b in buf {
+        unsafe {
+            ptr::write_volatile(b, 0);
+        }
+    }
+}
+
+unsafe fn read_wide_ptr(p: *const u16) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let mut n = 0usize;
+    while unsafe { *p.add(n) } != 0 {
+        n += 1;
+    }
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
+}
+
+pub fn save_credential_at(target: &str, user: &str, password: &str) -> Result<(), u32> {
+    let mut target_w = wide(target);
+    let mut user_w = wide(user);
+    let mut comment_w = wide("Neo Limbus child-session RDP credential");
+    let mut blob: Vec<u8> = password
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    if blob.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE {
+        zero_bytes(&mut blob);
+        return Err(87); // ERROR_INVALID_PARAMETER
+    }
+
+    let cred = CredentialW {
+        flags: 0,
+        cred_type: CRED_TYPE_GENERIC,
+        target_name: target_w.as_mut_ptr(),
+        comment: comment_w.as_mut_ptr(),
+        last_written: FileTime {
+            dw_low_date_time: 0,
+            dw_high_date_time: 0,
+        },
+        credential_blob_size: blob.len() as u32,
+        credential_blob: if blob.is_empty() {
+            ptr::null_mut()
+        } else {
+            blob.as_mut_ptr()
+        },
+        persist: CRED_PERSIST_LOCAL_MACHINE,
+        attribute_count: 0,
+        attributes: ptr::null_mut(),
+        target_alias: ptr::null_mut(),
+        user_name: user_w.as_mut_ptr(),
+    };
+
+    let ok = unsafe { CredWriteW(&cred, 0) };
+    let err = if ok != 0 {
+        0
+    } else {
+        std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32
+    };
+    zero_bytes(&mut blob);
+    if ok != 0 { Ok(()) } else { Err(err) }
+}
+
+pub fn load_credential_at(target: &str) -> Result<Option<SavedCredential>, u32> {
+    let target_w = wide(target);
+    let mut ptr_cred: *mut CredentialW = ptr::null_mut();
+    let ok = unsafe { CredReadW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0, &mut ptr_cred) };
+    if ok == 0 {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
+        return if code == ERROR_NOT_FOUND {
+            Ok(None)
+        } else {
+            Err(code)
+        };
+    }
+    if ptr_cred.is_null() {
+        return Ok(None);
+    }
+
+    let result = unsafe {
+        let cred = &*ptr_cred;
+        let user = read_wide_ptr(cred.user_name);
+        let password = if cred.credential_blob.is_null() || cred.credential_blob_size == 0 {
+            String::new()
+        } else {
+            let bytes = std::slice::from_raw_parts(
+                cred.credential_blob,
+                cred.credential_blob_size as usize,
+            );
+            if bytes.len() % 2 == 0 {
+                let mut units = Vec::with_capacity(bytes.len() / 2);
+                for chunk in bytes.chunks_exact(2) {
+                    units.push(u16::from_le_bytes([chunk[0], chunk[1]]));
+                }
+                let decoded = String::from_utf16(&units)
+                    .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned());
+                for u in &mut units {
+                    ptr::write_volatile(u, 0);
+                }
+                decoded
+            } else {
+                String::from_utf8_lossy(bytes).into_owned()
+            }
+        };
+        CredFree(ptr_cred.cast());
+        SavedCredential { user, password }
+    };
+
+    if result.user.is_empty() || result.password.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(result))
+    }
+}
+
+pub fn delete_credential_at(target: &str) -> Result<(), u32> {
+    let target_w = wide(target);
+    let ok = unsafe { CredDeleteW(target_w.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    if ok != 0 {
+        Ok(())
+    } else {
+        let code = std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32;
+        if code == ERROR_NOT_FOUND {
+            Ok(())
+        } else {
+            Err(code)
+        }
+    }
+}
+
+pub fn save_credential(user: &str, password: &str) -> Result<(), u32> {
+    save_credential_at(CHILD_SESSION_CRED_TARGET, user, password)
+}
+
+pub fn load_credential() -> Result<Option<SavedCredential>, u32> {
+    load_credential_at(CHILD_SESSION_CRED_TARGET)
+}
+
+pub fn delete_credential() -> Result<(), u32> {
+    delete_credential_at(CHILD_SESSION_CRED_TARGET)
+}
+
+/// Returns the saved username (never the password) for UI display.
+pub fn saved_credential_user() -> Option<String> {
+    match load_credential() {
+        Ok(Some(saved)) => Some(saved.user.clone()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credential_roundtrip_and_delete() {
+        let target = format!("Neo Limbus/test/cred-roundtrip-{}", std::process::id());
+        let _ = delete_credential_at(&target);
+
+        assert!(load_credential_at(&target).unwrap().is_none());
+
+        save_credential_at(&target, r"MicrosoftAccount\test@example.com", "p@ss-w0rd!中文").unwrap();
+        let loaded = load_credential_at(&target).unwrap().expect("credential should exist");
+        assert_eq!(loaded.user, r"MicrosoftAccount\test@example.com");
+        assert_eq!(loaded.password, "p@ss-w0rd!中文");
+        drop(loaded);
+
+        save_credential_at(&target, r"DESKTOP-TEST\alice", "updated-secret").unwrap();
+        let updated = load_credential_at(&target).unwrap().expect("updated credential should exist");
+        assert_eq!(updated.user, r"DESKTOP-TEST\alice");
+        assert_eq!(updated.password, "updated-secret");
+        drop(updated);
+
+        delete_credential_at(&target).unwrap();
+        // Deleting again should be idempotent.
+        delete_credential_at(&target).unwrap();
+        assert!(load_credential_at(&target).unwrap().is_none());
+    }
+}

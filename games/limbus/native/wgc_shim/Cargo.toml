@@ -1,0 +1,14 @@
+[package]
+name = "nlc_wgc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "nlc_wgc"
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+windows-capture = "2.0.1"

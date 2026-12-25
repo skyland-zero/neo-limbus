@@ -18,6 +18,76 @@ static WCHAR g_out_dir[MAX_PATH] = L"C:\\Users\\Public\\NeoLimbus\\capture";
 static uint8_t *g_pixels = NULL;
 static size_t g_pixels_cap = 0;
 static uint64_t g_seq = 0;
+static CRITICAL_SECTION g_cap_lock;
+static INIT_ONCE g_cap_once = INIT_ONCE_STATIC_INIT;
+
+static void log_line(const char *fmt, ...);
+
+typedef int (*PFN_WGC_COPY)(void *hwnd, uint8_t *dst_bgra, size_t dst_cap,
+                            int *w_out, int *h_out, uint64_t *seq_out, uint32_t wait_ms);
+typedef void (*PFN_WGC_STOP)(void);
+static HMODULE g_wgc_mod = NULL;
+static PFN_WGC_COPY g_wgc_copy = NULL;
+static PFN_WGC_STOP g_wgc_stop = NULL;
+static int g_wgc_tried = 0;
+
+static BOOL CALLBACK init_cap_lock_cb(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    InitializeCriticalSection(&g_cap_lock);
+    return TRUE;
+}
+
+static void lock_capture(void) {
+    InitOnceExecuteOnce(&g_cap_once, init_cap_lock_cb, NULL, NULL);
+    EnterCriticalSection(&g_cap_lock);
+}
+
+static void unlock_capture(void) {
+    LeaveCriticalSection(&g_cap_lock);
+}
+
+static void enable_per_monitor_dpi(void) {
+    typedef BOOL (WINAPI *set_ctx_fn)(HANDLE);
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32) {
+        set_ctx_fn fn = (set_ctx_fn)(void *)GetProcAddress(user32, "SetProcessDpiAwarenessContext");
+        if (fn && fn((HANDLE)(LONG_PTR)-4)) return; /* PER_MONITOR_AWARE_V2 */
+    }
+    SetProcessDPIAware();
+}
+
+static int ensure_wgc_loaded(void) {
+    if (g_wgc_tried) return g_wgc_copy != NULL;
+    g_wgc_tried = 1;
+    WCHAR exe_path[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, exe_path, MAX_PATH);
+    if (len > 0 && len < MAX_PATH) {
+        WCHAR *slash = wcsrchr(exe_path, L'\\');
+        if (slash && (size_t)(slash + 1 - exe_path) + 12 < MAX_PATH) {
+            wcscpy(slash + 1, L"nlc_wgc.dll");
+            g_wgc_mod = LoadLibraryW(exe_path);
+        }
+    }
+    if (!g_wgc_mod) g_wgc_mod = LoadLibraryW(L"nlc_wgc.dll");
+    if (!g_wgc_mod) {
+        log_line("wgc shim not loaded (nlc_wgc.dll missing; will use PrintWindow(3))");
+        return 0;
+    }
+    g_wgc_copy = (PFN_WGC_COPY)(void *)GetProcAddress(g_wgc_mod, "nlc_wgc_copy_client_bgra");
+    g_wgc_stop = (PFN_WGC_STOP)(void *)GetProcAddress(g_wgc_mod, "nlc_wgc_stop");
+    if (!g_wgc_copy) {
+        log_line("wgc shim missing nlc_wgc_copy_client_bgra");
+        return 0;
+    }
+    log_line("wgc shim loaded");
+    return 1;
+}
+
+void nlc_wgc_shutdown(void) {
+    lock_capture();
+    if (g_wgc_stop) g_wgc_stop();
+    unlock_capture();
+}
 
 static void log_line(const char *fmt, ...) {
     char line[1024];
@@ -75,7 +145,7 @@ static void ensure_dir(const WCHAR *path) {
 }
 
 int nlc_init(const char *out_dir_utf8) {
-    SetProcessDPIAware();
+    enable_per_monitor_dpi();
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED);
     if (!g_log_lock_ready) {
         InitializeCriticalSection(&g_log_lock);
@@ -95,14 +165,17 @@ int nlc_init(const char *out_dir_utf8) {
 
 void nlc_shutdown(void) {
     log_line("agent capture shutdown");
+    nlc_wgc_shutdown();
     SetThreadExecutionState(ES_CONTINUOUS);
     if (g_log) {
         fclose(g_log);
         g_log = NULL;
     }
+    lock_capture();
     free(g_pixels);
     g_pixels = NULL;
     g_pixels_cap = 0;
+    unlock_capture();
     if (g_log_lock_ready) {
         DeleteCriticalSection(&g_log_lock);
         g_log_lock_ready = 0;
@@ -253,133 +326,187 @@ static uint8_t *ensure_pixels(size_t size) {
     return p;
 }
 
-/* Captures a screen rectangle into a fresh buffer. Returns a malloc'ed BGRA
- * buffer and its metadata. */
-static uint8_t *screen_region(const RECT *region, int *w_out, int *h_out) {
-    int w = region->right - region->left;
-    int h = region->bottom - region->top;
-    if (w <= 0 || h <= 0) return NULL;
-    HDC screen = GetDC(NULL);
-    if (!screen) {
-        log_line("GetDC(NULL) failed: %lu", GetLastError());
-        return NULL;
+static Dib g_reuse_dib = { 0 };
+static int g_reuse_dib_w = 0;
+static int g_reuse_dib_h = 0;
+
+static int ensure_reuse_dib(HDC screen, int w, int h) {
+    if (g_reuse_dib.dc && g_reuse_dib.bits && g_reuse_dib_w == w && g_reuse_dib_h == h) {
+        return 1;
     }
-    Dib d;
-    uint8_t *buf = NULL;
-    if (dib_create(screen, w, h, &d)) {
-        if (BitBlt(d.dc, 0, 0, w, h, screen, region->left, region->top,
-                   SRCCOPY | CAPTUREBLT)) {
-            size_t size = (size_t)w * h * 4;
-            buf = (uint8_t *)malloc(size);
-            if (buf) memcpy(buf, d.bits, size);
+    dib_destroy(&g_reuse_dib);
+    if (!dib_create(screen, w, h, &g_reuse_dib)) {
+        g_reuse_dib_w = 0;
+        g_reuse_dib_h = 0;
+        return 0;
+    }
+    g_reuse_dib_w = w;
+    g_reuse_dib_h = h;
+    return 1;
+}
+
+static int printwindow_client_into(HWND hwnd, uint8_t *dst, int w, int h) {
+    if (!hwnd || !dst || w <= 0 || h <= 0) return 0;
+    HDC screen = GetDC(NULL);
+    if (!screen) return 0;
+    int ok = 0;
+    if (ensure_reuse_dib(screen, w, h)) {
+        /* PW_CLIENTONLY | PW_RENDERFULLCONTENT (3). Never fall back to flag 0,
+         * which includes the title bar/borders and shifts coordinates. */
+        if (PrintWindow(hwnd, g_reuse_dib.dc, 3)) {
+            GdiFlush();
+            memcpy(dst, g_reuse_dib.bits, (size_t)w * (size_t)h * 4);
+            ok = 1;
+        }
+    }
+    ReleaseDC(NULL, screen);
+    return ok;
+}
+
+static int bitblt_region_into(const RECT *region, uint8_t *dst, int w, int h) {
+    if (!region || !dst || w <= 0 || h <= 0) return 0;
+    HDC screen = GetDC(NULL);
+    if (!screen) return 0;
+    int ok = 0;
+    if (ensure_reuse_dib(screen, w, h)) {
+        if (BitBlt(g_reuse_dib.dc, 0, 0, w, h, screen, region->left, region->top, SRCCOPY)) {
+            GdiFlush();
+            memcpy(dst, g_reuse_dib.bits, (size_t)w * (size_t)h * 4);
+            ok = 1;
         } else {
             log_line("BitBlt %ld,%ld %dx%d failed: %lu", (long)region->left,
                      (long)region->top, w, h, GetLastError());
         }
-        dib_destroy(&d);
     }
     ReleaseDC(NULL, screen);
-    *w_out = w;
-    *h_out = h;
-    return buf;
+    return ok;
 }
 
-static uint8_t *printwindow_client(HWND hwnd, UINT flags, int *w_out, int *h_out) {
-    RECT rc;
-    if (!GetClientRect(hwnd, &rc)) return NULL;
-    int w = rc.right;
-    int h = rc.bottom;
-    if (w <= 0 || h <= 0) return NULL;
-    HDC screen = GetDC(NULL);
-    if (!screen) return NULL;
-    Dib d;
-    uint8_t *buf = NULL;
-    if (dib_create(screen, w, h, &d)) {
-        if (PrintWindow(hwnd, d.dc, flags)) {
-            size_t size = (size_t)w * h * 4;
-            buf = (uint8_t *)malloc(size);
-            if (buf) memcpy(buf, d.bits, size);
+static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t dst_cap,
+                                            int *w_out, int *h_out, int *backend_out) {
+    if (!hwnd || !IsWindow(hwnd) || !dst_bgra || !w_out || !h_out) return 0;
+    if (IsIconic(hwnd)) {
+        ShowWindow(hwnd, SW_RESTORE);
+        Sleep(400);
+    }
+    RECT cr;
+    if (!GetClientRect(hwnd, &cr)) return 0;
+    int w = cr.right - cr.left;
+    int h = cr.bottom - cr.top;
+    if (w <= 0 || h <= 0) return 0;
+    size_t needed = (size_t)w * (size_t)h * 4;
+    if (dst_cap < needed) return 0;
+
+    /* 1. WGC (preferred): low overhead, immune to occlusion, exact DWM client crop. */
+    if (ensure_wgc_loaded()) {
+        int ww = 0, wh = 0;
+        uint64_t wseq = 0;
+        if (g_wgc_copy(hwnd, dst_bgra, dst_cap, &ww, &wh, &wseq, 450) && ww == w && wh == h) {
+            *w_out = ww;
+            *h_out = wh;
+            if (backend_out) *backend_out = NLC_BACKEND_WGC;
+            return 1;
         }
-        dib_destroy(&d);
     }
-    ReleaseDC(NULL, screen);
-    *w_out = w;
-    *h_out = h;
-    return buf;
+
+    /* 2. PrintWindow(3) fallback (AALC-style brief retry): client-only, occlusion-safe. */
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (printwindow_client_into(hwnd, dst_bgra, w, h)) {
+            *w_out = w;
+            *h_out = h;
+            if (backend_out) *backend_out = NLC_BACKEND_PRINTWINDOW;
+            return 1;
+        }
+        Sleep(40);
+    }
+
+    /* 3. Foreground BitBlt last resort: only when unobstructed in foreground so we
+     * never capture an overlapping dialog instead of the game. */
+    if (GetForegroundWindow() == hwnd) {
+        POINT org = { 0, 0 };
+        if (ClientToScreen(hwnd, &org)) {
+            RECT region = { org.x, org.y, org.x + w, org.y + h };
+            if (bitblt_region_into(&region, dst_bgra, w, h)) {
+                *w_out = w;
+                *h_out = h;
+                if (backend_out) *backend_out = NLC_BACKEND_SCREEN;
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
-static void set_frame(NlcFrame *out, uint8_t **slot, uint8_t *buf, int w, int h, int backend) {
-    if (ensure_pixels((size_t)w * h * 4) == NULL) {
-        free(buf);
-        return;
-    }
-    memcpy(g_pixels, buf, (size_t)w * h * 4);
-    free(buf);
-    *slot = g_pixels;
-    out->pixels = g_pixels;
-    out->width = w;
-    out->height = h;
-    out->stride = w * 4;
-    out->seq = ++g_seq;
-    out->timestamp_ms = (int64_t)GetTickCount64();
-    out->backend = backend;
+int nlc_capture_window_client_bgra(void *hwnd_v, uint8_t *dst_bgra, size_t dst_cap,
+                                   int *w_out, int *h_out, int *backend_out) {
+    lock_capture();
+    int ok = nlc_capture_window_client_locked((HWND)hwnd_v, dst_bgra, dst_cap, w_out, h_out, backend_out);
+    unlock_capture();
+    return ok;
 }
 
 int nlc_capture_screen(NlcFrame *out) {
     if (!out) return 0;
+    lock_capture();
     RECT vr;
     vr.left = GetSystemMetrics(SM_XVIRTUALSCREEN);
     vr.top = GetSystemMetrics(SM_YVIRTUALSCREEN);
     vr.right = vr.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
     vr.bottom = vr.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    int w = 0, h = 0;
-    uint8_t *buf = screen_region(&vr, &w, &h);
-    if (!buf) return 0;
-    set_frame(out, &g_pixels, buf, w, h, NLC_BACKEND_SCREEN);
-    log_line("capture screen seq=%llu %dx%d nonblack=%d%%",
-             (unsigned long long)out->seq, w, h, nonblack_percent(out->pixels, w, h));
-    return 1;
+    int w = vr.right - vr.left;
+    int h = vr.bottom - vr.top;
+    int ok = 0;
+    if (w > 0 && h > 0 && ensure_pixels((size_t)w * (size_t)h * 4)) {
+        if (bitblt_region_into(&vr, g_pixels, w, h)) {
+            out->pixels = g_pixels;
+            out->width = w;
+            out->height = h;
+            out->stride = w * 4;
+            out->seq = ++g_seq;
+            out->timestamp_ms = (int64_t)GetTickCount64();
+            out->backend = NLC_BACKEND_SCREEN;
+            ok = 1;
+            log_line("capture screen seq=%llu %dx%d nonblack=%d%%",
+                     (unsigned long long)out->seq, w, h, nonblack_percent(out->pixels, w, h));
+        }
+    }
+    unlock_capture();
+    return ok;
 }
 
 int nlc_capture_window(void *hwnd_v, NlcFrame *out) {
     HWND hwnd = (HWND)hwnd_v;
     if (!out || !hwnd) return 0;
+    lock_capture();
+    if (IsIconic(hwnd)) {
+        ShowWindow(hwnd, SW_RESTORE);
+        Sleep(400);
+    }
     RECT cr;
-    GetClientRect(hwnd, &cr);
-    POINT org = { 0, 0 };
-    ClientToScreen(hwnd, &org);
-    RECT region = { org.x, org.y, org.x + cr.right, org.y + cr.bottom };
-    int w = 0, h = 0;
-    uint8_t *screen_buf = screen_region(&region, &w, &h);
-    int screen_ratio = -1;
-    if (screen_buf) screen_ratio = nonblack_percent(screen_buf, w, h);
-    log_line("window screen %dx%d nonblack=%d%%", w, h, screen_ratio);
-
-    uint8_t *pw_buf = NULL;
-    int pw_w = 0, pw_h = 0, pw_ratio = -1;
-    if (!screen_buf || screen_ratio < 5) {
-        pw_buf = printwindow_client(hwnd, 3, &pw_w, &pw_h);
-        if (pw_buf) pw_ratio = nonblack_percent(pw_buf, pw_w, pw_h);
-        log_line("window PrintWindow(3) %dx%d nonblack=%d%%", pw_w, pw_h, pw_ratio);
+    int ok = 0;
+    if (GetClientRect(hwnd, &cr)) {
+        int w = cr.right - cr.left;
+        int h = cr.bottom - cr.top;
+        size_t need = (size_t)w * (size_t)h * 4;
+        if (w > 0 && h > 0 && ensure_pixels(need)) {
+            int cw = 0, ch = 0, backend = 0;
+            if (nlc_capture_window_client_locked(hwnd, g_pixels, g_pixels_cap, &cw, &ch, &backend)) {
+                out->pixels = g_pixels;
+                out->width = cw;
+                out->height = ch;
+                out->stride = cw * 4;
+                out->seq = ++g_seq;
+                out->timestamp_ms = (int64_t)GetTickCount64();
+                out->backend = backend;
+                ok = 1;
+                log_line("capture window seq=%llu %dx%d backend=%d nonblack=%d%%",
+                         (unsigned long long)out->seq, cw, ch, backend,
+                         nonblack_percent(out->pixels, cw, ch));
+            }
+        }
     }
-
-    uint8_t *chosen = screen_buf;
-    int chosen_w = w, chosen_h = h, chosen_backend = NLC_BACKEND_SCREEN;
-    if (pw_buf && pw_ratio > screen_ratio) {
-        chosen = pw_buf;
-        chosen_w = pw_w;
-        chosen_h = pw_h;
-        chosen_backend = NLC_BACKEND_PRINTWINDOW;
-        free(screen_buf);
-    } else {
-        free(pw_buf);
-    }
-    if (!chosen) return 0;
-    set_frame(out, &g_pixels, chosen, chosen_w, chosen_h, chosen_backend);
-    log_line("capture window seq=%llu %dx%d backend=%d nonblack=%d%%",
-             (unsigned long long)out->seq, chosen_w, chosen_h, chosen_backend,
-             nonblack_percent(out->pixels, chosen_w, chosen_h));
-    return 1;
+    unlock_capture();
+    return ok;
 }
 
 /* ------------------------------------------------------------- windows */

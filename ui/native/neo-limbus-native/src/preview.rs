@@ -264,12 +264,58 @@ fn start_wgc(
 
 /* -------------------------------------------------------------- component */
 
+struct PendingCred {
+    user: String,
+    password: String,
+}
+
+impl Drop for PendingCred {
+    fn drop(&mut self) {
+        win::zero_string(&mut self.password);
+    }
+}
+
+fn state_payload(
+    session: i64,
+    state: &str,
+    detail: Option<&str>,
+    reason: Option<i64>,
+    notes: &str,
+) -> JsonValue {
+    let saved_user = win::saved_credential_user();
+    json!({
+        "state": state,
+        "detail": detail,
+        "reason": reason,
+        "session": if session >= 0 { JsonValue::from(session) } else { JsonValue::Null },
+        "notes": notes,
+        "signInName": win::sign_in_name(),
+        "hasSavedCred": saved_user.is_some(),
+        "savedUser": saved_user,
+        "width": DESKTOP_WIDTH,
+        "height": DESKTOP_HEIGHT,
+    })
+}
+
+fn logon_error_detail(code: u32, using_saved: bool) -> String {
+    match (code, using_saved) {
+        (1326, true) => "已保存的 Windows 凭据校验失败（Win32 1326）：密码可能已变更，请重新输入新密码或清除已保存凭据。".to_owned(),
+        (1326, false) => "本机 Windows 不接受这组用户名/密码（Win32 1326）：请检查用户名和密码；微软账户需确认这台电脑缓存的密码与当前密码一致（可先用该账户在本机登录一次同步）。".to_owned(),
+        (1330, true) => "已保存账户的密码已过期，需要修改密码后重新保存（Win32 1330）。".to_owned(),
+        (1330, false) => "账户密码已过期，需要修改密码（Win32 1330）。".to_owned(),
+        (1909, _) => "账户已被锁定，请等 10 分钟后再试（Win32 1909）。".to_owned(),
+        (other, true) => format!("已保存的凭据校验失败（Win32 {other}），请重新输入或清除已保存凭据。"),
+        (other, false) => format!("本机 Windows 凭据校验失败（Win32 {other}）"),
+    }
+}
+
 struct PreviewView {
     ctx: ComponentContext,
     child: RefCell<Option<Child>>,
     stdin: RefCell<Option<ChildStdin>>,
     frames: Arc<Mutex<FrameSlot>>,
     capture: Arc<Mutex<Option<WgcControl>>>,
+    pending_save: Arc<Mutex<Option<PendingCred>>>,
     alive: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     session: Arc<AtomicI64>,
@@ -285,27 +331,39 @@ impl PreviewView {
             stdin: RefCell::new(None),
             frames: Arc::new(Mutex::new(FrameSlot::default())),
             capture: Arc::new(Mutex::new(None)),
+            pending_save: Arc::new(Mutex::new(None)),
             alive: Arc::new(AtomicBool::new(true)),
             generation: Arc::new(AtomicU64::new(0)),
             session: Arc::new(AtomicI64::new(-1)),
-            view_only: Cell::new(true),
+            view_only: Cell::new(false),
             bitmap: RefCell::new(None),
         }
     }
 
     fn emit(&self, state: &str, detail: Option<&str>, reason: Option<i64>) {
         let session = self.session.load(Ordering::Relaxed);
-        let payload = json!({
-            "state": state,
-            "detail": detail,
-            "reason": reason,
-            "session": if session >= 0 { JsonValue::from(session) } else { JsonValue::Null },
-            "notes": if self.child.borrow().is_some() { "viewer running, WGC preview" } else { "viewer not running" },
-            "signInName": win::sign_in_name(),
-            "width": DESKTOP_WIDTH,
-            "height": DESKTOP_HEIGHT,
-        });
-        self.ctx.emit("state", payload);
+        let notes = if self.child.borrow().is_some() {
+            "viewer running, WGC preview"
+        } else {
+            "viewer not running"
+        };
+        self.ctx
+            .emit("state", state_payload(session, state, detail, reason, notes));
+    }
+
+    fn emit_creds(&self) {
+        let saved_user = win::saved_credential_user();
+        self.ctx.emit(
+            "creds",
+            json!({
+                "hasSavedCred": saved_user.is_some(),
+                "savedUser": saved_user,
+            }),
+        );
+    }
+
+    fn clear_pending_save(&self) {
+        *self.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     fn send(&self, value: JsonValue) -> bool {
@@ -355,11 +413,22 @@ impl PreviewView {
             let ctx = self.ctx.clone();
             let frames = self.frames.clone();
             let capture = self.capture.clone();
+            let pending_save = self.pending_save.clone();
             let alive = self.alive.clone();
             let generation = self.generation.clone();
             let session = self.session.clone();
             thread::spawn(move || {
-                read_viewer(stdout, ctx, frames, capture, alive, generation, session, generation_id);
+                read_viewer(
+                    stdout,
+                    ctx,
+                    frames,
+                    capture,
+                    pending_save,
+                    alive,
+                    generation,
+                    session,
+                    generation_id,
+                );
             });
         } else {
             return Err("远程窗口没有 stdout".to_owned());
@@ -374,6 +443,7 @@ impl PreviewView {
     /// running: closing the viewer only disconnects RDP, and the game goes on.
     fn stop_viewer(&mut self) -> bool {
         let had_viewer = self.child.borrow().is_some();
+        self.clear_pending_save();
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.alive.store(false, Ordering::SeqCst);
         if had_viewer {
@@ -416,36 +486,70 @@ impl PreviewView {
         self.child.borrow().is_some()
     }
 
-    fn connect(&mut self, user: Option<&str>, password: Option<&str>) {
+    fn connect(&mut self, user: Option<&str>, password: Option<&str>, remember: bool) {
         let user = user.map(str::trim).filter(|s| !s.is_empty());
         let password = password.filter(|s| !s.is_empty());
 
-        if let (Some(user), Some(password)) = (user, password) {
-            let (domain, name) = match user.split_once('\\') {
-                Some((domain, name)) => (Some(domain), name),
-                None => (None, user),
-            };
-            match win::check_logon(name, domain, password) {
-                Ok(()) => {}
+        let mut saved_cred: Option<win::SavedCredential> = None;
+        let (eff_user, eff_password, using_saved) = if let Some(pw) = password {
+            (user, Some(pw), false)
+        } else {
+            match win::load_credential() {
+                Ok(Some(saved)) => {
+                    let matches_user = user.is_none() || user == Some(saved.user.as_str());
+                    if matches_user {
+                        saved_cred = Some(saved);
+                        let s = saved_cred.as_ref().unwrap();
+                        (Some(s.user.as_str()), Some(s.password.as_str()), true)
+                    } else {
+                        (user, None, false)
+                    }
+                }
+                Ok(None) => (user, None, false),
                 Err(code) => {
-                    let detail = match code {
-                        1326 => "本机 Windows 不接受这组用户名/密码（Win32 1326）：请检查用户名和密码；微软账户需确认这台电脑缓存的密码与当前密码一致（可先用该账户在本机登录一次同步）。",
-                        1330 => "账户密码已过期，需要修改密码（Win32 1330）。",
-                        1909 => "账户已被锁定，请等 10 分钟后再试（Win32 1909）。",
-                        other => {
-                            let text = format!("本机 Windows 凭据校验失败（Win32 {other}）");
-                            self.emit("error", Some(&text), Some(-1));
-                            return;
-                        }
-                    };
-                    self.emit("error", Some(detail), Some(-1));
+                    self.clear_pending_save();
+                    log(&format!("load saved credential failed: Win32 {code}"));
+                    let detail = format!("读取 Windows 凭据管理器失败（Win32 {code}）");
+                    self.emit("error", Some(&detail), Some(-1));
                     return;
                 }
             }
+        };
+
+        if let (Some(u), Some(pw)) = (eff_user, eff_password) {
+            let (domain, name) = match u.split_once('\\') {
+                Some((domain, name)) => (Some(domain), name),
+                None => (None, u),
+            };
+            match win::check_logon(name, domain, pw) {
+                Ok(()) => {
+                    if !using_saved && remember {
+                        *self.pending_save.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(PendingCred {
+                                user: u.to_owned(),
+                                password: pw.to_owned(),
+                            });
+                    } else {
+                        self.clear_pending_save();
+                    }
+                    if using_saved {
+                        log("connecting with saved credential from Windows Credential Manager");
+                    }
+                }
+                Err(code) => {
+                    self.clear_pending_save();
+                    let detail = logon_error_detail(code, using_saved);
+                    self.emit("error", Some(&detail), Some(-1));
+                    return;
+                }
+            }
+        } else {
+            self.clear_pending_save();
         }
 
         if !self.viewer_running() {
             if let Err(e) = self.spawn_viewer() {
+                self.clear_pending_save();
                 log(&format!("spawn viewer: {e}"));
                 return self.emit("error", Some(e.as_str()), Some(-1));
             }
@@ -454,10 +558,27 @@ impl PreviewView {
 
         self.send(json!({
             "cmd": "connect",
-            "user": user,
-            "password": password,
+            "user": eff_user,
+            "password": eff_password,
         }));
+        drop(saved_cred);
         self.send(json!({"cmd":"show"}));
+    }
+
+    fn clear_saved_cred(&self) {
+        self.clear_pending_save();
+        match win::delete_credential() {
+            Ok(()) => {
+                log("cleared saved child-session credential");
+                self.emit_creds();
+            }
+            Err(code) => {
+                log(&format!("clear saved credential failed: Win32 {code}"));
+                self.emit_creds();
+                let detail = format!("清除已保存凭据失败（Win32 {code}）");
+                self.emit("error", Some(&detail), Some(-1));
+            }
+        }
     }
 
     fn view_only(&self, on: bool) {
@@ -535,6 +656,7 @@ fn read_viewer(
     ctx: ComponentContext,
     frames: Arc<Mutex<FrameSlot>>,
     capture: Arc<Mutex<Option<WgcControl>>>,
+    pending_save: Arc<Mutex<Option<PendingCred>>>,
     alive: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     session: Arc<AtomicI64>,
@@ -571,17 +693,16 @@ fn read_viewer(
                 if let Err(e) = start_wgc(hwnd as isize, flags, &capture) {
                     log(&format!("WGC start failed: {e}"));
                     let session_id = session.load(Ordering::Relaxed);
+                    let detail = format!("预览抓帧启动失败：{e}");
                     ctx.emit(
                         "state",
-                        json!({
-                            "state": if session_id >= 0 { "connected" } else { "error" },
-                            "detail": format!("预览抓帧启动失败：{e}"),
-                            "session": if session_id >= 0 { JsonValue::from(session_id) } else { JsonValue::Null },
-                            "notes": "WGC capture failed",
-                            "signInName": win::sign_in_name(),
-                            "width": DESKTOP_WIDTH,
-                            "height": DESKTOP_HEIGHT,
-                        }),
+                        state_payload(
+                            session_id,
+                            if session_id >= 0 { "connected" } else { "error" },
+                            Some(&detail),
+                            None,
+                            "WGC capture failed",
+                        ),
                     );
                 }
             }
@@ -598,20 +719,44 @@ fn read_viewer(
                 if child < 0 {
                     session.store(-1, Ordering::SeqCst);
                 }
-                let payload = json!({
-                    "state": state,
-                    "detail": detail,
-                    "reason": reason,
-                    "session": if child >= 0 { JsonValue::from(child) } else { JsonValue::Null },
-                    "notes": "viewer running, WGC preview",
-                    "signInName": win::sign_in_name(),
-                    "width": DESKTOP_WIDTH,
-                    "height": DESKTOP_HEIGHT,
-                });
-                ctx.emit("state", payload);
+
+                let mut detail_override: Option<String> = None;
+                let mut notes = "viewer running, WGC preview";
+                if state == "connected" {
+                    let pending = pending_save
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take();
+                    if let Some(cred) = pending {
+                        match win::save_credential(&cred.user, &cred.password) {
+                            Ok(()) => log("saved child-session credential to Windows Credential Manager"),
+                            Err(code) => {
+                                log(&format!("save credential failed: Win32 {code}"));
+                                detail_override = Some(format!(
+                                    "已连接，但保存到 Windows 凭据管理器失败（Win32 {code}）"
+                                ));
+                                notes = "credential save failed";
+                            }
+                        }
+                    }
+                } else if matches!(state, "error" | "disconnected") {
+                    *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                }
+
+                ctx.emit(
+                    "state",
+                    state_payload(
+                        child,
+                        state,
+                        detail_override.as_deref().or(detail),
+                        reason,
+                        notes,
+                    ),
+                );
             }
             Some("closed") => {
                 saw_closed = true;
+                *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 log("viewer closed");
                 if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
                     let _ = control.stop();
@@ -619,15 +764,13 @@ fn read_viewer(
                 let child = session.load(Ordering::Relaxed);
                 ctx.emit(
                     "state",
-                    json!({
-                        "state": "closed",
-                        "detail": "远程窗口已退出；游戏仍在子会话中运行，预览暂停",
-                        "session": if child >= 0 { JsonValue::from(child) } else { JsonValue::Null },
-                        "notes": "viewer not running",
-                        "signInName": win::sign_in_name(),
-                        "width": DESKTOP_WIDTH,
-                        "height": DESKTOP_HEIGHT,
-                    }),
+                    state_payload(
+                        child,
+                        "closed",
+                        Some("远程窗口已退出；游戏仍在子会话中运行，预览暂停"),
+                        None,
+                        "viewer not running",
+                    ),
                 );
                 break;
             }
@@ -636,21 +779,20 @@ fn read_viewer(
     }
     log("viewer stdout closed");
     if !saw_closed && alive.load(Ordering::Relaxed) && generation.load(Ordering::Relaxed) == my_generation {
+        *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = control.stop();
         }
         let child = session.load(Ordering::Relaxed);
         ctx.emit(
             "state",
-            json!({
-                "state": "closed",
-                "detail": "远程窗口进程已退出；游戏仍在子会话中运行，预览暂停",
-                "session": if child >= 0 { JsonValue::from(child) } else { JsonValue::Null },
-                "notes": "viewer not running",
-                "signInName": win::sign_in_name(),
-                "width": DESKTOP_WIDTH,
-                "height": DESKTOP_HEIGHT,
-            }),
+            state_payload(
+                child,
+                "closed",
+                Some("远程窗口进程已退出；游戏仍在子会话中运行，预览暂停"),
+                None,
+                "viewer not running",
+            ),
         );
     }
 }
@@ -714,7 +856,7 @@ impl NativeComponent for PreviewView {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         if name == "viewOnly" {
-            let on = value.and_then(JsonValue::as_bool).unwrap_or(true);
+            let on = value.and_then(JsonValue::as_bool).unwrap_or(false);
             self.view_only(on);
         }
     }
@@ -724,15 +866,20 @@ impl NativeComponent for PreviewView {
             "connect" => {
                 let user = args.get("user").and_then(JsonValue::as_str);
                 let password = args.get("password").and_then(JsonValue::as_str);
-                self.connect(user, password);
+                let remember = args
+                    .get("remember")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false);
+                self.connect(user, password, remember);
             }
+            "clearSavedCred" => self.clear_saved_cred(),
             "close" | "disconnect" => self.close_viewer(),
             "park" => {
                 let offscreen = args.get("offscreen").and_then(JsonValue::as_bool).unwrap_or(false);
                 self.send(json!({"cmd":"park", "offscreen": offscreen}));
             }
             "viewOnly" => {
-                let on = args.get("on").and_then(JsonValue::as_bool).unwrap_or(true);
+                let on = args.get("on").and_then(JsonValue::as_bool).unwrap_or(false);
                 self.view_only(on);
             }
             "focus" => {
@@ -756,6 +903,7 @@ impl NativeComponent for PreviewView {
 
 impl Drop for PreviewView {
     fn drop(&mut self) {
+        self.clear_pending_save();
         self.alive.store(false, Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
         if self.child.borrow().is_some() {

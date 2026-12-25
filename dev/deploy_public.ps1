@@ -22,6 +22,7 @@ $bins = @(
     "automation_stb.dll",
     "automation_opencv_shim.dll",
     "flow_lua.dll",
+    "nlc_wgc.dll",
     "limbus-automation-server.exe",
     "limbus-automation-mcp.exe"
 )
@@ -66,8 +67,8 @@ Get-ChildItem $taskSrcRoot -Directory | ForEach-Object {
 }
 Write-Host "deployed $taskCount task bundles to $gameDir"
 
-# 4. Update agent.cmd launch wrapper (preserves --desktop flag used by the parked session)
+# 4. Update agent.cmd launch wrapper (targets LimbusCompany.exe via WGC -> PrintWindow(3))
 $cmdPath = Join-Path $Root "agent.cmd"
-$cmdContent = "@echo off`r`n`"$Root\neo-limbus-agent.exe`" --out `"$Root\agent-s4`" --desktop --game-dir `"$gameDir`"`r`n"
+$cmdContent = "@echo off`r`n`"$Root\neo-limbus-agent.exe`" --out `"$Root\agent-s7`" --process LimbusCompany.exe --game-dir `"$gameDir`"`r`n"
 [System.IO.File]::WriteAllText($cmdPath, $cmdContent, (New-Object System.Text.ASCIIEncoding))
 Write-Host "updated $cmdPath"

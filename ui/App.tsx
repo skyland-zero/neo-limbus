@@ -11,17 +11,20 @@ type PreviewState = {
   width?: number;
   height?: number;
   signInName?: string;
+  hasSavedCred?: boolean;
+  savedUser?: string | null;
 };
 
 type PreviewViewState = { view: "shown" | "parked" | "offscreen" };
+type CredState = { hasSavedCred?: boolean; savedUser?: string | null };
 
 // `neo-limbus.preview` (native/neo-limbus-native/src/preview.rs) starts the
 // separate `neo-limbus-viewer.exe` window, which hosts the RDP ActiveX
 // control in child-session mode (1920x1080), and captures its window with
 // Windows Graphics Capture for this stage. NSH itself never hosts RDP.
-const Preview = nativeComponent<{}, { state: PreviewState; view: PreviewViewState }>("neo-limbus.preview", {
+const Preview = nativeComponent<{}, { state: PreviewState; view: PreviewViewState; creds: CredState }>("neo-limbus.preview", {
   props: [],
-  events: ["state", "view"],
+  events: ["state", "view", "creds"],
 });
 
 const STAGE_LABEL: Record<string, string> = {
@@ -92,7 +95,10 @@ function App(props: AppProps) {
   const notes = signal("");
   const sessionId = signal<number | null>(null);
   const signInName = signal("");
-  const manual = signal(false);
+  const hasSavedCred = signal(false);
+  const savedUser = signal("");
+  const rememberCred = signal(true);
+  const manual = signal(true);
   const showCreds = signal(false);
   const username = signal("");
   const password = signal("");
@@ -106,13 +112,27 @@ function App(props: AppProps) {
     previewRef?.command(name, args ?? {});
   };
 
-  const defaultUser = () => username() || signInName() || "";
+  const defaultUser = () => username() || savedUser() || signInName() || "";
+
+  const applySavedCred = (saved: boolean, user?: string | null) => {
+    hasSavedCred.set(saved);
+    const nextUser = user ?? "";
+    savedUser.set(nextUser);
+    if (nextUser && !username()) username.set(nextUser);
+  };
+
+  const onCreds = (e: CredState) => {
+    applySavedCred(Boolean(e.hasSavedCred), e.savedUser);
+  };
 
   const onState = (e: PreviewState) => {
     stage.set(e.state);
     detail.set(e.detail ?? "");
     notes.set(e.notes ?? "");
     sessionId.set(e.session ?? null);
+    if (e.hasSavedCred !== undefined) {
+      applySavedCred(Boolean(e.hasSavedCred), e.savedUser);
+    }
     const name = e.signInName ?? "";
     if (name) {
       signInName.set(name);
@@ -133,6 +153,9 @@ function App(props: AppProps) {
     if (e.state === "starting" || e.state === "connected" || e.state === "connecting" || e.state === "logging_in") {
       showCreds.set(false);
       exitError.set("");
+      if (e.state === "connected" && e.hasSavedCred && e.savedUser && e.savedUser === username()) {
+        password.set("");
+      }
     } else if (e.state === "error") {
       // A rejected credential / failed automatic sign-in: keep the in-app
       // form open so the password can be corrected; the native preflight
@@ -166,7 +189,10 @@ function App(props: AppProps) {
   });
 
   const openCreds = () => {
-    if (!username() && signInName()) username.set(signInName());
+    if (!username()) {
+      const preferred = savedUser() || signInName();
+      if (preferred) username.set(preferred);
+    }
     showCreds.set(true);
   };
 
@@ -182,10 +208,10 @@ function App(props: AppProps) {
       }
     }
     if (password()) {
-      send("connect", { user: defaultUser(), password: password() });
+      send("connect", { user: defaultUser(), password: password(), remember: rememberCred() });
     } else {
-      // Automatic first (CredSSP has no way to answer a credential prompt;
-      // the viewer reports an error and the form opens).
+      // Reuse saved Credential Manager entry (or try automatic CredSSP first
+      // when nothing is saved; the viewer reports an error and the form opens).
       send("connect", {});
     }
   };
@@ -195,7 +221,11 @@ function App(props: AppProps) {
     const user = defaultUser();
     if (!user) return;
     username.set(user);
-    send("connect", { user, password: password() });
+    send("connect", { user, password: password(), remember: rememberCred() });
+  };
+
+  const clearSavedCred = () => {
+    send("clearSavedCred", {});
   };
 
   const toggleManual = () => {
@@ -290,6 +320,7 @@ function App(props: AppProps) {
           }}
           onState={onState}
           onView={onView}
+          onCreds={onCreds}
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
         />
         <If when={stage() !== "connected"}>
@@ -323,7 +354,9 @@ function App(props: AppProps) {
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
         <Text style={{ color: "#94a3b8", fontSize: 12 }}>
-          {`子会话 ${DESKTOP_SIZE()} · 预览 WGC ≈2 秒/帧 · session=${sessionId() ?? "-"} · 窗口: ${
+          {`子会话 ${DESKTOP_SIZE()} · 预览 WGC ≈2 秒/帧 · session=${sessionId() ?? "-"} · 凭据: ${
+            hasSavedCred() ? `已保存(${savedUser() || "-"})` : "未保存"
+          } · 窗口: ${
             viewMode() === "parked" ? "已隐藏（游戏继续）" : viewMode() === "shown" ? "显示中" : "未打开"
           } · 输入: ${manual() ? "手动操作（在远程窗口里点击/键盘）" : "仅观看（view-only，拦截输入）"}`}
         </Text>
@@ -347,9 +380,9 @@ function App(props: AppProps) {
           }}
         >
           <View style={{ width: 480, maxWidth: "92%", padding: 20, gap: 10, backgroundColor: "#f8fafc", borderRadius: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600", color: "#0f172a" }}>子会话登录凭据（仅本次有效）</Text>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: "#0f172a" }}>子会话登录凭据</Text>
             <Text style={{ fontSize: 12, color: "#475569" }}>
-              {"默认使用当前 Windows 用户（微软账户为 MicrosoftAccount\\邮箱，不是 Windows Hello PIN）。密码只用于本次连接，不写入磁盘；连续输错 10 次会锁定账户 10 分钟。"}
+              {"默认使用当前 Windows 用户（微软账户为 MicrosoftAccount\\邮箱，不是 Windows Hello PIN）。开启「记住密码」后，仅在连接成功后加密保存到 Windows 凭据管理器（Neo Limbus/child-session/localhost）；连续输错 10 次会锁定账户 10 分钟。"}
             </Text>
             <Input
               value={username()}
@@ -362,11 +395,50 @@ function App(props: AppProps) {
               masked
               autoFocus
               autoComplete="current-password"
-              placeholder="账户密码（不是 PIN）"
+              placeholder={hasSavedCred() && username() === savedUser() ? "留空则复用已保存密码，或输入新密码" : "账户密码（不是 PIN）"}
               onChange={(e) => password.set(e.value)}
               onSubmit={submitCreds}
               class="h-[32px] px-2 rounded-[6px] border border-black/10 text-[13px]"
             />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", rowGap: 6 }}>
+              <Button
+                onPress={() => rememberCred.set(!rememberCred())}
+                style={{
+                  height: 28,
+                  paddingLeft: 10,
+                  paddingRight: 10,
+                  borderRadius: 6,
+                  backgroundColor: rememberCred() ? "#2563eb" : "#cbd5e1",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Text style={{ color: rememberCred() ? "#f8fafc" : "#0f172a", fontSize: 12 }}>
+                  {rememberCred() ? "记住密码（凭据管理器）：开" : "记住密码（仅本次）：关"}
+                </Text>
+              </Button>
+              <If when={hasSavedCred()}>
+                <Button
+                  onPress={clearSavedCred}
+                  style={{
+                    height: 28,
+                    paddingLeft: 10,
+                    paddingRight: 10,
+                    borderRadius: 6,
+                    backgroundColor: "#b91c1c",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: "#f8fafc", fontSize: 12 }}>清除已保存凭据</Text>
+                </Button>
+              </If>
+            </View>
+            <If when={hasSavedCred()}>
+              <Text style={{ fontSize: 11, color: "#0f766e" }}>
+                {`当前已保存：${savedUser()}`}
+              </Text>
+            </If>
             <Text style={{ fontSize: 11, color: "#64748b" }}>
               {detail() ? `上次失败：${detail()}` : "回车或点「连接子会话」提交"}
             </Text>

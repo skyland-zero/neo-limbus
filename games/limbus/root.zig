@@ -75,7 +75,7 @@ pub fn installWithRuntime(host: *automation.GameHost, rt: *GameRuntime) void {
     const eng = host.engine;
     eng.custom_device = rt.device.asDevice();
     eng.setLuaTasksDir(rt.game_dir);
-    rt.limbus_engine.setInputMode(true); // background PostMessage by default (non-intrusive in session)
+    rt.limbus_engine.setInputMode(true); // hybrid backend: SendInput mouse + PostMessage keyboard
 
     const defs = lua_engine.scanTaskDefs(rt.allocator, rt.io, rt.game_dir) catch return;
     for (defs) |d| {

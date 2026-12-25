@@ -568,7 +568,7 @@ fn handleRequest(
             respondError(req, alloc, st, msg, keep_alive);
             return keep_alive;
         };
-        defer alloc.free(jpg);
+        defer ctx.cfg.engine.allocator.free(jpg);
         var seq_buf: [24]u8 = undefined;
         const seq_str = std.fmt.bufPrint(&seq_buf, "{d}", .{seq}) catch "0";
         binaryJpegResponse(req, jpg, seq_str, keep_alive);

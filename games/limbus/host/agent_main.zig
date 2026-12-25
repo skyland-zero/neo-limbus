@@ -41,6 +41,9 @@ extern fn nlc_sleep_ms(ms: u32) void;
 extern fn nlc_pid() u32;
 extern fn nlc_ticks_ms() u64;
 extern fn wni_http_local(port: c_int, method: [*:0]const u8, path: [*:0]const u8, body: [*:0]const u8, out_body: [*]u8, out_cap: c_int) c_int;
+extern fn wni_find_game_window(exe_utf8: [*:0]const u8, hwnd_out: *?*anyopaque) c_int;
+extern fn wni_tap(hwnd: ?*anyopaque, x: c_int, y: c_int, times: c_int) c_int;
+extern fn wni_key_press(hwnd: ?*anyopaque, vk: c_int, hold_ms: c_int) c_int;
 
 var g_autohost: ?*autohost_mod.AutomationHost = null;
 var g_io: ?std.Io = null;
@@ -372,6 +375,43 @@ fn handleCommand(
         return;
     }
     if (handleAutomationCommand(allocator, cmd, line)) return;
+    if (std.mem.eql(u8, cmd, "tap")) {
+        const target_z = allocator.printSentinel("{s}", .{target}, 0) catch {
+            sendError("tap", "oom");
+            return;
+        };
+        defer allocator.free(target_z);
+        var hwnd: ?*anyopaque = null;
+        if (wni_find_game_window(target_z.ptr, &hwnd) == 0) {
+            sendError("tap", "target window not found");
+            return;
+        }
+        const x: c_int = @intCast(findInt(line, "\"x\"", 0));
+        const y: c_int = @intCast(findInt(line, "\"y\"", 0));
+        const times: c_int = @intCast(findInt(line, "\"times\"", 1));
+        const ok = wni_tap(hwnd, x, y, times);
+        var buf: [256]u8 = undefined;
+        sendFmt(&buf, "{{\"event\":\"tap\",\"ok\":{s},\"x\":{},\"y\":{},\"backend\":\"sendinput\"}}", .{ if (ok != 0) "true" else "false", x, y });
+        return;
+    }
+    if (std.mem.eql(u8, cmd, "key")) {
+        const target_z = allocator.printSentinel("{s}", .{target}, 0) catch {
+            sendError("key", "oom");
+            return;
+        };
+        defer allocator.free(target_z);
+        var hwnd: ?*anyopaque = null;
+        if (wni_find_game_window(target_z.ptr, &hwnd) == 0) {
+            sendError("key", "target window not found");
+            return;
+        }
+        const vk: c_int = @intCast(findInt(line, "\"vk\"", 0x1B));
+        const hold_ms: c_int = @intCast(findInt(line, "\"holdMs\"", 60));
+        const ok = wni_key_press(hwnd, vk, hold_ms);
+        var buf: [256]u8 = undefined;
+        sendFmt(&buf, "{{\"event\":\"key\",\"ok\":{s},\"vk\":{},\"backend\":\"postmessage\"}}", .{ if (ok != 0) "true" else "false", vk });
+        return;
+    }
     if (std.mem.eql(u8, cmd, "wake")) {
         nlc_keep_display(1);
         sendRaw("{\"event\":\"wake\",\"ok\":true}");

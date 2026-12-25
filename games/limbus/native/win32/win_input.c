@@ -125,118 +125,38 @@ static void bgra_to_rgba(const uint8_t *src, int src_stride, int w, int h, uint8
     }
 }
 
-static int count_nonblack(const uint8_t *bgra, int w, int h, int stride) {
-    int step_x = w / 128; if (step_x < 1) step_x = 1;
-    int step_y = h / 72; if (step_y < 1) step_y = 1;
-    int total = 0, on = 0;
-    for (int y = 0; y < h; y += step_y) {
-        const uint8_t *row = bgra + (size_t)y * (size_t)stride;
-        for (int x = 0; x < w; x += step_x) {
-            const uint8_t *p = row + x * 4;
-            if (p[0] + p[1] + p[2] > 30) on++;
-            total++;
-        }
-    }
-    return total > 0 ? (on * 100) / total : 0;
-}
-
-static uint8_t *grab_pw(HWND hwnd, int w, int h, uint8_t *bgra, int *out_h) {
-    HDC win_dc = GetWindowDC(hwnd);
-    if (!win_dc) return NULL;
-    HDC mem = CreateCompatibleDC(win_dc);
-    HBITMAP bmp = CreateCompatibleBitmap(win_dc, w, h);
-    HGDIOBJ old = SelectObject(mem, bmp);
-    BOOL ok = PrintWindow(hwnd, mem, 3);
-    int stride = w * 4;
-    if (!ok) {
-        ok = PrintWindow(hwnd, mem, 0);
-    }
-    if (ok) {
-        BITMAPINFO bi;
-        ZeroMemory(&bi, sizeof bi);
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = w;
-        bi.bmiHeader.biHeight = -h;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        if (!GetDIBits(mem, bmp, 0, (UINT)h, bgra, &bi, DIB_RGB_COLORS)) ok = FALSE;
-    }
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    ReleaseDC(hwnd, win_dc);
-    if (!ok) return NULL;
-    *out_h = h;
-    return bgra;
-}
-
-static uint8_t *grab_screen_region(HWND hwnd, int w, int h, uint8_t *bgra, int *out_h) {
-    POINT org = { 0, 0 };
-    if (!ClientToScreen(hwnd, &org)) return NULL;
-    HDC screen = GetDC(NULL);
-    if (!screen) return NULL;
-    HDC mem = CreateCompatibleDC(screen);
-    HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
-    HGDIOBJ old = SelectObject(mem, bmp);
-    BOOL ok = BitBlt(mem, 0, 0, w, h, screen, org.x, org.y, SRCCOPY);
-    BITMAPINFO bi;
-    ZeroMemory(&bi, sizeof bi);
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    if (ok) ok = (GetDIBits(mem, bmp, 0, (UINT)h, bgra, &bi, DIB_RGB_COLORS) != 0);
-    SelectObject(mem, old);
-    DeleteObject(bmp);
-    DeleteDC(mem);
-    ReleaseDC(NULL, screen);
-    if (!ok) return NULL;
-    *out_h = h;
-    return bgra;
-}
-
 int wni_capture_client_rgba(void *hwnd_v, uint8_t *dst_rgba, int *w_out, int *h_out) {
     HWND hwnd = (HWND)hwnd_v;
     if (!hwnd || !dst_rgba || !w_out || !h_out) return 0;
+    /* Restore before querying client size (a minimized window reports 0x0). */
+    wni_ensure_not_minimized(hwnd);
     int w = 0, h = 0;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-    wni_ensure_not_minimized(hwnd);
 
-    size_t bytes = (size_t)w * (size_t)h * 4;
-    uint8_t *buf_a = (uint8_t *)HeapAlloc(GetProcessHeap(), 0, bytes);
-    uint8_t *buf_b = (uint8_t *)HeapAlloc(GetProcessHeap(), 0, bytes);
-    if (!buf_a || !buf_b) {
-        if (buf_a) HeapFree(GetProcessHeap(), 0, buf_a);
-        if (buf_b) HeapFree(GetProcessHeap(), 0, buf_b);
+    size_t cap = (size_t)w * (size_t)h * 4;
+    int cw = 0, ch = 0, backend = 0;
+    /* Capture directly into dst_rgba as BGRA, then swizzle R/B in place to
+     * avoid allocating a second 8 MB frame buffer on every call. */
+    if (!nlc_capture_window_client_bgra(hwnd, dst_rgba, cap, &cw, &ch, &backend)) {
         return 0;
     }
-    uint8_t *chosen = NULL;
-    int hh = 0;
-    // Prefer screen BitBlt when the window is foreground and unobstructed (fast & exact),
-    // and PrintWindow when occluded or BitBlt comes back blank.
-    int fg = (GetForegroundWindow() == hwnd);
-    if (fg && grab_screen_region(hwnd, w, h, buf_a, &hh) && count_nonblack(buf_a, w, h, w * 4) >= 3) {
-        chosen = buf_a;
-    } else {
-        if (grab_pw(hwnd, w, h, buf_a, &hh) && count_nonblack(buf_a, w, h, w * 4) >= 3) {
-            chosen = buf_a;
-        } else if (grab_screen_region(hwnd, w, h, buf_b, &hh)) {
-            if (!chosen || count_nonblack(buf_b, w, h, w * 4) > count_nonblack(chosen, w, h, w * 4)) {
-                chosen = buf_b;
-            }
+    if (cw <= 0 || ch <= 0 || (size_t)cw * (size_t)ch * 4 > cap) {
+        return 0;
+    }
+    for (int y = 0; y < ch; ++y) {
+        uint8_t *row = dst_rgba + (size_t)y * (size_t)cw * 4;
+        for (int x = 0; x < cw; ++x) {
+            uint8_t b = row[0];
+            row[0] = row[2];
+            row[2] = b;
+            row[3] = 255;
+            row += 4;
         }
     }
-    if (chosen) {
-        bgra_to_rgba(chosen, w * 4, w, h, dst_rgba);
-        *w_out = w;
-        *h_out = h;
-    }
-    HeapFree(GetProcessHeap(), 0, buf_a);
-    HeapFree(GetProcessHeap(), 0, buf_b);
-    return chosen != NULL;
+    (void)bgra_to_rgba;
+    *w_out = cw;
+    *h_out = ch;
+    return 1;
 }
 
 static void activate_window(HWND hwnd) {
@@ -271,9 +191,33 @@ static void send_mouse(DWORD flags, LONG dx, LONG dy, DWORD data) {
     SendInput(1, &in, sizeof(INPUT));
 }
 
-static int post_mouse(HWND hwnd, UINT msg, int cx, int cy, WPARAM wp) {
-    LPARAM lp = MAKELPARAM(cx & 0xFFFF, cy & 0xFFFF);
-    return PostMessageW(hwnd, msg, wp, lp) ? 1 : 0;
+static void send_mouse_abs(HWND hwnd, int cx, int cy, DWORD extra_flags, DWORD data) {
+    int sx = cx, sy = cy;
+    client_to_screen_pt(hwnd, cx, cy, &sx, &sy);
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 1) vw = GetSystemMetrics(SM_CXSCREEN);
+    if (vh <= 1) vh = GetSystemMetrics(SM_CYSCREEN);
+    if (vw <= 1) vw = 2;
+    if (vh <= 1) vh = 2;
+    LONG nx = (LONG)(((double)(sx - vx) * 65535.0) / (double)(vw - 1) + 0.5);
+    LONG ny = (LONG)(((double)(sy - vy) * 65535.0) / (double)(vh - 1) + 0.5);
+    if (nx < 0) nx = 0; if (nx > 65535) nx = 65535;
+    if (ny < 0) ny = 0; if (ny > 65535) ny = 65535;
+    send_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK | extra_flags, nx, ny, data);
+}
+
+static int is_extended_vk(int vk) {
+    switch (vk) {
+        case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
+        case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT:
+        case VK_INSERT: case VK_DELETE: case VK_RCONTROL: case VK_RMENU:
+            return 1;
+        default:
+            return 0;
+    }
 }
 
 int wni_tap(void *hwnd_v, int x, int y, int times) {
@@ -282,22 +226,12 @@ int wni_tap(void *hwnd_v, int x, int y, int times) {
     if (times <= 0) times = 1;
     if (times > 20) times = 20;
     for (int i = 0; i < times; ++i) {
-        if (g_bg_mode) {
-            PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
-            post_mouse(hwnd, WM_MOUSEMOVE, x, y, 0);
-            post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
-            Sleep(30);
-            post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
-        } else {
-            activate_window(hwnd);
-            int sx = x, sy = y;
-            client_to_screen_pt(hwnd, x, y, &sx, &sy);
-            SetCursorPos(sx, sy);
-            Sleep(15);
-            send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0);
-            Sleep(35);
-            send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
-        }
+        activate_window(hwnd);
+        send_mouse_abs(hwnd, x, y, 0, 0);
+        Sleep(30);
+        send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
+        Sleep(50);
+        send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
         Sleep(60);
     }
     return 1;
@@ -307,13 +241,10 @@ int wni_down(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-    if (g_bg_mode) return post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
     activate_window(hwnd);
-    int sx = x, sy = y;
-    client_to_screen_pt(hwnd, x, y, &sx, &sy);
-    SetCursorPos(sx, sy);
-    Sleep(15);
-    send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0);
+    send_mouse_abs(hwnd, x, y, 0, 0);
+    Sleep(20);
+    send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
     return 1;
 }
 
@@ -321,10 +252,7 @@ int wni_move(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-    if (g_bg_mode) return post_mouse(hwnd, WM_MOUSEMOVE, x, y, MK_LBUTTON);
-    int sx = x, sy = y;
-    client_to_screen_pt(hwnd, x, y, &sx, &sy);
-    SetCursorPos(sx, sy);
+    send_mouse_abs(hwnd, x, y, 0, 0);
     return 1;
 }
 
@@ -332,10 +260,6 @@ int wni_up(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-    if (g_bg_mode) return post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
-    int sx = x, sy = y;
-    client_to_screen_pt(hwnd, x, y, &sx, &sy);
-    SetCursorPos(sx, sy);
     send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
     return 1;
 }
@@ -370,14 +294,8 @@ int wni_scroll(void *hwnd_v, int x, int y, int delta) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-    if (g_bg_mode) {
-        int sx = x, sy = y;
-        client_to_screen_pt(hwnd, x, y, &sx, &sy);
-        return PostMessageW(hwnd, WM_MOUSEWHEEL, (WPARAM)(short)delta, MAKELPARAM(sx & 0xFFFF, sy & 0xFFFF)) ? 1 : 0;
-    }
-    int sx = x, sy = y;
-    client_to_screen_pt(hwnd, x, y, &sx, &sy);
-    SetCursorPos(sx, sy);
+    activate_window(hwnd);
+    send_mouse_abs(hwnd, x, y, 0, 0);
     Sleep(15);
     send_mouse(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)(int)delta);
     return 1;
@@ -400,26 +318,9 @@ int wni_key_down(void *hwnd_v, int vk) {
     if (!wni_client_size(hwnd, &w, &h)) return 0;
     if (vk >= 'A' && vk <= 'Z') wni_ensure_us_layout();
     UINT scan = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
-    if (g_bg_mode) {
-        LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16);
-        switch (vk) {
-            case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
-            case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT:
-            case VK_INSERT: case VK_DELETE: case VK_RCONTROL: case VK_RMENU:
-                lp |= (1 << 24);
-                break;
-            default: break;
-        }
-        return PostMessageW(hwnd, WM_KEYDOWN, (WPARAM)vk, lp) ? 1 : 0;
-    }
-    activate_window(hwnd);
-    INPUT in;
-    ZeroMemory(&in, sizeof in);
-    in.type = INPUT_KEYBOARD;
-    in.ki.wVk = (WORD)vk;
-    in.ki.wScan = (WORD)scan;
-    SendInput(1, &in, sizeof(INPUT));
-    return 1;
+    LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16);
+    if (is_extended_vk(vk)) lp |= (1 << 24);
+    return PostMessageW(hwnd, WM_KEYDOWN, (WPARAM)vk, lp) ? 1 : 0;
 }
 
 int wni_key_up(void *hwnd_v, int vk) {
@@ -427,18 +328,9 @@ int wni_key_up(void *hwnd_v, int vk) {
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
     UINT scan = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
-    if (g_bg_mode) {
-        LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16) | (1 << 30) | (1u << 31);
-        return PostMessageW(hwnd, WM_KEYUP, (WPARAM)vk, lp) ? 1 : 0;
-    }
-    INPUT in;
-    ZeroMemory(&in, sizeof in);
-    in.type = INPUT_KEYBOARD;
-    in.ki.wVk = (WORD)vk;
-    in.ki.wScan = (WORD)scan;
-    in.ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(1, &in, sizeof(INPUT));
-    return 1;
+    LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16) | (1 << 30) | (1u << 31);
+    if (is_extended_vk(vk)) lp |= (1 << 24);
+    return PostMessageW(hwnd, WM_KEYUP, (WPARAM)vk, lp) ? 1 : 0;
 }
 
 int wni_key_press(void *hwnd_v, int vk, int hold_ms) {
@@ -456,18 +348,7 @@ int wni_text(void *hwnd_v, const char *utf8) {
     if (!utf8 || !to_wide(utf8, wbuf, 512)) return 0;
     int n = (int)wcslen(wbuf);
     for (int i = 0; i < n; ++i) {
-        if (g_bg_mode) {
-            PostMessageW(hwnd, WM_CHAR, wbuf[i], 0);
-        } else {
-            INPUT in[2];
-            ZeroMemory(in, sizeof in);
-            in[0].type = INPUT_KEYBOARD;
-            in[0].ki.wScan = wbuf[i];
-            in[0].ki.dwFlags = KEYEVENTF_UNICODE;
-            in[1] = in[0];
-            in[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
-            SendInput(2, in, sizeof(INPUT));
-        }
+        PostMessageW(hwnd, WM_CHAR, wbuf[i], 0);
         Sleep(10);
     }
     return 1;

@@ -1,9 +1,9 @@
 //! In-session Windows device for Limbus Company (Steam PC).
 //!
 //! Implements framework `device.Device` over the child session's own window:
-//! screenshots via BitBlt / PrintWindow (BGRA -> RGBA), clicks/swipes via
-//! SendInput (foreground) or PostMessage (background). Runs inside the child
-//! session so no cross-session screen capture is needed.
+//! screenshots via WGC / PrintWindow / BitBlt (BGRA -> RGBA), mouse events
+//! via foreground SendInput, and keyboard/text events via PostMessage. Runs
+//! inside the child session so no cross-session screen capture is needed.
 
 const std = @import("std");
 const dev_mod = @import("neo_automation").device;
@@ -39,6 +39,7 @@ pub const SessionDevice = struct {
     fn screenshotImpl(ptr: *anyopaque, allocator: std.mem.Allocator) dev_mod.CallError!vision.RgbaImage {
         const self: *SessionDevice = @ptrCast(@alignCast(ptr));
         const h = self.hwnd() orelse return error.DeviceUnavailable;
+        _ = wni_ensure_not_minimized(h);
         var w: c_int = 0;
         var hgt: c_int = 0;
         if (wni_client_size(h, &w, &hgt) == 0 or w <= 0 or hgt <= 0) return error.BadFrame;

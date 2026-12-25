@@ -9,6 +9,7 @@ extern "C" {
 enum {
     NLC_BACKEND_SCREEN = 1,
     NLC_BACKEND_PRINTWINDOW = 2,
+    NLC_BACKEND_WGC = 3,
 };
 
 /* BGRA8, top-down, stride = width * 4. pixels points into the capture buffer
@@ -34,6 +35,11 @@ int nlc_list_windows(void);
 
 int nlc_capture_screen(NlcFrame *out);
 int nlc_capture_window(void *hwnd, NlcFrame *out);
+/* Thread-safe client-area capture (WGC -> PrintWindow(3) with retries ->
+ * foreground BitBlt). Writes tightly packed top-down BGRA8 into dst_bgra. */
+int nlc_capture_window_client_bgra(void *hwnd, uint8_t *dst_bgra, size_t dst_cap,
+                                   int *w_out, int *h_out, int *backend_out);
+void nlc_wgc_shutdown(void);
 int nlc_save_bmp(const char *path_utf8, const NlcFrame *frame);
 
 void nlc_logf(const char *fmt, ...);

@@ -22,8 +22,10 @@ int wni_ensure_not_minimized(void *hwnd);
  * Returns 1 on success, 0 on failure. */
 int wni_capture_client_rgba(void *hwnd, uint8_t *dst_rgba, int *w_out, int *h_out);
 
-/* Input mode: 0 = foreground SendInput (default inside child session),
- * 1 = background PostMessage (WM_LBUTTON* / WM_KEY*). */
+/* Hybrid input policy: mouse input always uses foreground SendInput (absolute
+ * virtual-desktop coords); keyboard and text input always use PostMessage
+ * (WM_KEYDOWN/WM_KEYUP/WM_CHAR). wni_set_input_mode/wni_get_input_mode are
+ * kept for API/Lua compatibility and do not switch the backend. */
 int wni_set_input_mode(int bg_mode);
 int wni_get_input_mode(void);
 
