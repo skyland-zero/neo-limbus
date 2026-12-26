@@ -92,6 +92,10 @@ local function _onetime_mir_process(team_setting, team_num)
         if util.is_cancel(result) then
             error(result, 0)
         end
+        if type(result) == "table" and result.kind == "cannot_operate_game" then
+            log.error("镜牢致命中止(不重试): " .. tostring(result))
+            error(result, 0)
+        end
         log.exception("镜牢行动出错: " .. tostring(result))
         return false
     end

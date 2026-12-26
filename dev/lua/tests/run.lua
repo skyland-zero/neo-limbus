@@ -120,6 +120,32 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     local ok_star, err_star = pcall(function() prep.enter_mir_with_star(mirror_req) end)
     check(not ok_star and star_calls >= 1 and tostring(err_star):find("星光不足", 1, true) ~= nil, "enter_mir_with_star aborts when starlight < 70")
 
+    -- owned=116, avail=65 (cost conversion preview) must NOT false-abort before clicking enter
+    local entered_clicked = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then
+            if a.target == "mirror/road_to_mir/dreaming_star/coins_assets.png" then return { found = true, x = 1700, y = 74 } end
+            if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then return { found = true, x = 1700, y = 980 } end
+            if a.target == "mirror/road_to_mir/bleed_gift_assets.png" and entered_clicked then return { found = true, x = 300, y = 300 } end
+            return { found = false }
+        end
+        if op == "click_element" then
+            if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then
+                entered_clicked = true
+                return { clicked = true }
+            end
+            return { clicked = false }
+        end
+        if op == "ocr_canvas" then
+            if a.crop and a.crop[1] < 1300 then return { ok = true, txts = { "116" } } end
+            return { ok = true, txts = { "65" } }
+        end
+        return { ok = true }
+    end)
+    local ok_star_hi, err_star_hi = pcall(function() prep.enter_mir_with_star(mirror_req) end)
+    check(ok_star_hi and entered_clicked, "enter_mir_with_star allows owned=116 even when avail preview=65: " .. tostring(err_star_hi))
+
     local reject_clicked = false
     set_responder(function(op, a)
         if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
@@ -828,8 +854,8 @@ local function run_tests()
 
     -- 13) skilled-user speed defaults + shop home skip + disabled power_up_confirm early exit
     do
-        check(defs.cfg.screenshot_interval == 0.28, "default screenshot_interval=0.28")
-        check(defs.cfg.mouse_action_interval == 0.18, "default mouse_action_interval=0.18")
+        check(defs.cfg.screenshot_interval == 0.20, "default screenshot_interval=0.20")
+        check(defs.cfg.mouse_action_interval == 0.09, "default mouse_action_interval=0.09")
         check(defs.cfg.mouse_down_duration == 0.09, "default mouse_down_duration=0.09")
 
         local blank_clicks = 0

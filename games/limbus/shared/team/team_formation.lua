@@ -315,8 +315,30 @@ local function deal_with_spills()
 end
 
 local function check_team_impl()
+    -- Fast path: full-team OCR with spaces & denominator up to 12 (mirrors pseudo_solo.lua).
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local crop = {
+        math.floor(w * 0.88),
+        math.floor(h * 0.65),
+        math.min(w, math.floor(w * 0.99)),
+        math.min(h, math.floor(h * 0.82)),
+    }
+    local ok, res = pcall(function()
+        return Auto.ocr_canvas({ crop = crop, threshold = 35, invert = false })
+    end)
+    if not ok then
+        if util.is_cancel(res) then error(res, 0) end
+    elseif type(res) == "table" then
+        local txt = table.concat(res.txts or res, "")
+        local a_s, b_s = string.match(txt, "(%d+)%s*/%s*(%d+)")
+        local a, b = tonumber(a_s), tonumber(b_s)
+        if a and b and a >= 5 and a <= b and b <= 12 then
+            return true
+        end
+    end
     local sinner_nums = {}
-    for b = 5, 9 do
+    for b = 5, 12 do
         for a = 5, b do
             sinner_nums[#sinner_nums + 1] = string.format("%d/%d", a, b)
         end

@@ -405,6 +405,10 @@ function Mirror:road_to_mir()
         end
         if Auto.find_element("mirror/road_to_mir/select_team_stars_assets.png")
             or Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png")
+            or Auto.find_element("mirror/road_to_mir/activate_gift_search_on_assets.png")
+            or Auto.find_element("mirror/road_to_mir/activate_gift_search_off_assets.png")
+            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
+            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })
             or Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
         then
             return BREAK

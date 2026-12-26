@@ -357,15 +357,21 @@ local function select_observe_ego_gift(self)
                 attempt, tostring(clicked_confirm)
             ))
             if clicked_confirm then
-                Auto.sleep(0.8)
-                Auto.take_screenshot()
-                local still_in_observe = Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
-                    or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })
-                if not still_in_observe
-                    or Auto.find_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png")
-                    or Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
-                then
-                    confirmed = true
+                -- Poll up to ~8s for fade-out / NOW LOADING transition before retrying confirm.
+                for _ = 1, 16 do
+                    Auto.sleep(0.5)
+                    Auto.take_screenshot()
+                    local still_in_observe = Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
+                        or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })
+                    if not still_in_observe
+                        or Auto.find_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png")
+                        or Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
+                    then
+                        confirmed = true
+                        break
+                    end
+                end
+                if confirmed then
                     break
                 end
             end

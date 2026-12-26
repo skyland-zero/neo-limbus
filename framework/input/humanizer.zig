@@ -61,8 +61,8 @@ pub const Preset = enum {
     pub fn speedMult(self: Preset) f64 {
         return switch (self) {
             .fast => 1.0,
-            .balanced => 1.22,
-            .relaxed => 1.48,
+            .balanced => 1.35,
+            .relaxed => 1.70,
         };
     }
 };
@@ -108,7 +108,7 @@ fn parseBoolEnv(raw: []const u8) ?bool {
 pub const PersonaProfile = struct {
     /// Non-zero random 24-bit ID (displayed as 6 uppercase hex digits).
     id: u32,
-    /// Personal base hand speed factor (lower = faster). Fast tier base: [0.78, 1.05].
+    /// Personal base hand speed factor (lower = faster). Fast tier base: [0.62, 0.80].
     speed_factor: f64,
     /// Wrist natural curve directional bias in [-0.18, +0.18].
     arc_bias: f64,
@@ -116,7 +116,7 @@ pub const PersonaProfile = struct {
     arc_amp: f64,
     /// Probability of slight overshoot + correction on moves > 220px.
     overshoot_rate: f64,
-    /// Median click hold duration (ms) for log-normal sampling in [38, 68].
+    /// Median click hold duration (ms) for log-normal sampling in [54, 78].
     click_hold_mean_ms: f64,
     /// Log-normal spread for click hold duration in [0.16, 0.26].
     click_hold_sigma: f64,
@@ -132,7 +132,7 @@ pub const PersonaProfile = struct {
     tremor_phase: f64,
     /// Nominal movement sampling frequency (Hz) in [110, 220].
     sample_hz: f64,
-    /// Personal multi-click / inter-action tempo multiplier in [0.82, 1.15].
+    /// Personal multi-click / inter-action tempo multiplier in [0.72, 0.98].
     rhythm_tempo: f64,
     /// Preferred blank-area resting anchor (normalized x) in [0.008, 0.024].
     blank_anchor_x: f64,
@@ -316,19 +316,19 @@ pub const Humanizer = struct {
         if (id == 0) id = 0x00A1_B2C3;
         return .{
             .id = id,
-            .speed_factor = uniformFrom(prng, 0.78, 1.05),
+            .speed_factor = uniformFrom(prng, 0.62, 0.80),
             .arc_bias = uniformFrom(prng, -0.18, 0.18),
             .arc_amp = uniformFrom(prng, 0.06, 0.16),
-            .overshoot_rate = uniformFrom(prng, 0.08, 0.25),
-            .click_hold_mean_ms = uniformFrom(prng, 80.0, 125.0),
-            .click_hold_sigma = uniformFrom(prng, 0.16, 0.26),
-            .click_drift_amp = uniformFrom(prng, 0.3, 1.8),
+            .overshoot_rate = uniformFrom(prng, 0.03, 0.10),
+            .click_hold_mean_ms = uniformFrom(prng, 54.0, 78.0),
+            .click_hold_sigma = uniformFrom(prng, 0.16, 0.24),
+            .click_drift_amp = uniformFrom(prng, 0.3, 1.5),
             .click_drift_angle = uniformFrom(prng, 0.0, two_pi),
             .tremor_freq_hz = uniformFrom(prng, 7.5, 12.5),
-            .tremor_amp = uniformFrom(prng, 0.2, 0.8),
+            .tremor_amp = uniformFrom(prng, 0.18, 0.68),
             .tremor_phase = uniformFrom(prng, 0.0, two_pi),
-            .sample_hz = uniformFrom(prng, 110.0, 220.0),
-            .rhythm_tempo = uniformFrom(prng, 0.82, 1.15),
+            .sample_hz = uniformFrom(prng, 130.0, 240.0),
+            .rhythm_tempo = uniformFrom(prng, 0.72, 0.98),
             .blank_anchor_x = uniformFrom(prng, 0.008, 0.024),
             .blank_anchor_y = uniformFrom(prng, 0.008, 0.022),
         };
@@ -383,10 +383,10 @@ pub const Humanizer = struct {
         return self.persona.speed_factor * self.config.preset.speedMult() * self.session_drift;
     }
 
-    /// Rare natural micro-pause before non-continuous actions (~1/70 chance).
+    /// Rare natural micro-pause before non-continuous actions (~1/180 chance).
     pub fn maybeMicroPauseUs(self: *Humanizer) u32 {
-        if (self.prng.random().float(f64) < (1.0 / 70.0)) {
-            return @intFromFloat(self.nextLogNormal(260_000.0, 0.28, 160_000.0, 480_000.0));
+        if (self.prng.random().float(f64) < (1.0 / 180.0)) {
+            return @intFromFloat(self.nextLogNormal(135_000.0, 0.24, 90_000.0, 220_000.0));
         }
         return 0;
     }
@@ -467,10 +467,10 @@ pub const Humanizer = struct {
         }
 
         const eff_w = @max(24.0, target_w);
-        const base_ms = 24.0 + 38.0 * std.math.log2(dist / eff_w + 1.0);
-        const dur_mult = self.nextTruncatedGaussian(1.0, 0.08, 0.82, 1.22);
-        const max_ms = 380.0 * self.config.preset.speedMult();
-        const dur_ms = clampF64(base_ms * self.effectiveSpeed() * dur_mult, 35.0, max_ms);
+        const base_ms = 16.0 + 24.0 * std.math.log2(dist / eff_w + 1.0);
+        const dur_mult = self.nextTruncatedGaussian(1.0, 0.07, 0.84, 1.18);
+        const max_ms = 220.0 * self.config.preset.speedMult();
+        const dur_ms = clampF64(base_ms * self.effectiveSpeed() * dur_mult, 26.0, max_ms);
 
         const do_overshoot = (dist > 220.0) and (self.prng.random().float(f64) < self.persona.overshoot_rate);
         const ux = dx / dist;
@@ -487,8 +487,8 @@ pub const Humanizer = struct {
             const aim_pt = clampCoord(ex + ox_dir * over_dist, ey + oy_dir * over_dist, win_w, win_h);
             aim_x = @floatFromInt(aim_pt.x);
             aim_y = @floatFromInt(aim_pt.y);
-            corr_ms = self.nextUniform(35.0, 70.0) * self.effectiveSpeed();
-            corr_ms = clampF64(corr_ms, 28.0, 95.0);
+            corr_ms = self.nextUniform(20.0, 42.0) * self.effectiveSpeed();
+            corr_ms = clampF64(corr_ms, 18.0, 60.0);
         }
 
         const mdx = aim_x - fx;
@@ -583,14 +583,15 @@ pub const Humanizer = struct {
         var cur = clampIntoBox(@floatFromInt(tx), @floatFromInt(ty), tx, ty, box_w, box_h, win_w, win_h);
         for (0..n) |i| {
             const pre_us: u32 = if (!is_touch and i == 0)
-                @intFromFloat(@round(self.nextLogNormal(35_000.0, 0.25, 22_000.0, 55_000.0)))
+                @intFromFloat(@round(self.nextLogNormal(14_000.0, 0.24, 8_000.0, 24_000.0)))
             else
                 0;
 
             const base_hold_ms = self.config.click_hold_override_ms orelse self.persona.click_hold_mean_ms;
             const hold_med_us = base_hold_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.65);
-            const hold_min_us: f64 = 70_000.0;
-            const hold_max_us: f64 = @max(175_000.0, hold_med_us * 1.4);
+            const hold_min_us: f64 = if (is_touch) 70_000.0 else 52_000.0;
+            const hold_cap_base: f64 = if (is_touch) 150_000.0 else 115_000.0;
+            const hold_max_us: f64 = @max(hold_cap_base, hold_med_us * 1.35);
             const hold_us: u32 = @intFromFloat(@round(self.nextLogNormal(hold_med_us, self.persona.click_hold_sigma, hold_min_us, hold_max_us)));
 
             // Micro-drift during press: 35% 0px, 50% ~1px, 15% ~2px biased by persona drift vector.
@@ -617,7 +618,7 @@ pub const Humanizer = struct {
             }
 
             const post_us: u32 = if (i + 1 < n)
-                @intFromFloat(@round(self.nextLogNormal(95_000.0 * self.persona.rhythm_tempo, 0.22, 65_000.0, 145_000.0 * self.persona.rhythm_tempo)))
+                @intFromFloat(@round(self.nextLogNormal(50_000.0 * self.persona.rhythm_tempo, 0.20, 35_000.0, 78_000.0 * self.persona.rhythm_tempo)))
             else
                 0;
 
@@ -905,7 +906,7 @@ pub const Humanizer = struct {
                 turn_out = (1.0 - dot) * 0.5;
             }
 
-            const seg_ms = clampF64(self.nextUniform(55.0, 105.0) * self.effectiveSpeed() * (1.0 + 0.25 * (turn_in + turn_out)), 45.0, 190.0);
+            const seg_ms = clampF64(self.nextUniform(36.0, 68.0) * self.effectiveSpeed() * (1.0 + 0.25 * (turn_in + turn_out)), 28.0, 130.0);
             const seg_us = seg_ms * 1000.0;
             var weights: [32]f64 = undefined;
             var wsum: f64 = 0.0;
@@ -942,9 +943,9 @@ pub const Humanizer = struct {
         return .{
             .start_x = start_pt.x,
             .start_y = start_pt.y,
-            .pre_hold_us = @intFromFloat(@round(self.nextUniform(25_000.0, 65_000.0))),
+            .pre_hold_us = @intFromFloat(@round(self.nextUniform(14_000.0, 34_000.0))),
             .steps = steps,
-            .end_hold_us = @intFromFloat(@round(self.nextUniform(45_000.0, 105_000.0))),
+            .end_hold_us = @intFromFloat(@round(self.nextUniform(25_000.0, 58_000.0))),
         };
     }
 
@@ -955,8 +956,8 @@ pub const Humanizer = struct {
         const n: usize = @intCast(@min(@as(i32, @intCast(max_scroll_notches)), @max(1, @as(i32, @intCast(@abs(direction))))));
         for (0..n) |i| {
             const frac = @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(@max(1, n)));
-            const base_gap = (38_000.0 + frac * 40_000.0) * self.persona.rhythm_tempo;
-            const gap_us: u32 = @intFromFloat(@round(self.nextLogNormal(base_gap, 0.22, 32_000.0, 105_000.0)));
+            const base_gap = (22_000.0 + frac * 26_000.0) * self.persona.rhythm_tempo;
+            const gap_us: u32 = @intFromFloat(@round(self.nextLogNormal(base_gap, 0.20, 18_000.0, 65_000.0)));
             plan.deltas[i] = sign * 120;
             plan.gaps_us[i] = gap_us;
         }
@@ -965,13 +966,13 @@ pub const Humanizer = struct {
     }
 
     pub fn planKeyHoldUs(self: *Humanizer) u32 {
-        const med = 54_000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.55);
-        return @intFromFloat(@round(self.nextLogNormal(med, 0.24, 28_000.0, 110_000.0)));
+        const med = 36_000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.55);
+        return @intFromFloat(@round(self.nextLogNormal(med, 0.22, 22_000.0, 68_000.0)));
     }
 
     pub fn planKeyPostUs(self: *Humanizer) u32 {
-        const med = 78_000.0 * self.persona.rhythm_tempo;
-        return @intFromFloat(@round(self.nextLogNormal(med, 0.20, 48_000.0, 125_000.0)));
+        const med = 45_000.0 * self.persona.rhythm_tempo;
+        return @intFromFloat(@round(self.nextLogNormal(med, 0.18, 28_000.0, 75_000.0)));
     }
 
     pub fn jitterIntervalMs(self: *Humanizer, base_ms: i64) i64 {
@@ -1072,7 +1073,7 @@ pub const SharedHumanizer = struct {
     pub fn setClickHoldOverrideMs(self: *SharedHumanizer, ms: ?f64) void {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
-        self.inner.config.click_hold_override_ms = if (ms) |v| clampF64(v, 70.0, 250.0) else null;
+        self.inner.config.click_hold_override_ms = if (ms) |v| clampF64(v, 50.0, 250.0) else null;
     }
 
     pub fn reroll(self: *SharedHumanizer) void {
@@ -1241,13 +1242,13 @@ test "100 distinct seeds produce spread-out valid personas" {
         const h = Humanizer.initWithSeed(@as(u64, i) *% 0x9E37_79B9_7F4A_7C15 +% 12345, .{});
         const p = h.persona;
         try testing.expect(p.id != 0);
-        try testing.expect(p.speed_factor >= 0.78 and p.speed_factor <= 1.05);
+        try testing.expect(p.speed_factor >= 0.62 and p.speed_factor <= 0.80);
         try testing.expect(p.arc_bias >= -0.18 and p.arc_bias <= 0.18);
         try testing.expect(p.arc_amp >= 0.06 and p.arc_amp <= 0.16);
-        try testing.expect(p.overshoot_rate >= 0.08 and p.overshoot_rate <= 0.25);
-        try testing.expect(p.click_hold_mean_ms >= 80.0 and p.click_hold_mean_ms <= 125.0);
+        try testing.expect(p.overshoot_rate >= 0.03 and p.overshoot_rate <= 0.10);
+        try testing.expect(p.click_hold_mean_ms >= 54.0 and p.click_hold_mean_ms <= 78.0);
         try testing.expect(p.tremor_freq_hz >= 7.5 and p.tremor_freq_hz <= 12.5);
-        try testing.expect(p.sample_hz >= 110.0 and p.sample_hz <= 220.0);
+        try testing.expect(p.sample_hz >= 130.0 and p.sample_hz <= 240.0);
         if (p.speed_factor < min_speed) min_speed = p.speed_factor;
         if (p.speed_factor > max_speed) max_speed = p.speed_factor;
         if (p.arc_bias < min_bias) min_bias = p.arc_bias;
@@ -1255,7 +1256,7 @@ test "100 distinct seeds produce spread-out valid personas" {
         if (p.id != prev_id) distinct_ids += 1;
         prev_id = p.id;
     }
-    try testing.expect(max_speed - min_speed > 0.18);
+    try testing.expect(max_speed - min_speed > 0.12);
     try testing.expect(max_bias - min_bias > 0.22);
     try testing.expect(distinct_ids >= 99);
 }
@@ -1343,7 +1344,7 @@ test "planMove overshoot passes target and corrects back cleanly" {
 test "planClick enforces anti-drop hold floor >= 70ms" {
     const testing = std.testing;
     var h = Humanizer.initWithSeed(99, .{});
-    h.persona.click_hold_mean_ms = 80.0;
+    h.persona.click_hold_mean_ms = 60.0;
     for (0..200) |_| {
         const cp = h.planClick(true, 3, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (cp.slice()) |a| {
@@ -1351,6 +1352,11 @@ test "planClick enforces anti-drop hold floor >= 70ms" {
             try testing.expectEqual(@as(u32, 0), a.pre_us);
             try testing.expect(@abs(a.up_x - 500) <= 30);
             try testing.expect(@abs(a.up_y - 500) <= 16);
+        }
+        const mp = h.planClick(false, 2, 1.0, 500, 500, 80, 40, 1920, 1080);
+        for (mp.slice(), 0..) |a, idx| {
+            try testing.expect(a.hold_us >= 52_000 and a.hold_us <= 120_000);
+            if (idx == 0) try testing.expect(a.pre_us >= 8_000 and a.pre_us <= 24_000);
         }
     }
 }

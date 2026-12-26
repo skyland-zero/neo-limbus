@@ -120,7 +120,7 @@ local function enter_mir_with_star(self)
         )), 0)
     end
     if util.is_enabled(self.starlight_auto_tier) then
-        local avail = avail_start or owned_start
+        local avail = owned_start or avail_start
         local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
             avail, util.is_enabled(self.observe_ego_gift), self.opening_bonus
         )
@@ -238,14 +238,14 @@ local function enter_mir_with_star(self)
                 Auto.take_screenshot()
                 local owned_now, avail_now = read_starlight_pair()
                 log.info(string.format(
-                    "[starlight] 点击完成前校验 拥有=%s 可用=%s",
+                    "[starlight] 点击完成前校验 拥有=%s 可用(转经费预览)=%s",
                     tostring(owned_now), tostring(avail_now)
                 ))
-                if avail_now ~= nil and avail_now < 70 then
-                    save_full_debug("starlight_avail_insufficient")
+                if owned_now ~= nil and owned_now < 70 then
+                    save_full_debug("starlight_owned_insufficient")
                     error(core.cannotOperateGameError(string.format(
-                        "选择恩惠后可用星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
-                        avail_now
+                        "选择恩惠后拥有星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
+                        owned_now
                     )), 0)
                 end
             end

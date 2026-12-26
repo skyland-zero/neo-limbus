@@ -51,6 +51,18 @@ local function search_road_from_road_map(hard_mode)
     local scale = win / 1440
     local bus = nil
 
+    local function find_bus_with_retry(attempts)
+        local tries = attempts or 3
+        for i = 1, tries do
+            local p = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
+            if p then return p end
+            p = Auto.find_element("mirror/mybus_default_distance.png", { model = "normal", threshold = 0.70 })
+            if p then return p end
+            if i < tries then Auto.sleep(0.30) end
+        end
+        return nil
+    end
+
     if Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true }) then
         Auto.sleep(0.75)
         if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
@@ -58,8 +70,9 @@ local function search_road_from_road_map(hard_mode)
         end
     end
 
-    local bus_position = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
+    local bus_position = find_bus_with_retry(3)
     if bus_position then
+        local last_bus = bus_position
         local change_times = 5
         while true do
             local restore_time = Auto.get_restore_time()
@@ -81,10 +94,13 @@ local function search_road_from_road_map(hard_mode)
             Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 1.5, dx = dx, dy = dy })
             Auto.sleep(0.5)
             Auto.mouse_to_blank()
-            bus_position = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
-            if bus_position == nil then
+            local next_bus = find_bus_with_retry(2)
+            if next_bus == nil then
+                bus = last_bus
                 break
             end
+            bus_position = next_bus
+            last_bus = next_bus
             change_times = change_times - 1
             if change_times <= 0 then
                 bus = bus_position
@@ -93,7 +109,10 @@ local function search_road_from_road_map(hard_mode)
         end
     end
 
-    local bus_pos = Auto.find_element("mirror/mybus_default_distance.png") or bus
+    local bus_pos = Auto.find_element("mirror/mybus_default_distance.png") or find_bus_with_retry(2) or bus
+    if bus == nil then
+        bus = bus_pos
+    end
     if bus == nil then
         error("bus position not found on road map", 0)
     end

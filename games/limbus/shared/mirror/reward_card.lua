@@ -3,6 +3,9 @@
 local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
+local cfg = cfg_mod.cfg
 local retry_mod = require("shared.system.retry")
 local back_init_menu_mod = require("shared.system.back_init_menu")
 
@@ -14,15 +17,30 @@ local reward_card_model = {
     { "gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
     { "gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
 }
-local _CLAIM_RETRY_DELAY = 5.0
+local _CLAIM_RETRY_DELAY = 4.0
+
+local function save_reward_debug(tag)
+    if type(Auto.save_debug_crop) ~= "function" then return end
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local ok, path = pcall(Auto.save_debug_crop, tag, { 0, 0, w, h })
+    if not ok then
+        if util.is_cancel(path) then error(path, 0) end
+        return
+    end
+    if path then
+        log.info("奖励卡诊断截图已保存: " .. tostring(path))
+    end
+end
 
 local function get_reward_card(model)
     if model == nil then model = 0 end
-    local loop_count = 30
+    local loop_count = 40
     local claim_retry_at = 0.0
     local state = "select_reward"
+    local last_card = ""
     Auto.set_model("clam")
-    local reward_card = reward_card_model[model + 1]
+    local reward_card = reward_card_model[model + 1] or reward_card_model[1]
 
     -- Returns true/false when finished, nil to continue polling.
     local function loop_step()
@@ -45,8 +63,8 @@ local function get_reward_card(model)
             state = "select_reward"
             return nil
         end
-        if state == "claim_reward" then
-            local confirm_position = Auto.find_element("mirror/get_reward_card/get_reward_card_confirm_assets.png", { threshold = 0.75, model = "clam" })
+        if state == "claim_reward" or (state == "select_reward" and loop_count < 28) then
+            local confirm_position = Auto.find_element("mirror/get_reward_card/get_reward_card_confirm_assets.png", { threshold = 0.72, model = "clam" })
             if confirm_position then
                 Auto.mouse_click({ confirm_position[1], confirm_position[2] })
                 claim_retry_at = Auto.now_s() + _CLAIM_RETRY_DELAY
@@ -55,7 +73,7 @@ local function get_reward_card(model)
                 return nil
             end
         elseif state == "wait_result" then
-            local confirm_position = Auto.find_element("mirror/get_reward_card/get_reward_card_confirm_assets.png", { threshold = 0.75, model = "clam" })
+            local confirm_position = Auto.find_element("mirror/get_reward_card/get_reward_card_confirm_assets.png", { threshold = 0.72, model = "clam" })
             if confirm_position and Auto.now_s() >= claim_retry_at then
                 Auto.mouse_click({ confirm_position[1], confirm_position[2] })
                 claim_retry_at = Auto.now_s() + _CLAIM_RETRY_DELAY
@@ -66,23 +84,38 @@ local function get_reward_card(model)
         if state == "select_reward" then
             for _, card in ipairs(reward_card) do
                 if Auto.click_element("mirror/get_reward_card/" .. card .. ".png") then
+                    last_card = card
                     state = "claim_reward"
+                    Auto.sleep(0.25)
                     return nil
+                end
+            end
+            if loop_count < 16 then
+                for _, card in ipairs(reward_card) do
+                    if Auto.click_element("mirror/get_reward_card/" .. card .. ".png", { threshold = 0.70, model = "normal" }) then
+                        last_card = card
+                        state = "claim_reward"
+                        Auto.sleep(0.25)
+                        return nil
+                    end
                 end
             end
         end
         if retry_mod.retry() == false then
             return false
         end
-        loop_count = loop_count - 1
-        if loop_count < 20 then
+        if not (state == "wait_result" and Auto.now_s() < claim_retry_at) then
+            loop_count = loop_count - 1
+        end
+        if loop_count < 24 then
             Auto.set_model("normal")
         end
-        if loop_count < 10 then
+        if loop_count < 12 then
             Auto.set_model("aggressive")
         end
         if loop_count < 0 then
-            log.error("无法获取奖励卡")
+            log.error(string.format("无法获取奖励卡 (state=%s last_card=%s)", tostring(state), tostring(last_card)))
+            save_reward_debug("reward_card_timeout")
             return false
         end
         return nil

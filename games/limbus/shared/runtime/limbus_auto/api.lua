@@ -398,7 +398,7 @@ end
 
 function Auto.take_screenshot(gray, interval)
     if gray == nil then gray = true end
-    local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28
+    local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.20)) or 0.20
     local t = now_s()
     local elapsed = t - state.last_shot_s
     if iv_s > 0 and elapsed >= 0 and elapsed < iv_s then
@@ -499,7 +499,7 @@ function Auto.find_element(target, opts)
     local max_retries = math.floor(tonumber(req.max_retries) or 1)
     if not take_ss or max_retries < 1 then max_retries = 1 end
 
-    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28) * 1000)
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.20)) or 0.20) * 1000)
     local body = {
         target = target,
         find_type = ft,
@@ -663,8 +663,8 @@ end
 function Auto.click_element(target, opts)
     local req = opts or {}
     local interval = tonumber(req.interval)
-    local mouse_iv = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
-    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28) * 1000)
+    local mouse_iv = tonumber(cfg_get("mouse_action_interval", 0.09)) or 0.09
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.20)) or 0.20) * 1000)
     local body = {
         target = target,
         find_type = req.find_type or "image",
@@ -872,7 +872,7 @@ function Auto.mouse_action_with_pos(coords, opts)
     local req = opts or {}
     local base_interval = tonumber(req.interval)
     if base_interval == nil or base_interval == 0.5 then
-        base_interval = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
+        base_interval = tonumber(cfg_get("mouse_action_interval", 0.09)) or 0.09
     end
     local function action_payload(x, y, interval_s)
         local dt = req.drag_time
@@ -1042,7 +1042,7 @@ function Auto.clear_img_cache()
 end
 
 function Auto.sync_settings()
-    local iv = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
+    local iv = tonumber(cfg_get("mouse_action_interval", 0.09)) or 0.09
     local payload = {
         click_interval_s = iv,
         input_type = tostring(cfg_get("win_input_type", "background") or "background"),
