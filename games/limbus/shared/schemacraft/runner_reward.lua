@@ -1,10 +1,10 @@
 -- schemacraft/runner_reward.lua: weekly limit parsing and reward choice logic for SchemacraftRunner.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
-local util = require("limbus_util")
-local F = require("schemacraft.frame")
-local Runner = require("schemacraft.runner_core").Runner
+local util = require("shared.runtime.limbus_util")
+local F = require("shared.schemacraft.frame")
+local Runner = require("shared.schemacraft.runner_core").Runner
 
 local function monotonic()
     return Auto.now_s()
@@ -370,5 +370,5 @@ function Runner:choose_reward(frame)
 end
 
 
-util.register("schemacraft.runner_reward", { Runner = Runner })
+util.register("shared.schemacraft.runner_reward", { Runner = Runner })
 return { Runner = Runner }

@@ -1,11 +1,11 @@
 -- schemacraft/frame.lua: constants, SchemacraftFrame (over native sc_* bridge ops), NodeTiming and RewardChoice.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local log = auto_mod.log_obj
-local rpc = require("limbus_auto.rpc")
+local rpc = require("shared.runtime.limbus_auto.rpc")
 local call = rpc.call
 local json = rpc.json
-local util = require("limbus_util")
+local util = require("shared.runtime.limbus_util")
 
 local M = {}
 
@@ -418,5 +418,5 @@ M.RewardChoice = RewardChoice
 
 M.log = log
 
-util.register("schemacraft.frame", M)
+util.register("shared.schemacraft.frame", M)
 return M

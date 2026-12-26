@@ -1,12 +1,17 @@
 -- mirror/core.lua: Mirror class core (constructor, timing helpers, fight, hard mode, road_to_mir).
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local K = require("mirror_const")
+local K = require("shared.mirror.mirror_const")
+local retry_mod = require("shared.system.retry")
+local back_init_menu_mod = require("shared.system.back_init_menu")
+local battle_mod = require("shared.battle.battle")
+local in_shop_mod = require("shared.mirror.in_shop")
+local search_road_mod = require("shared.mirror.search_road")
 
 local M = {}
 
@@ -53,15 +58,15 @@ end
 M.raise_error = raise_error
 
 local function call_retry()
-    return util.mod("retry").retry()
+    return retry_mod.retry()
 end
 
 local function call_back_init_menu()
-    return util.mod("back_init_menu").back_init_menu()
+    return back_init_menu_mod.back_init_menu()
 end
 
 local function get_battle()
-    return util.mod("battle").battle
+    return battle_mod.battle
 end
 
 local function to_log_with_time(msg, elapsed_time)
@@ -81,7 +86,7 @@ function Mirror.new(team_setting, team_num)
     if hard_mode == nil then hard_mode = false end
     local defense_for_solo_state = nil
     if is_enabled(ts.defense_for_solo) then
-        local DefenseForSoloState = util.mod("battle").DefenseForSoloState
+        local DefenseForSoloState = battle_mod.DefenseForSoloState
         defense_for_solo_state = DefenseForSoloState.new(ts.defense_for_solo_turns)
     end
 
@@ -89,7 +94,7 @@ function Mirror.new(team_setting, team_num)
         team_order = team_num,
         sinner_team = ts.sinner_order,
         team_number = ts.team_number,
-        shop = util.mod("in_shop").Shop.new(ts),
+        shop = in_shop_mod.Shop.new(ts),
         system = K.all_systems[ts.team_system + 1],
         avoid_skill_3 = ts.avoid_skill_3,
         prioritize_skill_3 = ts.prioritize_skill_3,
@@ -128,7 +133,7 @@ function Mirror.new(team_setting, team_num)
         current_floor_time_complete = false,
         floor_detect_failed = false,
         LOOP_COUNT = 250,
-        mirror_map = util.mod("search_road").MirrorMap.new(1, hard_mode),
+        mirror_map = search_road_mod.MirrorMap.new(1, hard_mode),
         pass_coins = nil,
         bequest_from_the_previous_game = false,
     }, Mirror)

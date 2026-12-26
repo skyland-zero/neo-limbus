@@ -24,7 +24,7 @@ pub fn main(init: std.process.Init) !void {
             i += 1;
             game_dir = args[i];
             image_root = try std.fs.path.join(alloc, &.{ args[i], "assets", "images" });
-            ocr_dir = try std.fs.path.join(alloc, &.{ args[i], "assets", "ocr" });
+            ocr_dir = try limbus.resolveOcrDir(alloc, io, args[i]);
         }
     }
 

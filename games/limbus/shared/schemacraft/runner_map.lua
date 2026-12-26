@@ -1,16 +1,16 @@
 -- schemacraft/runner_map.lua: map traversal and node entry logic for SchemacraftRunner.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local rpc = require("limbus_auto.rpc")
+local rpc = require("shared.runtime.limbus_auto.rpc")
 local call = rpc.call
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local F = require("schemacraft.frame")
-local map_mod = require("schemacraft_map")
-local Runner = require("schemacraft.runner_core").Runner
+local F = require("shared.schemacraft.frame")
+local map_mod = require("shared.schemacraft.schemacraft_map")
+local Runner = require("shared.schemacraft.runner_core").Runner
 
 local ROLL_DICE = F.ROLL_DICE
 local CLEAR_MAP_HOVER = F.CLEAR_MAP_HOVER
@@ -201,5 +201,5 @@ function Runner:record_regular_win()
 end
 
 
-util.register("schemacraft.runner_map", { Runner = Runner })
+util.register("shared.schemacraft.runner_map", { Runner = Runner })
 return { Runner = Runner }

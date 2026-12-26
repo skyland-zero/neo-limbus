@@ -1,12 +1,13 @@
 //! Limbus Lua task runner on top of framework's LuaJIT VM (`flow_lua.dll`).
 //!
-//! Task bundles live at `<game_root>/<task_id>/dist/<task_id>.lua` (built by
-//! `build-lua`) with metadata at `<task_id>/dist/<task_id>.json`.
+//! Task bundles live at `<game_root>/dist/<task_id>.lua` (built by
+//! `build-lua`) with metadata at `<game_root>/dist/<task_id>.json`.
+//! Legacy `<game_root>/<task_id>/dist/<task_id>.lua|json` is also accepted as fallback.
 //! Each task module is expected to return a table with:
 //!   start(cfg_json) -> integer (0 = ok to run)
 //!   step() -> integer (0 = running, 1 = done, 2 = failed, 3 = cancelled)
 //! Or alternatively return a plain module table (function library) and a task
-//! wrapper in `<task_id>/init.lua` handles lifecycle.
+//! wrapper in `tasks/<group>/<task_id>/init.lua` handles lifecycle.
 
 const std = @import("std");
 const automation = @import("neo_automation");
@@ -76,27 +77,77 @@ fn parseOptions(alloc: std.mem.Allocator, raw_json: []const u8) []api.OptionDef 
     return list.toOwnedSlice(alloc) catch &.{};
 }
 
-/// Scans `<root>/*/dist/*.json` and returns `TaskDef`s for Engine registration.
+/// Scans `<root>/dist/*.json` (and falls back to legacy `<root>/*/dist/*.json`)
+/// and returns `TaskDef`s for Engine registration.
 pub fn scanTaskDefs(alloc: std.mem.Allocator, io: std.Io, root: []const u8) ![]api.TaskDef {
     var out: std.ArrayList(api.TaskDef) = .empty;
+    const flat_dist = std.fs.path.join(alloc, &.{ root, "dist" }) catch return out.toOwnedSlice(alloc);
+    defer alloc.free(flat_dist);
+    if (std.Io.Dir.cwd().openDir(io, flat_dist, .{ .iterate = true })) |dir_val| {
+        var dir = dir_val;
+        defer dir.close(io);
+        var it = dir.iterate();
+        while (it.next(io) catch null) |entry| {
+            if (!std.mem.endsWith(u8, entry.name, ".json")) continue;
+            const id = entry.name[0 .. entry.name.len - 5];
+            if (!isSafeTaskId(id)) continue;
+            const meta_file = std.fs.path.join(alloc, &.{ flat_dist, entry.name }) catch continue;
+            defer alloc.free(meta_file);
+            const lua_name = std.fmt.allocPrint(alloc, "{s}.lua", .{id}) catch continue;
+            defer alloc.free(lua_name);
+            const lua_file = std.fs.path.join(alloc, &.{ flat_dist, lua_name }) catch continue;
+            defer alloc.free(lua_file);
+            const raw = std.Io.Dir.cwd().readFileAlloc(io, meta_file, alloc, .limited(512 * 1024)) catch continue;
+            _ = std.Io.Dir.cwd().statFile(io, lua_file, .{}) catch {
+                alloc.free(raw);
+                continue;
+            };
+            const parsed = std.json.parseFromSlice(std.json.Value, alloc, raw, .{}) catch {
+                alloc.free(raw);
+                continue;
+            };
+            if (parsed.value != .object) continue;
+            const o = parsed.value.object;
+            const name = if (o.get("name")) |v| (if (v == .string) v.string else id) else id;
+            const desc = if (o.get("description")) |v| (if (v == .string) v.string else "") else "";
+            const group = if (o.get("group")) |v| (if (v == .string) v.string else "") else "";
+            const phase = if (o.get("phase")) |v| (if (v == .string) v.string else "") else "Limbus";
+            const hint = if (o.get("hint")) |v| (if (v == .string) v.string else "") else "";
+            var opts_json: []const u8 = "[]";
+            if (o.get("options")) |ov| {
+                var aw = std.Io.Writer.Allocating.init(alloc);
+                std.json.Stringify.value(ov, .{}, &aw.writer) catch {};
+                opts_json = aw.toOwnedSlice() catch "[]";
+            }
+            out.append(alloc, .{
+                .id = alloc.dupe(u8, id) catch continue,
+                .name = alloc.dupe(u8, name) catch continue,
+                .description = alloc.dupe(u8, desc) catch continue,
+                .options = parseOptions(alloc, opts_json),
+                .group = alloc.dupe(u8, group) catch "",
+                .phase = alloc.dupe(u8, phase) catch "Limbus",
+                .hint = alloc.dupe(u8, hint) catch "",
+            }) catch continue;
+        }
+        return out.toOwnedSlice(alloc);
+    } else |_| {}
+
     var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch return out.toOwnedSlice(alloc);
     defer dir.close(io);
     var it = dir.iterate();
     while (it.next(io) catch null) |entry| {
         if (!isSafeTaskId(entry.name)) continue;
-        const meta_path = std.fs.path.join(alloc, &.{ root, entry.name, "dist", "x.json" }) catch continue;
-        defer alloc.free(meta_path);
         const mp = std.fs.path.join(alloc, &.{ root, entry.name, "dist", entry.name }) catch continue;
+        defer alloc.free(mp);
         const meta_file = std.fmt.allocPrint(alloc, "{s}.json", .{mp}) catch continue;
         defer alloc.free(meta_file);
         const lua_file = std.fmt.allocPrint(alloc, "{s}.lua", .{mp}) catch continue;
         defer alloc.free(lua_file);
         const raw = std.Io.Dir.cwd().readFileAlloc(io, meta_file, alloc, .limited(512 * 1024)) catch continue;
-        const st = std.Io.Dir.cwd().statFile(io, lua_file, .{}) catch {
+        _ = std.Io.Dir.cwd().statFile(io, lua_file, .{}) catch {
             alloc.free(raw);
             continue;
         };
-        _ = st;
         const parsed = std.json.parseFromSlice(std.json.Value, alloc, raw, .{}) catch {
             alloc.free(raw);
             continue;
@@ -161,21 +212,28 @@ pub fn setRunContext(rc: *RunContext) void {
     g_run_ctx = rc;
 }
 
+fn readOptionalFirstFile(alloc: std.mem.Allocator, io: std.Io, paths: []const []const u8) []u8 {
+    for (paths) |p| {
+        if (std.Io.Dir.cwd().readFileAlloc(io, p, alloc, .limited(max_chunk_bytes))) |bytes| {
+            return bytes;
+        } else |_| {}
+    }
+    return &.{};
+}
+
 fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) ![]u8 {
     const rpc_addr = @intFromPtr(&bindings.hostRpc);
-    const json_path = try std.fs.path.join(alloc, &.{ game_dir, "shared", "json.lua" });
-    defer alloc.free(json_path);
-    var json_src: []u8 = &.{};
-    if (std.Io.Dir.cwd().readFileAlloc(io, json_path, alloc, .limited(max_chunk_bytes))) |bytes| {
-        json_src = bytes;
-    } else |_| {}
+    const json_new = try std.fs.path.join(alloc, &.{ game_dir, "shared", "runtime", "json.lua" });
+    defer alloc.free(json_new);
+    const json_old = try std.fs.path.join(alloc, &.{ game_dir, "shared", "json.lua" });
+    defer alloc.free(json_old);
+    const json_src = readOptionalFirstFile(alloc, io, &.{ json_new, json_old });
     defer if (json_src.len > 0) alloc.free(json_src);
-    const cfg_path = try std.fs.path.join(alloc, &.{ game_dir, "shared", "cfg_defaults.lua" });
-    defer alloc.free(cfg_path);
-    var cfg_src: []u8 = &.{};
-    if (std.Io.Dir.cwd().readFileAlloc(io, cfg_path, alloc, .limited(max_chunk_bytes))) |bytes| {
-        cfg_src = bytes;
-    } else |_| {}
+    const cfg_new = try std.fs.path.join(alloc, &.{ game_dir, "shared", "runtime", "cfg_defaults.lua" });
+    defer alloc.free(cfg_new);
+    const cfg_old = try std.fs.path.join(alloc, &.{ game_dir, "shared", "cfg_defaults.lua" });
+    defer alloc.free(cfg_old);
+    const cfg_src = readOptionalFirstFile(alloc, io, &.{ cfg_new, cfg_old });
     defer if (cfg_src.len > 0) alloc.free(cfg_src);
     var aw = std.Io.Writer.Allocating.init(alloc);
     errdefer aw.deinit();
@@ -279,10 +337,13 @@ pub fn runTask(
     const th = bindings.createTaskHost(allocator, io, limbus_engine, ctx, game_dir) catch return .fault;
     defer bindings.destroyTaskHost(th);
 
-    const lua_path = std.fs.path.join(allocator, &.{ lua_root, task_id, "dist", task_id }) catch return .fault;
-    defer allocator.free(lua_path);
-    const lua_file = std.fmt.allocPrint(allocator, "{s}.lua", .{lua_path}) catch return .fault;
-    defer allocator.free(lua_file);
+    const flat_lua = std.fs.path.join(allocator, &.{ lua_root, "dist", std.fmt.allocPrint(allocator, "{s}.lua", .{task_id}) catch return .fault }) catch return .fault;
+    defer allocator.free(flat_lua);
+    const legacy_base = std.fs.path.join(allocator, &.{ lua_root, task_id, "dist", task_id }) catch return .fault;
+    defer allocator.free(legacy_base);
+    const legacy_lua = std.fmt.allocPrint(allocator, "{s}.lua", .{legacy_base}) catch return .fault;
+    defer allocator.free(legacy_lua);
+    const lua_file = if (std.Io.Dir.cwd().statFile(io, flat_lua, .{})) |_| flat_lua else |_| legacy_lua;
 
     const src = std.Io.Dir.cwd().readFileAlloc(io, lua_file, allocator, .limited(max_chunk_bytes)) catch |err| {
         ctx.log("error", std.fmt.allocPrint(allocator, "读取 Lua 任务失败 {s}: {s}", .{ lua_file, @errorName(err) }) catch "Lua file missing");

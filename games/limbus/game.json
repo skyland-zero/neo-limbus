@@ -3,7 +3,6 @@
   "displayName": "边狱公司 Limbus Company",
   "apiVersion": 1,
   "templates": "assets/images",
-  "ocr": "assets/ocr",
   "region": "en",
   "preloadTemplates": [],
   "legacyDataDirs": []

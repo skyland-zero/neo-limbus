@@ -49,7 +49,7 @@ pub fn main(init: std.process.Init) !void {
 
     const game_dir_abs = std.Io.Dir.cwd().realPathFileAlloc(io, a.game_dir, alloc) catch a.game_dir;
     const image_root = try std.fs.path.join(alloc, &.{ game_dir_abs, "assets", "images" });
-    const ocr_dir = try std.fs.path.join(alloc, &.{ game_dir_abs, "assets", "ocr" });
+    const ocr_dir = try limbus.resolveOcrDir(alloc, io, game_dir_abs);
 
     const rt = try limbus.GameRuntime.init(alloc, io, game_dir_abs, image_root, ocr_dir);
     const eng = rt.limbus_engine;

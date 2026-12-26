@@ -6,7 +6,15 @@
 
 ## 核心规范
 
-1. **模块结构**：顶层静态 `local x = require("x")`，模块表 `local M = {} ... return M`。仅在真实循环依赖（如 `retry ↔ back_init_menu ↔ script_task_scheme`）及测试覆盖门面中使用 `util.register` / `util.mod`。
+1. **模块结构与领域分层**：顶层静态 `local x = require("shared.<domain>.<mod>")`，模块表 `local M = {} ... return M`。领域依赖为严格单向 DAG（由 `build_lua.zig` 在构建期强校验）：
+   - `runtime` → 无内部依赖
+   - `system` → `runtime`
+   - `team` / `daily` / `schemacraft` → `runtime`、`system`
+   - `battle` → `runtime`、`system`、`team`
+   - `tools` → `runtime`、`system`、`daily`
+   - `mirror` → `runtime`、`system`、`team`、`battle`、`daily`
+   - `flows` → 任意领域
+   跨层反向协作（如 `retry.restart_game -> back_init_menu`、`back_init_menu -> reward_card`）通过回调注册注入，禁止 `util.mod` 逆向查表。仅在同域测试覆盖门面（`shared.mirror.search_road`）保留 `util.register` / `util.mod`。
 2. **标准类模板**：
    ```lua
    local Foo = {}
@@ -36,7 +44,9 @@
 
 ## 公共模块
 
-- `limbus_util`：`deep_eq`、`copy`、`deep_copy`、`sorted`、`sort_inplace`、`min_list`、`max_list`、`round`（银行家舍入）、`to_int`、`num`、`split`、`strip`、`format_hms`、`is_cancel`、`register`/`mod`，以及 UTF-8 词边界/数字归一化匹配辅助函数。
+- `shared/runtime/game_const`：跨战斗/镜牢共用的游戏静态数据（罪孽颜色、体系、罪人映射）；`shared/mirror/mirror_const` 仅保留镜牢专属常量并重导出通用字段。
+- `shared/system/game_lifecycle`：`start_game`、`init_game`、`ensure_simulator_game_started`、`_game_processes`、`kill_game`（供 `retry`、工具、编排复用，不再上依赖 `script_task_scheme`）。
+- `shared/runtime/limbus_util`：`deep_eq`、`copy`、`deep_copy`、`sorted`、`sort_inplace`、`min_list`、`max_list`、`round`（银行家舍入）、`to_int`、`num`、`split`、`strip`、`format_hms`、`is_cancel`、`register`/`mod`，以及 UTF-8 词边界/数字归一化匹配辅助函数。
 - `limbus_time`：`wall_s`、`now_s`、`now_ms`、`sleep`、`parts`、`now`、`from_timestamp`、`replace_time`、`strftime`、`get_day_of_week`、`calculate_the_teams`、`check_hard_mirror_time`。
 - `limbus_cfg`：`cfg`、`get`/`set`、`get_value`/`set_value`（点调用）、`theme_list`（返回 `{ weights, entries }`）、`normalize_and_sync_team_state`、`rotate_team_queue`。
 - `mirror_const`：1-based 常量数组与资产路径表。

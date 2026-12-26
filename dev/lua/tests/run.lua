@@ -1,10 +1,10 @@
 -- Smoke tests for the native Lua task modules (run with `zig build lua-check -- --entry dev/lua/tests/run.lua`).
 -- Returns `{ run = function() -> failed_count }`.
 
-local util = require("limbus_util")
-local time = require("limbus_time")
-local cfg_mod = require("limbus_cfg")
-local auto_mod = require("limbus_auto")
+local util = require("shared.runtime.limbus_util")
+local time = require("shared.runtime.limbus_time")
+local cfg_mod = require("shared.runtime.limbus_cfg")
+local auto_mod = require("shared.runtime.limbus_auto")
 
 local failed = 0
 local passed = 0
@@ -122,7 +122,7 @@ local function run_tests()
         end
         return { ok = true }
     end
-    local get_floor_mod = require("get_floor")
+    local get_floor_mod = require("shared.mirror.get_floor")
     local f = get_floor_mod.get_floor(2)
     check(f == 4, "get_floor counts regions + 1, got " .. tostring(f))
     rpc_responder = function(op, a)
@@ -139,14 +139,14 @@ local function run_tests()
     rpc_responder = function() return { ok = true } end
 
     -- reward_card / back_init_menu load
-    local rc = require("reward_card")
+    local rc = require("shared.mirror.reward_card")
     check(type(rc.get_reward_card) == "function", "reward_card export")
     check(rc.reward_card_model[1][1] == "gain_starlight", "reward_card_model")
-    local bim = require("back_init_menu")
+    local bim = require("shared.system.back_init_menu")
     check(type(bim.back_init_menu) == "function" and bim.LOOP_COUNT == 30, "back_init_menu export")
 
     -- retry
-    local retry = require("retry")
+    local retry = require("shared.system.retry")
     check(type(retry.retry) == "function" and type(retry.check_times) == "function" and type(retry.kill_game) == "function", "retry exports")
     check(type(retry.ensure_simulator_game_started) == "function" and type(retry.click_title_screen_safely) == "function", "retry more exports")
     check(retry.get_task_stall_timeout() == 90, "retry stall timeout default")
@@ -162,7 +162,7 @@ local function run_tests()
     check(#rpc_calls >= 1 and rpc_calls[#rpc_calls].op == "mouse_click_blank", "retry title tap pc path")
 
     -- task_hooks
-    local th = require("task_hooks")
+    local th = require("shared.runtime.task_hooks")
     local seen = nil
     local custom_hooks = {
         on_mirror_progress = function(a, b) seen = { a, b } end,
@@ -175,7 +175,7 @@ local function run_tests()
     check(type(th.get_task_hooks()) == "table", "task_hooks reset")
 
     -- system_actions
-    local sa = require("system_actions")
+    local sa = require("shared.runtime.system_actions")
     check_eq(sa.normalize_after_actions({ "exit_aalc", "exit_game", "exit_game" }), { "exit_game", "exit_aalc" }, "actions normalized order/dedupe")
     check_eq(sa.normalize_after_actions("exit_aalc"), { "exit_aalc" }, "actions single string")
     check(sa.normalize_power_action("bogus") == sa.POWER_ACTION_NONE, "power action fallback")
@@ -202,25 +202,25 @@ local function run_tests()
     rpc_responder = function() return { ok = true } end
 
     -- utility tool modules exports
-    local gp = require("get_prize")
+    local gp = require("shared.daily.get_prize")
     check(type(gp.get_pass_prize) == "function" and type(gp.get_mail_prize) == "function", "get_prize exports")
     local mask = gp.reward_red_dot_mask(nil)
     check(type(mask) == "table" and mask.r_min == 110 and mask.rg_diff_min == 100, "get_prize mask spec")
-    local me = require("make_enkephalin_module")
+    local me = require("shared.daily.make_enkephalin_module")
     check(type(me.make_enkephalin_module) == "function" and type(me.lunacy_to_enkephalin) == "function" and type(me.get_the_timing) == "function", "enkephalin module exports")
-    local lux = require("luxcavation")
+    local lux = require("shared.daily.luxcavation")
     check(type(lux.EXP_luxcavation) == "function" and type(lux.thread_luxcavation) == "function", "luxcavation exports")
-    local stp = require("select_theme_pack")
+    local stp = require("shared.mirror.select_theme_pack")
     check(type(stp.select_theme_pack) == "function" and type(stp.switch_theme_pack_difficulty) == "function", "select_theme_pack exports")
-    local eh = require("event_handling")
+    local eh = require("shared.battle.event_handling")
     check(eh.is_edit_distance_one("abc", "abd") == true and eh.is_edit_distance_one("abc", "abcdef") == false, "is_edit_distance_one")
     local levels = eh.extract_levels({ "very high", "normal", "low" })
     check_eq(levels, { "very high", "normal", "low" }, "extract_levels")
-    local team = require("team_formation")
+    local team = require("shared.team.team_formation")
     check(type(team.team_formation) == "function" and type(team.select_battle_team) == "function" and type(team.deal_with_spills) == "function", "team_formation exports")
 
     -- battle
-    local battle_mod = require("battle")
+    local battle_mod = require("shared.battle.battle")
     check(battle_mod.DEFENSE_FOR_SOLO_TURN_LIMIT == 5 and type(battle_mod.Battle) == "table", "battle exports")
     check(type(battle_mod.battle.fight) == "function" and type(battle_mod.wait_battle_start) == "function", "battle singleton")
     local solo = battle_mod.DefenseForSoloState.new()
@@ -243,26 +243,28 @@ local function run_tests()
     check(battle_mod.Battle._update_wait_time(nil) == 1.5, "update_wait_time initial")
 
     -- search_road
-    local sr = require("search_road")
+    local sr = require("shared.mirror.search_road")
     check(sr.ROAD_COLUMN_GAP == 520 and sr.ROAD_ROW_GAP == 437, "search_road constants")
     check(sr.Row.TOP.value == 1 and sr.Row.BOTTOM.value == -1, "search_road Row enum")
     local node = sr.Node.new("battle", 4)
     check(node.node_class == "battle" and node.weight == 4 and #node.next_nodes == 0, "search_road Node")
     local row = sr._position_from_y(1000, { 2000, 1200 }, sr.Row.MID)
     check(row == sr.Row.TOP, "position_from_y top")
-    local h = require("limbus_util").mod("search_road")
+    local h = require("shared.runtime.limbus_util").mod("shared.mirror.search_road")
     check(h == sr, "util.mod returns registered module")
+    check(type(bim.set_reward_card_handler) == "function", "back_init_menu reward_card hook")
+    check(type(retry.set_recovery_handler) == "function", "retry recovery hook")
 
     -- in_shop
-    local defs = require("cfg_defaults")
+    local defs = require("shared.runtime.cfg_defaults")
     local ts = defs.make_team_setting(nil)
-    local in_shop = require("in_shop")
+    local in_shop = require("shared.mirror.in_shop")
     local shop = in_shop.Shop.new(ts)
     check(shop.system ~= nil and shop.fuse_switch ~= nil, "in_shop Shop.new")
     check(in_shop._extract_money_from_ocr_texts({ "123" }) == 123, "in_shop money parse")
 
     -- mirror
-    local mirror_mod = require("mirror")
+    local mirror_mod = require("shared.mirror.mirror")
     check(type(mirror_mod.Mirror) == "table" and type(mirror_mod.to_log_with_time) == "function", "mirror exports")
     local mts = defs.make_team_setting({ team_number = 2, defense_for_solo = true, defense_for_solo_turns = 3 })
     local mir = mirror_mod.Mirror.new(mts, 4)
@@ -287,7 +289,7 @@ local function run_tests()
     mirror_mod.to_log_with_time("测试", 3661)
 
     -- schemacraft_map (pure route logic)
-    local scmap = require("schemacraft_map")
+    local scmap = require("shared.schemacraft.schemacraft_map")
     check(scmap.MAP_AREA[1] == 64 and scmap.MAP_AREA[4] == 1160 and scmap.GRID_SPACING == 328, "schemacraft_map constants")
     check_eq(scmap.cell_key({ -2, 3 }), "-2,3", "schemacraft_map cell_key")
     local view_boss = scmap.MapView.new({
@@ -364,7 +366,7 @@ local function run_tests()
         if op == "sc_blue_fraction" then return { ok = true, value = 0.5 } end
         return { ok = true }
     end
-    local sc = require("schemacraft")
+    local sc = require("shared.schemacraft.schemacraft")
     check(type(sc.SchemacraftRunner) == "table" and type(sc.new) == "function", "schemacraft exports")
     local sframe = sc.SchemacraftFrame.new(nil, {})
     check(sframe.frame_id == 7, "schemacraft frame snapshot id")
@@ -405,15 +407,15 @@ local function run_tests()
     rpc_responder = function() return { ok = true } end
 
     -- tool runners (AALC tasks/tools)
-    local ib = require("infinite_battle")
+    local ib = require("shared.battle.infinite_battle")
     local runner = ib.InfiniteBattleRunner.new({ defense = true, defense_on_turn1 = true, choice_event_handling = false })
     check(runner.defense == true and runner.defense_on_turn1 == true and runner.choice_event_handling == false, "InfiniteBattleRunner options")
     check(runner.battle ~= nil and runner.battle.is_tool == true, "InfiniteBattleRunner tool battle")
     runner:stop()
     check(runner.battle.running == false, "InfiniteBattleRunner stop")
-    local shot = require("screenshot_tool")
+    local shot = require("shared.tools.screenshot_tool")
     check(type(shot.capture_game_screenshot) == "function", "screenshot_tool export")
-    local ea = require("enkephalin_assembly")
+    local ea = require("shared.tools.enkephalin_assembly")
     local prod = ea.ProductionRunner.new({ kill_game_enabled = true })
     check(prod.kill_game_enabled == true and prod:production_running() == true, "ProductionRunner start")
     prod:stop()
@@ -452,7 +454,7 @@ local function run_tests()
 
     -- 2) script_task_scheme batching & mirror queue rotation
     do
-        local sts = require("script_task_scheme")
+        local sts = require("shared.flows.script_task_scheme")
         local calls = {}
         sts._batch_combat(function(n) calls[#calls + 1] = n end, 7, 3)
         check_eq(calls, { 3, 3, 1 }, "_batch_combat splits 7 by 3")
@@ -610,7 +612,7 @@ local function run_tests()
 
     -- 9) neo_task_runner detects cancellation from rpc.call("cancelled")
     do
-        local runner_mod = require("neo_task_runner")
+        local runner_mod = require("shared.runtime.neo_task_runner")
         rpc_responder = function(op)
             if op == "cancelled" then return { cancelled = true } end
             return { ok = true }
@@ -633,7 +635,7 @@ local function run_tests()
 
     -- 10) rpc.base_sleep does not recurse when Auto.sleep is missing or points to rpc.sleep/base_sleep
     do
-        local rpc_mod = require("limbus_auto.rpc")
+        local rpc_mod = require("shared.runtime.limbus_auto.rpc")
         local saved_sleep = _G.Auto.sleep
         local sleep_ms_calls = 0
         rpc_responder = function(op)

@@ -1,12 +1,12 @@
 -- mirror/observe.lua: observe EGO gift selection flow.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local K = require("mirror_const")
+local K = require("shared.mirror.mirror_const")
 
 local M = {}
 

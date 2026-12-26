@@ -22,6 +22,17 @@ pub const input_policy: automation.device_win.InputPolicy = .{
     .key = .post_message,
 };
 
+/// Resolves OCR directory for both deployed (`<game_dir>/assets/ocr`) and
+/// workspace (`<repo>/assets/ocr`) layouts without duplicating OCR models.
+pub fn resolveOcrDir(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) ![]u8 {
+    const cwd = std.Io.Dir.cwd();
+    const local = try std.fs.path.join(alloc, &.{ game_dir, "assets", "ocr" });
+    if (cwd.access(io, local, .{})) |_| return local else |_| alloc.free(local);
+    const parent = try std.fs.path.join(alloc, &.{ game_dir, "..", "..", "assets", "ocr" });
+    if (cwd.access(io, parent, .{})) |_| return parent else |_| alloc.free(parent);
+    return alloc.dupe(u8, "assets/ocr");
+}
+
 pub const GameRuntime = struct {
     allocator: std.mem.Allocator,
     io: std.Io,

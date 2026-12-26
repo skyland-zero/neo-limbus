@@ -1,25 +1,30 @@
 -- mirror/road.lua: in-mirror pathfinding, restart and event handling.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local core = require("mirror.core")
+local core = require("shared.mirror.core")
+local retry_mod = require("shared.system.retry")
+local back_init_menu_mod = require("shared.system.back_init_menu")
+local event_handling_mod = require("shared.battle.event_handling")
+local search_road_mod = require("shared.mirror.search_road")
+local battle_mod = require("shared.battle.battle")
 
 local M = {}
 
 local function call_retry()
-    return util.mod("retry").retry()
+    return retry_mod.retry()
 end
 
 local function call_back_init_menu()
-    return util.mod("back_init_menu").back_init_menu()
+    return back_init_menu_mod.back_init_menu()
 end
 
 local function get_event_handling()
-    return util.mod("event_handling").event_handling
+    return event_handling_mod.event_handling
 end
 
 local function error_text(err)
@@ -37,7 +42,7 @@ end
 
 local function _search_road_impl(self)
     if cfg.mirror_keyboard_simple_pathfinding then
-        if util.mod("search_road").search_road_simple_keyboard() then
+        if search_road_mod.search_road_simple_keyboard() then
             return true
         end
         log.debug("简单键盘寻路失败，回退到常规寻路")
@@ -74,7 +79,6 @@ local function _search_road_impl(self)
 
     local early = nil
     local ok2, err2 = pcall(function()
-        local search_road_mod = util.mod("search_road")
         for _ = 1, 3 do
             while Auto.take_screenshot() == nil do end
             if search_road_mod.search_road_default_distance() then
@@ -130,7 +134,6 @@ local function _search_road_impl(self)
     end
     local start_time = Auto.wall_s()
     log.info("寻路出错, 尝试重进镜牢")
-    local retry_mod = util.mod("retry")
     while true do
         if Auto.take_screenshot() ~= nil then
             local restore_time = Auto.get_restore_time()
@@ -203,7 +206,7 @@ local function re_start(self)
     self.solo_formation_attempts = 0
     if self.defense_for_solo then
         -- re_start 会复用当前 Mirror，新的镜牢需要重新献祭，不能沿用已耗尽的回合数。
-        self.defense_for_solo_state = util.mod("battle").DefenseForSoloState.new(self.defense_for_solo_turns)
+        self.defense_for_solo_state = battle_mod.DefenseForSoloState.new(self.defense_for_solo_turns)
     end
     self.floor = 0
     self.theme_pack_timing_start_count = 0

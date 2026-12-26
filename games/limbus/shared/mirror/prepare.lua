@@ -1,22 +1,25 @@
 -- mirror/prepare.lua: mirror entry preparation (starlight, initial/observe EGO gifts, team selection).
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local K = require("mirror_const")
-local core = require("mirror.core")
+local K = require("shared.mirror.mirror_const")
+local core = require("shared.mirror.core")
+local retry_mod = require("shared.system.retry")
+local back_init_menu_mod = require("shared.system.back_init_menu")
+local team_formation_mod = require("shared.team.team_formation")
 
 local M = {}
 
 local function call_retry()
-    return util.mod("retry").retry()
+    return retry_mod.retry()
 end
 
 local function call_back_init_menu()
-    return util.mod("back_init_menu").back_init_menu()
+    return back_init_menu_mod.back_init_menu()
 end
 
 local function enter_mir_with_star(self)
@@ -272,7 +275,7 @@ M.select_init_ego_gift = select_init_ego_gift
 
 local function select_mirror_team(self)
     local chance_to_select_team = 5
-    while not util.mod("team_formation").select_battle_team(self.team_number) do
+    while not team_formation_mod.select_battle_team(self.team_number) do
         chance_to_select_team = chance_to_select_team - 1
         if chance_to_select_team < 0 then
             log.error("无法寻得队伍")
@@ -285,7 +288,7 @@ local function select_mirror_team(self)
     local team_setting = teams and teams[tostring(self.team_order)]
     if team_setting and team_setting.use_team_code and team_setting.team_code
         and team_setting.team_code ~= "" then
-        if not util.mod("team_formation").load_team_code_in_game(team_setting.team_code) then
+        if not team_formation_mod.load_team_code_in_game(team_setting.team_code) then
             log.warning("编队码加载失败，继续使用当前队伍配置")
         end
     end

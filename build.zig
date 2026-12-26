@@ -214,7 +214,7 @@ pub fn build(b: *std.Build) void {
 
     const bl_run = b.addRunArtifact(bl_exe);
     bl_run.addArgs(&.{ "--game-root", "games/limbus" });
-    const bl_step = b.step("build-lua", "Build Limbus Lua task bundles into games/limbus/<task>/dist");
+    const bl_step = b.step("build-lua", "Build Limbus Lua task bundles into games/limbus/dist");
     bl_step.dependOn(&bl_run.step);
     bl_run.addPassthruArgs();
 

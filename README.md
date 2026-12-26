@@ -10,19 +10,37 @@ NSH（0.10）TSX + Rust 原生组件的 Windows 试验项目：**NSH 只做控�
 
 ```
 neo-limbus/
-├─ framework/                  通用自动化内核（Engine/LuaJIT/OpenCV shim/OCR/REST/MCP/device_win/platform/win32+wgc_shim）
+├─ framework/                  通用自动化内核（Engine/LuaJIT/OpenCV shim/OCR/REST/MCP/device_win）
+│  └─ platform/                win32 C 源码与 WGC shim（wgc_shim/ 为独立 Rust crate，提供 nlc_wgc.dll）
 ├─ games/limbus/               Limbus 游戏包（策略配置、模板、Lua 任务）
+│  ├─ game.json / root.zig     游戏包清单与模块入口（含 resolveOcrDir）
 │  ├─ host/                    agent_main / server_main / mcp_main / automation_host
-│  ├─ core/                    AALC 模板/OCR/颜色引擎 + Lua 绑定
-│  ├─ shared/ + <task>/        Lua 编排积木 / 任务（构建期合成 dist/<task>.lua）
-│  ├─ assets/                  images / model / ocr
-│  └─ tools/                   build_lua / vision_test / lua_smoke
+│  ├─ core/                    AALC 模板/OCR/颜色引擎 + Lua 绑定 + schemacraft/YOLO 原生算子
+│  ├─ tasks/                   按任务域分组的 Lua 任务入口
+│  │  ├─ routines/             full_script_task / daily_task
+│  │  ├─ daily/                claim_rewards / enkephalin / exp_luxcavation / thread_luxcavation
+│  │  ├─ mirror/               mirror_dungeon
+│  │  ├─ team/                 team_formation
+│  │  └─ system/               back_init_menu / restart_game
+│  ├─ shared/                  按领域分层的 Lua 公共模块（build_lua 强制单向依赖 DAG）
+│  │  ├─ runtime/              基础设施与全局常量（limbus_auto / util / cfg / time / game_const / json）
+│  │  ├─ system/               生命周期与恢复（game_lifecycle / retry / back_init_menu）
+│  │  ├─ team/                 编队（team_formation）
+│  │  ├─ battle/               战斗（battle / battle_parts / event_handling / infinite_battle）
+│  │  ├─ daily/                日常资源（get_prize / luxcavation / make_enkephalin_module）
+│  │  ├─ mirror/               镜牢（core/run/road/... / in_shop / search_road / reward_card / theme_pack）
+│  │  ├─ schemacraft/          图式构筑工具
+│  │  ├─ tools/                无头工具（enkephalin_assembly / screenshot_tool）
+│  │  └─ flows/                跨领域编排（script_task_scheme）
+│  ├─ dist/                    构建产物（gitignored，平铺 <task>.lua|json）
+│  ├─ assets/                  audio / images / model / limbus_templates.bin / theme_pack_list.yaml
+│  └─ tools/                   build_lua / build_templates / vision_test / lua_smoke
 ├─ ui/                         NSH 前端（App.tsx、nsh.json）
 │  └─ native/neo-limbus-native/  native 组件 neo-limbus.preview（Rust）
-├─ tools/viewer/               neo-limbus-viewer（C，根 build.zig 编译）
+├─ tools/                      仓库级独立工具（viewer/、humanizer_viz.zig）
 ├─ dev/                        部署/离线校验脚本（deploy_public、lua_check、lua/tests）
 ├─ docs/                       neo-limbus-plan.md
-├─ assets/ocr/                 共享 OCR 模型与 onnxruntime.dll
+├─ assets/ocr/                 共享 OCR 模型与 onnxruntime.dll（唯一来源）
 └─ third_party/                vendored（stb / opencv-shim / websocket）
 ```
 
@@ -62,7 +80,7 @@ zig build
 # 只重建远程窗口
 zig build viewer
 
-# Limbus Lua 任务（dist/<task>.lua|json）
+# Limbus Lua 任务（games/limbus/dist/<task>.lua|json）
 zig build build-lua -- all
 
 # NSH

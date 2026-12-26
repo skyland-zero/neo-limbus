@@ -1,28 +1,34 @@
 -- mirror/run.lua: main mirror dungeon loop.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local get_floor_mod = require("get_floor")
-local reward_card_mod = require("reward_card")
-local core = require("mirror.core")
-local reward_part = require("mirror.claim")
+local get_floor_mod = require("shared.mirror.get_floor")
+local reward_card_mod = require("shared.mirror.reward_card")
+local core = require("shared.mirror.core")
+local reward_part = require("shared.mirror.claim")
+local retry_mod = require("shared.system.retry")
+local back_init_menu_mod = require("shared.system.back_init_menu")
+local battle_mod = require("shared.battle.battle")
+local make_enkephalin_mod = require("shared.daily.make_enkephalin_module")
+local select_theme_pack_mod = require("shared.mirror.select_theme_pack")
+local team_formation_mod = require("shared.team.team_formation")
 
 local M = {}
 
 local function call_retry()
-    return util.mod("retry").retry()
+    return retry_mod.retry()
 end
 
 local function call_back_init_menu()
-    return util.mod("back_init_menu").back_init_menu()
+    return back_init_menu_mod.back_init_menu()
 end
 
 local function get_battle()
-    return util.mod("battle").battle
+    return battle_mod.battle
 end
 
 local function run(self)
@@ -32,7 +38,7 @@ local function run(self)
     if Auto.click_element("home/drive_assets.png")
         or Auto.find_element("home/window_assets.png") then
         Auto.sleep(0.5)
-        util.mod("make_enkephalin_module").make_enkephalin_module()
+        make_enkephalin_mod.make_enkephalin_module()
     end
 
     local battle = get_battle()
@@ -124,10 +130,10 @@ local function run(self)
                 self.mirror_map:refresh_floor(self.floor, true)
                 if self.floor > 0 then
                     self:_enter_hard_mode_if_needed()
-                    util.mod("select_theme_pack").switch_theme_pack_difficulty(self.hard_mode)
+                    select_theme_pack_mod.switch_theme_pack_difficulty(self.hard_mode)
                 end
             end
-            util.mod("select_theme_pack").select_theme_pack(
+            select_theme_pack_mod.select_theme_pack(
                 self.hard_mode,
                 self.floor,
                 self.team_order,
@@ -236,7 +242,7 @@ local function run(self)
                     end
                     self.solo_formation_attempts = self.solo_formation_attempts + 1
                 end
-                util.mod("team_formation").team_formation(self.sinner_team)
+                team_formation_mod.team_formation(self.sinner_team)
                 self.first_battle = false
                 return "continue"
             end
@@ -253,7 +259,7 @@ local function run(self)
                     or Auto.find_element("teams/11_sinner_live_assets.png")
                     or Auto.find_element("teams/10_sinner_live_assets.png")
                 ) then
-                local continue_mirror = util.mod("team_formation").check_team()
+                local continue_mirror = team_formation_mod.check_team()
                 -- 如果还有至少5人能战斗就继续，不然就退出重开
                 if continue_mirror == false and self.first_battle == false then
                     self:re_start()

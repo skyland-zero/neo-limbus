@@ -408,7 +408,7 @@ fn runStyleCheck(alloc: std.mem.Allocator, io: std.Io, root: []const u8) !usize 
     var issue_count: usize = 0;
     for (files.items) |path| {
         const raw = try std.Io.Dir.cwd().readFileAlloc(io, path, alloc, .limited(max_file));
-        const is_util = std.mem.endsWith(u8, path, "/shared/limbus_util.lua");
+        const is_util = std.mem.endsWith(u8, path, "/shared/runtime/limbus_util.lua") or std.mem.endsWith(u8, path, "/shared/limbus_util.lua");
         var lines = std.mem.splitScalar(u8, raw, '\n');
         var lineno: usize = 1;
         while (lines.next()) |raw_line| : (lineno += 1) {

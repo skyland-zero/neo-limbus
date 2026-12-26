@@ -1,12 +1,12 @@
 -- schemacraft/runner_states.lua: pass screen, defeat retry, schema tracking and node timing/logging.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local F = require("schemacraft.frame")
-local map_mod = require("schemacraft_map")
-local Runner = require("schemacraft.runner_core").Runner
+local util = require("shared.runtime.limbus_util")
+local F = require("shared.schemacraft.frame")
+local map_mod = require("shared.schemacraft.schemacraft_map")
+local Runner = require("shared.schemacraft.runner_core").Runner
 
 local WEEKLY_EXP_CAP = F.WEEKLY_EXP_CAP
 
@@ -177,5 +177,5 @@ function Runner:should_settle()
     return self.schema ~= nil and self.schema >= 2
 end
 
-util.register("schemacraft.runner_states", { Runner = Runner })
+util.register("shared.schemacraft.runner_states", { Runner = Runner })
 return { Runner = Runner }

@@ -6,10 +6,10 @@
 //!   zig build build-lua -- --check        只做校验，不写文件
 //!
 //! 规则：
-//! - 任务目录 = games/limbus/<task>/ 且包含 meta.lua（shared/gen/core 等保留目录不参与扫描）。
+//! - 任务目录 = games/limbus/tasks/<group>/<task>/ 且包含 meta.lua（兼容旧布局 <game_root>/<task>/）。
 //! - 源码平铺；入口 init.lua 返回 { start = fn(cfg_json), step = fn() -> code }。
-//! - require 仅允许字符串字面量，构建期解析并内联；禁止跨任务依赖与 shared -> battle 反向依赖。
-//! - 输出 <task>/dist/<task>.lua（单 chunk）与 <task>/dist/<task>.json（任务元数据 DTO）。
+//! - require 仅允许字符串字面量，构建期解析并内联；禁止跨任务依赖、循环依赖及违反领域分层的反向依赖。
+//! - 输出 games/limbus/dist/<task>.lua（单 chunk）与 games/limbus/dist/<task>.json（任务元数据 DTO）。
 
 const std = @import("std");
 
@@ -17,7 +17,7 @@ var game_root: []const u8 = "games/limbus";
 
 const reserved_dirs = [_][]const u8{
     "shared", "battle", "gen", "core", "flows", "strategies", "tables", "templates",
-    "assets", "cards", "features", "host", "native", "tools", "types", "dist",
+    "assets", "cards", "features", "host", "native", "tools", "types", "dist", "tasks",
 };
 
 const option_types = [_][]const u8{ "text", "number", "bool", "select", "textarea" };
@@ -798,7 +798,13 @@ const Builder = struct {
             const same = from_layer == .task and from_task != null and to.task_id != null and std.mem.eql(u8, from_task.?, to.task_id.?);
             if (!same) return self.fail("{s} 不能依赖任务模块 {s}（禁止跨任务/反向依赖）", .{ from_key, to.key });
         }
-        
+        if (from_layer == .shared and to.layer == .shared) {
+            const from_d = sharedDomainOf(from_key);
+            const to_d = sharedDomainOf(to.key);
+            if (from_d != null and to_d != null and !isSharedDomainEdgeAllowed(from_d.?, to_d.?)) {
+                return self.fail("{s} ({s}) 不能依赖 {s} ({s})（违反领域单向依赖规则）", .{ from_key, from_d.?, to.key, to_d.? });
+            }
+        }
     }
 
     const PendingEdge = struct {
@@ -852,16 +858,16 @@ const Builder = struct {
         try order.append(self.alloc, info);
     }
 
-    fn collectModules(self: *Builder, task_id: []const u8) anyerror!Collected {
-        const entry_rel = try std.fmt.allocPrint(self.alloc, "{s}/init", .{task_id});
+    fn collectModules(self: *Builder, task: TaskLoc) anyerror!Collected {
+        const entry_rel = try std.fmt.allocPrint(self.alloc, "{s}/init", .{task.rel_dir});
         const entry_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ game_root, entry_rel });
-        if (!self.isFile(entry_path)) return self.fail("任务 {s} 缺少 init.lua", .{task_id});
+        if (!self.isFile(entry_path)) return self.fail("任务 {s} 缺少 init.lua（{s}）", .{ task.id, entry_path });
         var cache = std.StringHashMap(*ModuleInfo).init(self.alloc);
         var visiting = std.StringHashMap(void).init(self.alloc);
         var order: std.ArrayList(*ModuleInfo) = .empty;
         var weak_pending: std.ArrayList(PendingEdge) = .empty;
-        const entry_key = try std.fmt.allocPrint(self.alloc, "{s}.init", .{task_id});
-        try self.visitModule(entry_rel, entry_key, .task, task_id, &cache, &visiting, &order, &weak_pending);
+        const entry_key = try std.fmt.allocPrint(self.alloc, "{s}.init", .{task.id});
+        try self.visitModule(entry_rel, entry_key, .task, task.rel_dir, &cache, &visiting, &order, &weak_pending);
         var wi: usize = 0;
         while (wi < weak_pending.items.len) : (wi += 1) {
             const p = weak_pending.items[wi];
@@ -1122,44 +1128,95 @@ const Builder = struct {
         cwd.rename(tmp, cwd, path, self.io) catch |e| return self.fail("写入 {s} 失败: {s}", .{ path, @errorName(e) });
     }
 
-    fn discoverTasks(self: *Builder) anyerror![]const []const u8 {
-        var dir = std.Io.Dir.cwd().openDir(self.io, game_root, .{ .iterate = true }) catch |e|
-            return self.fail("{s} not found: {s}", .{ game_root, @errorName(e) });
-        defer dir.close(self.io);
-        var names: std.ArrayList([]const u8) = .empty;
-        var it = dir.iterate();
-        while (it.next(self.io) catch |e| return self.fail("扫描 {s} 失败: {s}", .{ game_root, @errorName(e) })) |entry| {
-            if (entry.name.len == 0 or entry.name[0] == '.') continue;
-            if (containsStr(&reserved_dirs, entry.name)) continue;
-            const name = try self.alloc.dupe(u8, entry.name);
-            const path = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ game_root, name });
-            const st = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch continue;
-            if (st.kind != .directory) continue;
-            try names.append(self.alloc, name);
+    const TaskLoc = struct {
+        id: []const u8,
+        rel_dir: []const u8,
+    };
+
+    fn discoverTasks(self: *Builder) anyerror![]const TaskLoc {
+        var found: std.ArrayList(TaskLoc) = .empty;
+        const tasks_root = try std.fmt.allocPrint(self.alloc, "{s}/tasks", .{game_root});
+        if (std.Io.Dir.cwd().openDir(self.io, tasks_root, .{ .iterate = true })) |dir_val| {
+            var tdir = dir_val;
+            defer tdir.close(self.io);
+            var git = tdir.iterate();
+            while (git.next(self.io) catch |e| return self.fail("扫描 {s} 失败: {s}", .{ tasks_root, @errorName(e) })) |gentry| {
+                if (gentry.name.len == 0 or gentry.name[0] == '.') continue;
+                const gname = try self.alloc.dupe(u8, gentry.name);
+                const gpath = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ tasks_root, gname });
+                const gst = std.Io.Dir.cwd().statFile(self.io, gpath, .{}) catch continue;
+                if (gst.kind != .directory) continue;
+                // Support both tasks/<group>/<task>/meta.lua and tasks/<task>/meta.lua.
+                const direct_meta = try std.fmt.allocPrint(self.alloc, "{s}/meta.lua", .{gpath});
+                if (self.isFile(direct_meta)) {
+                    try found.append(self.alloc, .{
+                        .id = gname,
+                        .rel_dir = try std.fmt.allocPrint(self.alloc, "tasks/{s}", .{gname}),
+                    });
+                    continue;
+                }
+                var sdir = std.Io.Dir.cwd().openDir(self.io, gpath, .{ .iterate = true }) catch continue;
+                defer sdir.close(self.io);
+                var sit = sdir.iterate();
+                while (sit.next(self.io) catch null) |sentry| {
+                    if (sentry.name.len == 0 or sentry.name[0] == '.') continue;
+                    const sname = try self.alloc.dupe(u8, sentry.name);
+                    const srel = try std.fmt.allocPrint(self.alloc, "tasks/{s}/{s}", .{ gname, sname });
+                    const spath = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ game_root, srel });
+                    const sst = std.Io.Dir.cwd().statFile(self.io, spath, .{}) catch continue;
+                    if (sst.kind != .directory) continue;
+                    const smeta = try std.fmt.allocPrint(self.alloc, "{s}/meta.lua", .{spath});
+                    if (self.isFile(smeta)) {
+                        try found.append(self.alloc, .{ .id = sname, .rel_dir = srel });
+                        continue;
+                    }
+                    const sinit = try std.fmt.allocPrint(self.alloc, "{s}/init.lua", .{spath});
+                    if (self.isFile(sinit)) {
+                        return self.fail("{s}/init.lua 存在但缺少 meta.lua（任务目录必须声明 meta.lua）", .{spath});
+                    }
+                }
+            }
+        } else |_| {
+            // Fallback: legacy flat <game_root>/<task>/meta.lua
+            var dir = std.Io.Dir.cwd().openDir(self.io, game_root, .{ .iterate = true }) catch |e|
+                return self.fail("{s} not found: {s}", .{ game_root, @errorName(e) });
+            defer dir.close(self.io);
+            var it = dir.iterate();
+            while (it.next(self.io) catch |e| return self.fail("扫描 {s} 失败: {s}", .{ game_root, @errorName(e) })) |entry| {
+                if (entry.name.len == 0 or entry.name[0] == '.') continue;
+                if (containsStr(&reserved_dirs, entry.name)) continue;
+                const name = try self.alloc.dupe(u8, entry.name);
+                const path = try std.fmt.allocPrint(self.alloc, "{s}/{s}", .{ game_root, name });
+                const st = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch continue;
+                if (st.kind != .directory) continue;
+                const meta_path = try std.fmt.allocPrint(self.alloc, "{s}/meta.lua", .{path});
+                if (self.isFile(meta_path)) {
+                    try found.append(self.alloc, .{ .id = name, .rel_dir = name });
+                    continue;
+                }
+                const init_path = try std.fmt.allocPrint(self.alloc, "{s}/init.lua", .{path});
+                if (self.isFile(init_path)) {
+                    return self.fail("{s}/init.lua 存在但缺少 meta.lua（任务目录必须声明 meta.lua）", .{path});
+                }
+            }
         }
-        std.mem.sort([]const u8, names.items, {}, struct {
-            fn lt(_: void, a: []const u8, b: []const u8) bool {
-                return std.mem.lessThan(u8, a, b);
+        std.mem.sort(TaskLoc, found.items, {}, struct {
+            fn lt(_: void, a: TaskLoc, b: TaskLoc) bool {
+                return std.mem.lessThan(u8, a.id, b.id);
             }
         }.lt);
-        var ids: std.ArrayList([]const u8) = .empty;
-        for (names.items) |name| {
-            const meta_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}/meta.lua", .{ game_root, name });
-            if (self.isFile(meta_path)) {
-                try ids.append(self.alloc, name);
-                continue;
-            }
-            const init_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}/init.lua", .{ game_root, name });
-            if (self.isFile(init_path)) {
-                return self.fail("{s}/{s}/init.lua 存在但缺少 meta.lua（任务目录必须声明 meta.lua）", .{ game_root, name });
+        var idx: usize = 1;
+        while (idx < found.items.len) : (idx += 1) {
+            if (std.mem.eql(u8, found.items[idx - 1].id, found.items[idx].id)) {
+                return self.fail("重复任务 ID '{s}': {s} 与 {s}", .{ found.items[idx].id, found.items[idx - 1].rel_dir, found.items[idx].rel_dir });
             }
         }
-        return try ids.toOwnedSlice(self.alloc);
+        return try found.toOwnedSlice(self.alloc);
     }
 
-    fn buildTask(self: *Builder, task_id: []const u8) anyerror!BuildResult {
-        const meta_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}/meta.lua", .{ game_root, task_id });
-        if (!self.isFile(meta_path)) return self.fail("任务 {s} 缺少 meta.lua", .{task_id});
+    fn buildTask(self: *Builder, task: TaskLoc) anyerror!BuildResult {
+        const meta_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}/meta.lua", .{ game_root, task.rel_dir });
+        if (!self.isFile(meta_path)) return self.fail("任务 {s} 缺少 meta.lua（{s}）", .{ task.id, meta_path });
         const raw = try self.readFile(meta_path, 1024 * 1024);
         const meta_src = try normalizeNewlines(self.alloc, raw);
         var parser = Parser{ .alloc = self.alloc, .src = meta_src, .file = meta_path };
@@ -1167,15 +1224,15 @@ const Builder = struct {
             if (parser.err_msg) |m| self.err_msg = m;
             return e;
         };
-        const meta = try self.validateMeta(task_id, value);
-        const collected = try self.collectModules(task_id);
-        const chunk = try self.buildChunk(task_id, collected.ordered, collected.entry_key);
+        const meta = try self.validateMeta(task.id, value);
+        const collected = try self.collectModules(task);
+        const chunk = try self.buildChunk(task.id, collected.ordered, collected.entry_key);
         if (!self.check_only) {
-            const dist_dir = try std.fmt.allocPrint(self.alloc, "{s}/{s}/dist", .{ game_root, task_id });
+            const dist_dir = try std.fmt.allocPrint(self.alloc, "{s}/dist", .{game_root});
             std.Io.Dir.cwd().createDirPath(self.io, dist_dir) catch |e|
                 return self.fail("创建目录 {s} 失败: {s}", .{ dist_dir, @errorName(e) });
-            const lua_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ dist_dir, task_id });
-            const json_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.json", .{ dist_dir, task_id });
+            const lua_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ dist_dir, task.id });
+            const json_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.json", .{ dist_dir, task.id });
             try self.writeFileAtomic(lua_path, chunk);
             const json_text = try self.buildMetaJson(meta);
             try self.writeFileAtomic(json_path, json_text);
@@ -1233,10 +1290,40 @@ fn layerName(layer: Layer) []const u8 {
     };
 }
 
+fn sharedDomainOf(key: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, key, "shared.")) return null;
+    const rest = key["shared.".len..];
+    const dot = std.mem.indexOfScalar(u8, rest, '.') orelse return null;
+    return rest[0..dot];
+}
+
+fn isSharedDomainEdgeAllowed(from_d: []const u8, to_d: []const u8) bool {
+    if (std.mem.eql(u8, from_d, to_d)) return true;
+    if (std.mem.eql(u8, to_d, "runtime")) return true;
+    if (std.mem.eql(u8, from_d, "runtime")) return false;
+    if (std.mem.eql(u8, from_d, "system")) return false;
+    if (std.mem.eql(u8, from_d, "team")) return std.mem.eql(u8, to_d, "system");
+    if (std.mem.eql(u8, from_d, "daily")) return std.mem.eql(u8, to_d, "system");
+    if (std.mem.eql(u8, from_d, "schemacraft")) return std.mem.eql(u8, to_d, "system");
+    if (std.mem.eql(u8, from_d, "battle")) return std.mem.eql(u8, to_d, "system") or std.mem.eql(u8, to_d, "team");
+    if (std.mem.eql(u8, from_d, "tools")) return std.mem.eql(u8, to_d, "system") or std.mem.eql(u8, to_d, "daily");
+    if (std.mem.eql(u8, from_d, "mirror")) {
+        return std.mem.eql(u8, to_d, "system") or std.mem.eql(u8, to_d, "team") or
+            std.mem.eql(u8, to_d, "battle") or std.mem.eql(u8, to_d, "daily");
+    }
+    if (std.mem.eql(u8, from_d, "flows")) return true;
+    return true;
+}
+
 fn layerOfRel(rel: []const u8) struct { layer: Layer, task_id: ?[]const u8 } {
     const slash = std.mem.indexOfScalar(u8, rel, '/') orelse rel.len;
     const first = rel[0..slash];
     if (parseLayerRoot(first)) |l| return .{ .layer = l, .task_id = null };
+    if (std.mem.eql(u8, first, "tasks")) {
+        // rel is `tasks/<group>/<task>/<mod>` or `tasks/<task>/<mod>`
+        const last_slash = std.mem.lastIndexOfScalar(u8, rel, '/') orelse rel.len;
+        return .{ .layer = .task, .task_id = rel[0..last_slash] };
+    }
     return .{ .layer = .task, .task_id = first };
 }
 
@@ -1331,21 +1418,35 @@ pub fn main(init: std.process.Init) !void {
     }
 
     var b = Builder{ .alloc = alloc, .io = io, .check_only = check_only };
-    var selected: std.ArrayList([]const u8) = .empty;
+    const discovered = b.discoverTasks() catch |e| {
+        const msg = b.err_msg orelse @errorName(e);
+        std.debug.print("[build_lua] ERROR: {s}\n", .{msg});
+        std.process.exit(1);
+    };
+    var selected: std.ArrayList(Builder.TaskLoc) = .empty;
     const want_all_tasks = want_all or (targets.items.len == 0 and !want_battle);
     if (want_all_tasks) {
-        const all = b.discoverTasks() catch |e| {
-            const msg = b.err_msg orelse @errorName(e);
-            std.debug.print("[build_lua] ERROR: {s}\n", .{msg});
-            std.process.exit(1);
-        };
-        try selected.appendSlice(alloc, all);
+        try selected.appendSlice(alloc, discovered);
     } else {
-        try selected.appendSlice(alloc, targets.items);
+        for (targets.items) |tid| {
+            var matched: ?Builder.TaskLoc = null;
+            for (discovered) |loc| {
+                if (std.mem.eql(u8, loc.id, tid)) {
+                    matched = loc;
+                    break;
+                }
+            }
+            if (matched) |loc| {
+                try selected.append(alloc, loc);
+            } else {
+                std.debug.print("[build_lua] ERROR {s}: 未在 {s}/tasks 下找到任务\n", .{ tid, game_root });
+                std.process.exit(1);
+            }
+        }
     }
     const include_battle = want_battle or want_all_tasks;
     if (!include_battle and selected.items.len == 0) {
-        std.debug.print("[build_lua] 未发现任何任务（需要 games/limbus/<task>/meta.lua）\n", .{});
+        std.debug.print("[build_lua] 未发现任何任务（需要 games/limbus/tasks/<group>/<task>/meta.lua）\n", .{});
         std.process.exit(1);
     }
 
@@ -1366,16 +1467,16 @@ pub fn main(init: std.process.Init) !void {
             }
         }
     }
-    for (selected.items) |id| {
+    for (selected.items) |task| {
         b.err_msg = null;
-        const res = b.buildTask(id) catch |e| {
+        const res = b.buildTask(task) catch |e| {
             failed = true;
-            printBuildError(&b, id, e);
+            printBuildError(&b, task.id, e);
             continue;
         };
         std.debug.print("[build_lua] {s} {s}: {d} modules, {d} bytes\n", .{
             if (check_only) "checked" else "built",
-            id,
+            task.id,
             res.modules,
             res.lua_bytes,
         });

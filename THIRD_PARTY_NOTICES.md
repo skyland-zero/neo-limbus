@@ -19,7 +19,7 @@
 - `games/limbus/assets/images/`、`games/limbus/assets/model/` 中的游戏 UI/图标/角色相关图片，
   版权归 **Project Moon / Limbus Company** 权利人所有；仅用于非官方的个人自动化研究，
   与权利人无关。若权利人要求，请删除相关素材。
-- `games/limbus/assets/ocr/` 与 `assets/ocr/` 内的 OCR 模型来自 PaddleOCR（Apache-2.0），
+- `assets/ocr/` 内的 OCR 模型来自 PaddleOCR（Apache-2.0），
   `onnxruntime.dll` 来自 ONNX Runtime（MIT）。
 - AALC 的素材声明：软件图标、部分图像/音频来自边狱巴士中文 WIKI 与月海伦娜，
   按其声明使用；详见 AALC 仓库 README。
@@ -33,4 +33,4 @@
 | OpenCV 裁剪 shim DLL | Apache-2.0 | `third_party/opencv-shim/prebuilt/`（附 `LICENSE-OpenCV.txt`） |
 | websocket.zig | MIT（Karl Seguin） | `third_party/websocket/` |
 | LuaJIT 2.1 / ziglua 0.1.0 | MIT（Mike Pall / LuaJIT；ziglua © Nathan Craddock） | `build.zig.zon` 的 `zlua` 固定 commit `89b445c`，运行时编译为 `flow_lua.dll` |
-| PaddleOCR PP-OCRv4 模型 | Apache-2.0 | `assets/ocr/`、`games/limbus/assets/ocr/` |
+| PaddleOCR PP-OCRv4 模型 | Apache-2.0 | `assets/ocr/` |

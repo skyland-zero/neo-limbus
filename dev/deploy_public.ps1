@@ -69,28 +69,25 @@ if (-not $LuaOnly) {
     robocopy $ocrSrc (Join-Path $dstAssets "ocr") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 }
 
-# 3. Lua shared sources (for json/cfg_defaults pre-sandbox preload) + built task dist bundles
-$srcShared = Join-Path $agentDir "games\limbus\shared"
-$dstShared = Join-Path $gameDir "shared"
-New-Item -ItemType Directory -Force -Path $dstShared | Out-Null
+# 3. Lua shared runtime preload sources + built task dist bundles (flat games/limbus/dist)
+$srcSharedRuntime = Join-Path $agentDir "games\limbus\shared\runtime"
+$dstSharedRuntime = Join-Path $gameDir "shared\runtime"
+New-Item -ItemType Directory -Force -Path $dstSharedRuntime | Out-Null
 foreach ($f in @("json.lua", "cfg_defaults.lua")) {
-    Copy-Atomic (Join-Path $srcShared $f) (Join-Path $dstShared $f)
+    Copy-Atomic (Join-Path $srcSharedRuntime $f) (Join-Path $dstSharedRuntime $f)
 }
 
-$taskSrcRoot = Join-Path $agentDir "games\limbus"
+$distSrcRoot = Join-Path $agentDir "games\limbus\dist"
+$distDstRoot = Join-Path $gameDir "dist"
 $taskCount = 0
-Get-ChildItem $taskSrcRoot -Directory | ForEach-Object {
-    $dist = Join-Path $_.FullName "dist"
-    if (Test-Path (Join-Path $dist "$($_.Name).lua")) {
-        $dd = Join-Path $gameDir $_.Name
-        New-Item -ItemType Directory -Force -Path "$dd\dist" | Out-Null
-        Get-ChildItem "$dist\*" -Include "*.lua", "*.json" -File | ForEach-Object {
-            Copy-Atomic $_.FullName (Join-Path "$dd\dist" $_.Name)
-        }
-        $taskCount++
+if (Test-Path $distSrcRoot) {
+    New-Item -ItemType Directory -Force -Path $distDstRoot | Out-Null
+    Get-ChildItem "$distSrcRoot\*" -Include "*.lua", "*.json" -File | ForEach-Object {
+        Copy-Atomic $_.FullName (Join-Path $distDstRoot $_.Name)
+        if ($_.Extension -eq ".lua") { $taskCount++ }
     }
 }
-Write-Host "deployed $taskCount task bundles to $gameDir"
+Write-Host "deployed $taskCount task bundles to $distDstRoot"
 
 if (-not $LuaOnly) {
     # 4. Update agent.cmd launch wrapper (targets LimbusCompany.exe via WGC -> PrintWindow(3))

@@ -1,18 +1,19 @@
 -- mirror/reward.lua: EGO gift acquisition, reward claiming, shop timing and post-run summary.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local K = require("mirror_const")
-local core = require("mirror.core")
+local K = require("shared.mirror.mirror_const")
+local core = require("shared.mirror.core")
+local retry_mod = require("shared.system.retry")
 
 local M = {}
 
 local function call_retry()
-    return util.mod("retry").retry()
+    return retry_mod.retry()
 end
 
 local function error_text(err)

@@ -658,7 +658,10 @@ fn run(init: std.process.Init) !void {
     // Start embedded automation framework (HTTP on loopback, Limbus game runtime).
     const image_root = try std.fs.path.join(allocator, &.{ game_dir, "assets", "images" });
     defer allocator.free(image_root);
-    const ocr_dir = try std.fs.path.join(allocator, &.{ game_dir, "assets", "ocr" });
+    const ocr_dir = if (g_io) |io_val|
+        try limbus.resolveOcrDir(allocator, io_val, game_dir)
+    else
+        try std.fs.path.join(allocator, &.{ game_dir, "assets", "ocr" });
     defer allocator.free(ocr_dir);
     if (g_io) |io| {
         if (autohost_mod.AutomationHost.init(allocator, io, game_dir, image_root, ocr_dir, image_root, http_port)) |ah| {

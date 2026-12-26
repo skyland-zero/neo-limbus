@@ -1,14 +1,16 @@
 -- schemacraft/runner_core.lua: SchemacraftRunner state, main loop, action dispatch and stop event.
 
-local auto_mod = require("limbus_auto")
+local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto
 local log = auto_mod.log_obj
 local path_manager = auto_mod.path_manager
-local util = require("limbus_util")
-local cfg_mod = require("limbus_cfg")
+local util = require("shared.runtime.limbus_util")
+local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
-local F = require("schemacraft.frame")
-local map_mod = require("schemacraft_map")
+local F = require("shared.schemacraft.frame")
+local map_mod = require("shared.schemacraft.schemacraft_map")
+local lifecycle = require("shared.system.game_lifecycle")
+local retry_mod = require("shared.system.retry")
 
 local M = {}
 
@@ -208,7 +210,7 @@ function Runner:_play()
     local require_foreground = false
     if is_enabled(cfg.simulator) then
         self:_emit_status("正在连接模拟器")
-        util.mod("script_task_scheme").init_game()
+        lifecycle.init_game()
         require_foreground = false
         log.info("图式构筑：已连接模拟器，使用截图和触控")
     else
@@ -240,7 +242,7 @@ function Runner:_play()
     end
     path_manager.initialize_paths(false)
     local templates = {}
-    local timeout = util.mod("retry").get_task_stall_timeout()
+    local timeout = retry_mod.get_task_stall_timeout()
 
     local last_action = nil
     local last_progress = monotonic()
@@ -373,7 +375,7 @@ function Runner:_play()
                         break
                     end
                     now = monotonic()
-                    if util.mod("retry").retry() == false then
+                    if retry_mod.retry() == false then
                         error("连接超时，游戏已重启。请从主界面继续", 0)
                     end
                     last_connection_check = monotonic()
@@ -424,5 +426,5 @@ function Runner:has_wrapped_results(frame)
     return compact == "finalbattleresults"
 end
 
-util.register("schemacraft.runner_core", M)
+util.register("shared.schemacraft.runner_core", M)
 return M
