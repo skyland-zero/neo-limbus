@@ -47,10 +47,11 @@ end
 
 function Shop:heal_sinner()
     -- 全体治疗
-    local loop_count = 10
+    local loop_count = 16
     Auto.set_model("clam")
     log.debug("开始执行罪人治疗模块")
     local sinner_be_heal = false
+    local money_fail_count = 0
 
     local function loop_iteration()
         -- 自动截图
@@ -59,10 +60,10 @@ function Shop:heal_sinner()
         end
 
         loop_count = loop_count - 1
-        if loop_count < 5 then
+        if loop_count < 10 then
             Auto.set_model("normal")
         end
-        if loop_count < 2 then
+        if loop_count < 4 then
             Auto.set_model("aggressive")
         end
         if loop_count < 0 then
@@ -84,15 +85,23 @@ function Shop:heal_sinner()
             return "continue"
         end
 
-        if loop_count < 5 then
-            local money = self:_get_cost(true)
-            if money < 0 then
-                log.warning("无法读取剩余金钱，跳过治疗")
-                return "continue"
-            end
-            if money < 100 then
-                log.debug("金币不足，无法治疗罪人")
-                return "break"
+        if loop_count < 10 and money_fail_count < 2 then
+            local in_shop_home = Auto.find_element("mirror/shop/shop_coins_assets.png") ~= nil
+            local in_heal = (not in_shop_home) and (Auto.find_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") ~= nil)
+            if in_heal or in_shop_home then
+                local money = self:_get_cost(in_heal)
+                if money < 0 then
+                    money_fail_count = money_fail_count + 1
+                    log.warning("无法读取剩余金钱，跳过治疗")
+                    if money_fail_count >= 2 then
+                        return "break"
+                    end
+                    return "continue"
+                end
+                if money < 100 then
+                    log.debug("金币不足，无法治疗罪人")
+                    return "break"
+                end
             end
         end
 
@@ -111,6 +120,7 @@ function Shop:heal_sinner()
             break
         end
     end
+    Auto.set_model("clam")
 end
 
 function Shop:enhance_gifts()
@@ -123,10 +133,10 @@ function Shop:enhance_gifts()
         return false
     end
 
-    log.debug("开始执行饰品升级模块")
+    log.info("[shop:enhance] 开始执行饰品升级模块")
 
     local my_scale = cfg.set_win_size / 1440
-    local loop_try_count = 10
+    local loop_try_count = 14
     while true do
         -- 自动截图
         if Auto.take_screenshot() ~= nil then
@@ -137,11 +147,15 @@ function Shop:enhance_gifts()
                 break
             end
             if Auto.click_element("mirror/shop/enhance_gifts_assets.png") then
-                Auto.sleep(1)
+                Auto.sleep(0.3)
             else
                 Auto.mouse_click_blank()
                 loop_try_count = loop_try_count - 1
                 if loop_try_count < 0 then  -- issue 171
+                    log.warning("[shop:enhance] 未找到升级排序按钮，退出升级阶段")
+                    if type(Auto.save_debug_crop) == "function" then
+                        Auto.save_debug_crop("shop_enhance_enter_fail", nil)
+                    end
                     if retry_mod.retry() == false then
                         error(RestartGame, 0)
                     end
@@ -269,8 +283,8 @@ function Shop:enhance_gifts()
                     break
                 end
                 stale_count = stale_count + 1
-                if stale_count > 2 then
-                    log.debug("连续多轮未找到可升级饰品，退出升级模块")
+                if stale_count > 1 then
+                    log.info("[shop:enhance] 连续多轮未找到可升级饰品，退出升级阶段")
                     break
                 end
                 loop_count = loop_count - 1
@@ -291,6 +305,7 @@ function Shop:enhance_gifts()
     if retry_mod.retry() == false then
         error(RestartGame, 0)
     end
+    Auto.set_model("clam")
 end
 
 M._ENHANCE_SCAN_REGION_REL = _ENHANCE_SCAN_REGION_REL

@@ -101,7 +101,205 @@ const Collected = struct {
 const BuildResult = struct {
     lua_bytes: usize,
     modules: usize,
+    stripped_debug: usize = 0,
 };
+
+fn luaLongBracketLevel(src: []const u8, pos: usize) ?usize {
+    if (pos >= src.len or src[pos] != '[') return null;
+    var j = pos + 1;
+    while (j < src.len and src[j] == '=') : (j += 1) {}
+    if (j < src.len and src[j] == '[') return j - pos - 1;
+    return null;
+}
+
+fn skipLuaLongBracket(src: []const u8, pos: usize, level: usize) usize {
+    var i = pos + 2 + level;
+    while (i < src.len) : (i += 1) {
+        if (src[i] == ']') {
+            var j = i + 1;
+            var eqs: usize = 0;
+            while (eqs < level and j < src.len and src[j] == '=') : ({
+                eqs += 1;
+                j += 1;
+            }) {}
+            if (eqs == level and j < src.len and src[j] == ']') return j + 1;
+        }
+    }
+    return src.len;
+}
+
+fn skipLuaQuoted(src: []const u8, pos: usize, quote: u8) usize {
+    var i = pos + 1;
+    while (i < src.len) : (i += 1) {
+        if (src[i] == '\\') {
+            i += 1;
+            if (i >= src.len) break;
+            continue;
+        }
+        if (src[i] == quote) return i + 1;
+        if (src[i] == '\n') return i;
+    }
+    return src.len;
+}
+
+fn isStmtBoundaryBefore(src: []const u8, pos: usize) bool {
+    var k = pos;
+    while (k > 0 and (src[k - 1] == ' ' or src[k - 1] == '\t')) : (k -= 1) {}
+    if (k == 0 or src[k - 1] == '\n' or src[k - 1] == ';') return true;
+    // Allow single-line `if cond then log.debug(...) end` / `do log.debug(...) end` / `else log.debug(...) end`
+    var wstart = k;
+    while (wstart > 0 and isIdentCont(src[wstart - 1])) : (wstart -= 1) {}
+    const word = src[wstart..k];
+    if (std.mem.eql(u8, word, "then") or std.mem.eql(u8, word, "do") or std.mem.eql(u8, word, "else")) {
+        if (wstart == 0 or !isIdentCont(src[wstart - 1])) return true;
+    }
+    return false;
+}
+
+fn isStmtBoundaryAfter(src: []const u8, pos: usize) bool {
+    var k = pos;
+    while (k < src.len and (src[k] == ' ' or src[k] == '\t')) : (k += 1) {}
+    if (k >= src.len or src[k] == '\n' or src[k] == ';') return true;
+    if (k + 1 < src.len and src[k] == '-' and src[k + 1] == '-') return true;
+    var wend = k;
+    while (wend < src.len and isIdentCont(src[wend])) : (wend += 1) {}
+    const word = src[k..wend];
+    if (std.mem.eql(u8, word, "end") or std.mem.eql(u8, word, "else") or
+        std.mem.eql(u8, word, "elseif") or std.mem.eql(u8, word, "until"))
+    {
+        return true;
+    }
+    return false;
+}
+
+fn matchDebugCall(src: []const u8, pos: usize) ?usize {
+    const prefixes = [_][]const u8{ "log.debug", "log_obj.debug" };
+    for (prefixes) |pf| {
+        if (pos + pf.len <= src.len and std.mem.eql(u8, src[pos .. pos + pf.len], pf)) {
+            if (pos > 0 and (isIdentCont(src[pos - 1]) or src[pos - 1] == '.')) return null;
+            var k = pos + pf.len;
+            while (k < src.len and (src[k] == ' ' or src[k] == '\t')) : (k += 1) {}
+            if (k < src.len and src[k] == '(') return k;
+        }
+    }
+    return null;
+}
+
+/// Strips standalone `log.debug(...)` / `log_obj.debug(...)` statements and
+/// `-- @debug-begin` ... `-- @debug-end` blocks while preserving newlines for line numbers.
+fn stripDebugLuaAlloc(alloc: std.mem.Allocator, src: []const u8) !struct { source: []const u8, count: usize } {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    try out.ensureTotalCapacity(alloc, src.len);
+
+    var i: usize = 0;
+    var in_debug_block = false;
+    var count: usize = 0;
+
+    while (i < src.len) {
+        // Comments (single-line & long comments)
+        if (src[i] == '-' and i + 1 < src.len and src[i + 1] == '-') {
+            if (luaLongBracketLevel(src, i + 2)) |lvl| {
+                const end_pos = skipLuaLongBracket(src, i + 2, lvl);
+                if (in_debug_block) {
+                    for (src[i..end_pos]) |ch| {
+                        if (ch == '\n') try out.append(alloc, '\n');
+                    }
+                } else {
+                    try out.appendSlice(alloc, src[i..end_pos]);
+                }
+                i = end_pos;
+                continue;
+            }
+            const line_end = std.mem.indexOfScalarPos(u8, src, i + 2, '\n') orelse src.len;
+            const trimmed = std.mem.trim(u8, src[i + 2 .. line_end], " \t\r");
+            if (std.mem.eql(u8, trimmed, "@debug-begin")) {
+                in_debug_block = true;
+                count += 1;
+                i = line_end;
+                continue;
+            }
+            if (std.mem.eql(u8, trimmed, "@debug-end")) {
+                in_debug_block = false;
+                i = line_end;
+                continue;
+            }
+            if (in_debug_block) {
+                i = line_end;
+                continue;
+            }
+            try out.appendSlice(alloc, src[i..line_end]);
+            i = line_end;
+            continue;
+        }
+
+        if (in_debug_block) {
+            if (src[i] == '\n') try out.append(alloc, '\n');
+            i += 1;
+            continue;
+        }
+
+        // Strings
+        if (src[i] == '\'' or src[i] == '"') {
+            const end_pos = skipLuaQuoted(src, i, src[i]);
+            try out.appendSlice(alloc, src[i..end_pos]);
+            i = end_pos;
+            continue;
+        }
+        if (luaLongBracketLevel(src, i)) |lvl| {
+            const end_pos = skipLuaLongBracket(src, i, lvl);
+            try out.appendSlice(alloc, src[i..end_pos]);
+            i = end_pos;
+            continue;
+        }
+
+        // Standalone log.debug(...) / log_obj.debug(...)
+        if (isStmtBoundaryBefore(src, i)) {
+            if (matchDebugCall(src, i)) |lparen| {
+                var j = lparen + 1;
+                var depth: usize = 1;
+                while (j < src.len and depth > 0) {
+                    if (src[j] == '\'' or src[j] == '"') {
+                        j = skipLuaQuoted(src, j, src[j]);
+                        continue;
+                    }
+                    if (src[j] == '-' and j + 1 < src.len and src[j + 1] == '-') {
+                        if (luaLongBracketLevel(src, j + 2)) |lvl| {
+                            j = skipLuaLongBracket(src, j + 2, lvl);
+                        } else {
+                            j = std.mem.indexOfScalarPos(u8, src, j + 2, '\n') orelse src.len;
+                        }
+                        continue;
+                    }
+                    if (luaLongBracketLevel(src, j)) |lvl| {
+                        j = skipLuaLongBracket(src, j, lvl);
+                        continue;
+                    }
+                    if (src[j] == '(') depth += 1 else if (src[j] == ')') depth -= 1;
+                    j += 1;
+                }
+                if (depth == 0 and isStmtBoundaryAfter(src, j)) {
+                    for (src[i..j]) |ch| {
+                        if (ch == '\n') try out.append(alloc, '\n');
+                    }
+                    var after = j;
+                    while (after < src.len and (src[after] == ' ' or src[after] == '\t')) : (after += 1) {}
+                    if (after < src.len and src[after] == ';') {
+                        j = after + 1;
+                    }
+                    count += 1;
+                    i = j;
+                    continue;
+                }
+            }
+        }
+
+        try out.append(alloc, src[i]);
+        i += 1;
+    }
+
+    return .{ .source = try out.toOwnedSlice(alloc), .count = count };
+}
 
 // --------------------------------------------------------------------------
 // Minimal Lua table-literal parser (meta.lua only; no expressions/functions).
@@ -380,6 +578,9 @@ const Builder = struct {
     alloc: std.mem.Allocator,
     io: std.Io,
     check_only: bool = false,
+    strip_debug: bool = false,
+    dist_dir_override: ?[]const u8 = null,
+    stripped_total: usize = 0,
     err_msg: ?[]const u8 = null,
 
     fn fail(self: *Builder, comptime fmt: []const u8, args: anytype) anyerror {
@@ -927,6 +1128,9 @@ const Builder = struct {
         const a = self.alloc;
         try out.appendSlice(a, "-- Generated by games/limbus/tools/build_lua.zig. Do not edit.\n");
         try self.appendFmt(&out, "-- task: {s}\n", .{task_id});
+        if (self.strip_debug) {
+            try out.appendSlice(a, "if type(_G) == 'table' then _G.__LIMBUS_DEBUG_LOGS = false end\n");
+        }
         try out.appendSlice(a,
             "local __mods = {}\n" ++
                 "local __reqmap = {}\n" ++
@@ -981,8 +1185,14 @@ const Builder = struct {
                     "    return __load(key)\n" ++
                     "  end\n",
             );
-            const body = std.mem.trimEnd(u8, m.source, " \t\r\n");
-            try out.appendSlice(a, body);
+            const raw_body = std.mem.trimEnd(u8, m.source, " \t\r\n");
+            if (self.strip_debug) {
+                const stripped = try stripDebugLuaAlloc(a, raw_body);
+                self.stripped_total += stripped.count;
+                try out.appendSlice(a, stripped.source);
+            } else {
+                try out.appendSlice(a, raw_body);
+            }
             try out.appendSlice(a, "\nend\n\n");
         }
         try out.appendSlice(a, "return __load(");
@@ -1225,10 +1435,11 @@ const Builder = struct {
             return e;
         };
         const meta = try self.validateMeta(task.id, value);
+        self.stripped_total = 0;
         const collected = try self.collectModules(task);
         const chunk = try self.buildChunk(task.id, collected.ordered, collected.entry_key);
         if (!self.check_only) {
-            const dist_dir = try std.fmt.allocPrint(self.alloc, "{s}/dist", .{game_root});
+            const dist_dir = self.dist_dir_override orelse try std.fmt.allocPrint(self.alloc, "{s}/dist", .{game_root});
             std.Io.Dir.cwd().createDirPath(self.io, dist_dir) catch |e|
                 return self.fail("创建目录 {s} 失败: {s}", .{ dist_dir, @errorName(e) });
             const lua_path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ dist_dir, task.id });
@@ -1237,20 +1448,24 @@ const Builder = struct {
             const json_text = try self.buildMetaJson(meta);
             try self.writeFileAtomic(json_path, json_text);
         }
-        return .{ .lua_bytes = chunk.len, .modules = collected.ordered.len };
+        return .{ .lua_bytes = chunk.len, .modules = collected.ordered.len, .stripped_debug = self.stripped_total };
     }
 
     fn buildBattle(self: *Builder) anyerror!BuildResult {
+        self.stripped_total = 0;
         const collected = try self.collectBattleModules();
         const chunk = try self.buildChunk("battle", collected.ordered, collected.entry_key);
         if (!self.check_only) {
-            const dist_dir = try std.fmt.allocPrint(self.alloc, "{s}/battle/dist", .{game_root});
+            const dist_dir = if (self.dist_dir_override) |d|
+                try std.fmt.allocPrint(self.alloc, "{s}/battle", .{d})
+            else
+                try std.fmt.allocPrint(self.alloc, "{s}/battle/dist", .{game_root});
             std.Io.Dir.cwd().createDirPath(self.io, dist_dir) catch |e|
                 return self.fail("创建目录 {s} 失败: {s}", .{ dist_dir, @errorName(e) });
             const out_p = try std.fmt.allocPrint(self.alloc, "{s}/battle.lua", .{dist_dir});
             try self.writeFileAtomic(out_p, chunk);
         }
-        return .{ .lua_bytes = chunk.len, .modules = collected.ordered.len };
+        return .{ .lua_bytes = chunk.len, .modules = collected.ordered.len, .stripped_debug = self.stripped_total };
     }
 };
 
@@ -1394,6 +1609,8 @@ pub fn main(init: std.process.Init) !void {
     const args = try init.minimal.args.toSlice(alloc);
 
     var check_only = false;
+    var strip_debug = false;
+    var dist_dir_override: ?[]const u8 = null;
     var want_all = false;
     var want_battle = false;
     var targets: std.ArrayList([]const u8) = .empty;
@@ -1403,21 +1620,32 @@ pub fn main(init: std.process.Init) !void {
         if (std.mem.eql(u8, arg, "--game-root") and ai + 1 < args.len) {
             ai += 1;
             game_root = args[ai];
+        } else if (std.mem.eql(u8, arg, "--dist-dir") and ai + 1 < args.len) {
+            ai += 1;
+            dist_dir_override = args[ai];
         } else if (std.mem.eql(u8, arg, "--check")) {
             check_only = true;
+        } else if (std.mem.eql(u8, arg, "--strip-debug") or std.mem.eql(u8, arg, "--release")) {
+            strip_debug = true;
         } else if (std.mem.eql(u8, arg, "all")) {
             want_all = true;
         } else if (std.mem.eql(u8, arg, "battle")) {
             want_battle = true;
         } else if (std.mem.startsWith(u8, arg, "-")) {
-            std.debug.print("[build_lua] 未知参数: {s}\n用法: zig build build-lua -- [all|battle|<task>...] [--check]\n", .{arg});
+            std.debug.print("[build_lua] 未知参数: {s}\n用法: zig build build-lua -- [all|battle|<task>...] [--check] [--strip-debug|--release] [--dist-dir DIR]\n", .{arg});
             std.process.exit(2);
         } else {
             try targets.append(alloc, arg);
         }
     }
 
-    var b = Builder{ .alloc = alloc, .io = io, .check_only = check_only };
+    var b = Builder{
+        .alloc = alloc,
+        .io = io,
+        .check_only = check_only,
+        .strip_debug = strip_debug,
+        .dist_dir_override = dist_dir_override,
+    };
     const discovered = b.discoverTasks() catch |e| {
         const msg = b.err_msg orelse @errorName(e);
         std.debug.print("[build_lua] ERROR: {s}\n", .{msg});
@@ -1474,11 +1702,12 @@ pub fn main(init: std.process.Init) !void {
             printBuildError(&b, task.id, e);
             continue;
         };
-        std.debug.print("[build_lua] {s} {s}: {d} modules, {d} bytes\n", .{
+        std.debug.print("[build_lua] {s} {s}: {d} modules, {d} bytes (stripped {d} debug)\n", .{
             if (check_only) "checked" else "built",
             task.id,
             res.modules,
             res.lua_bytes,
+            res.stripped_debug,
         });
     }
     if (failed) std.process.exit(1);

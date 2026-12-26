@@ -13,3 +13,8 @@ status_*.json
 games/limbus/dist/
 
 third_party/opencv-shim/work/
+keys/
+release/
+games/limbus/assets/catalog/
+ui/assets/catalog/
+

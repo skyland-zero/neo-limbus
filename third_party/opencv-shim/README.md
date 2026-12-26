@@ -1,9 +1,5 @@
 # OpenCV 裁剪 shim（生产模板匹配后端）
 
-> 完整记录（背景、选型对比、体积/性能数据、踩坑与验证证据）见
-> [`docs/opencv-trim-integration.md`](../../docs/opencv-trim-integration.md)；
-> 本文件只留操作手册。
-
 模板匹配/缩放/裁剪的运行时唯一实现：OpenCV 只编 **core + imgproc** 两个模块、
 静态链接进一个 shim DLL，运行时由 `framework/vision/opencv_shim.zig` 经 `LoadLibraryExW`
 动态加载。DLL 缺失时识别/缩放/裁剪 fail-closed，不再回退纯 Zig 实现
@@ -104,7 +100,7 @@ int   ocv_ccoeff_match_all_gray_f32(const float* gray, int w, int h,
 - `ocv_match` / `ocv_match_tmpl` 内部**手写扫描结果矩阵并跳过 NaN/Inf**，不用 `cv::minMaxLoc`：
   结果矩阵在窗口能量为 0 处含 NaN（0/0），minMaxLoc 含 NaN 时会漏掉真实
   最小值（2026-12-13 在官方版与裁剪版双双复现，处理方式同 MaaFramework）；
-- `ocv_resize` 是 4 通道 RGBA `INTER_CUBIC`（与 FGO-py `cv2.resize` 同口径）；
+- `ocv_resize` 是 4 通道 RGBA `INTER_CUBIC`（与 `cv2.resize` 同口径）；
 - `ocv_crop` 是 4 通道 RGBA 矩形裁剪（调用方保证区域在界内）；
 - `*_f32` 导出（`ocv_gaussian_blur_f32` / `ocv_resize_f32_area` / `ocv_ccoeff_match_gray_f32` / `ocv_ccoeff_match_all_gray_f32`）供 Schemacraft 浮点边缘模板匹配使用；`limbus_engine` 通过 `GetProcAddress` 可选绑定，旧 DLL 缺符号时退回 u8 路径；
 - `framework/vision/opencv_shim.zig` 对 v2/v3/v4/v5/v7 符号做**可选绑定**，旧 DLL 缺符号时调用方走旧 shim 入口或返回不可用（缺缩放/裁剪 API 即失败，不回到纯 Zig）。

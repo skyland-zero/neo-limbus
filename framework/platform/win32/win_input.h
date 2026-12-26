@@ -74,6 +74,9 @@ int wni_key_down(void *hwnd, int vk);
 int wni_key_up(void *hwnd, int vk);
 void wni_ensure_us_layout(void);
 int wni_text(void *hwnd, const char *utf8);
+/* Pastes UTF-8 text via clipboard + Ctrl+V (fast and reliable for long share codes);
+ * restores previous Unicode clipboard text afterwards when possible. */
+int wni_paste_text(void *hwnd, const char *utf8);
 
 /* Launches a URL or executable path. */
 int wni_launch(const char *path_or_url_utf8);

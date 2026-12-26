@@ -54,7 +54,26 @@ pub fn main(init: std.process.Init) !void {
     defer server.deinit(io);
     std.debug.print("[limbus-automation] listening http://127.0.0.1:{d}/api/status\n", .{chosen});
 
-    const cfg = automation.http_server.Config{ .engine = eng, .token = "" };
+    const updater_svc: ?*automation.updater_service.Service = blk: {
+        const svc = automation.updater_service.Service.init(alloc, io) catch |err| {
+            std.debug.print("[warn] updater init failed: {s}\n", .{@errorName(err)});
+            break :blk null;
+        };
+        if (!svc.versionSnapshot().installed) {
+            std.debug.print("[info] updater disabled: no version.json under {s}\n", .{svc.root_dir});
+        }
+        break :blk svc;
+    };
+    const extensions = [_]automation.http_extension.Extension{
+        automation.updater_http_routes.extension,
+        limbus.http_routes.extension,
+    };
+    const cfg = automation.http_server.Config{
+        .engine = eng,
+        .token = "",
+        .updater = updater_svc,
+        .extensions = &extensions,
+    };
     while (true) {
         const stream = server.accept(io) catch continue;
         const ctx = alloc.create(automation.http_server.ConnectionContext) catch {

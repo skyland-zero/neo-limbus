@@ -2,7 +2,7 @@
 
 > 状态：方案定稿，实施中（2026-12-24：Phase 0–3 骨架已落地，见第 12 节）
 > 日期：2026-12-24
-> 适用仓库：`<workspace>\neo-limbus`（由 `neo-aalc` 改名，Git 历史保留）
+> 适用仓库：`neo-limbus`（Git 历史保留）
 > 当前基线：`0af2324 feat: show embedded RDP child session over NSH stage with in-app credentials`（旧的 NSH 内嵌 overlay 方案由本方案替换）
 
 ## 1. 目标与范围
@@ -14,7 +14,7 @@
 - **子会话内 Zig 自动化 agent（后续阶段）**：在子会话里截图游戏、用 `SendInput` 操作键鼠、通过本地 IPC 接收任务指令，并向 NSH 提供预览帧。
 - **NSH 打开/关闭远程窗口**：打开远程窗口即启动 viewer 并连接子会话；关闭即断开并退出 viewer；NSH 自身不再承载 RDP ActiveX。
 
-本方案明确放弃“把 RDP 控件嵌进 NSH 主窗口舞台”的路线（原因见第 2 节），改为照抄 ok-script 的分工：**viewer 给人看和保活，agent 在子会话里自动化**。
+本方案明确放弃“把 RDP 控件嵌进 NSH 主窗口舞台”的路线（原因见第 2 节），改为参考 ok-script 的分工：**viewer 给人看和保活，agent 在子会话里自动化**。
 
 ## 2. 背景与已确认事实
 
@@ -36,7 +36,7 @@
 - **销毁控件窗口会崩宿主**：在本进程调用 `DestroyWindow(AtlAxWin)` 会触发宿主 `0xc000041d`（控件 RPC 线程 `RPC_S_CALL_CANCELLED`）。viewer 不要 `DestroyWindow` 控件：`Disconnect` 后直接退出进程，由系统回收。
 - **已连接判定**：`WTSQuerySessionInformation` 看不到子会话，用 `WTSGetChildSessionId() != None` 作为子会话存在/已登录信号；`WTSLogoffSession` 结束另一账户会话需要管理员权限（非提权返回 Win32 5）。
 
-### 2.3 账户：照 ok-script / MAA 用同一个 Windows 用户
+### 2.3 账户：参考 ok-script / MAA 用同一个 Windows 用户
 
 - ok-script 与 MaaFramework Win32 子会话 Provider 都用**当前登录的同一个 Windows 账户**开子会话，不新建本地账户。
 - 同用户的好处：Steam 配置、已登录状态、库路径、游戏目录、存档/设置直接复用，Steam 游戏可直接在子会话里启动。
@@ -45,7 +45,7 @@
   - 密码是该账户的 Windows/微软密码，不是 Windows Hello PIN；
   - 本机缓存的密码与当前密码不一致时 `LogonUserW` 会报 Win32 1326（先用密码登录一次主会话同步）；
   - 连续输错 10 次会锁定 10 分钟，预检失败不要重试循环。
-- 之前为绕过微软密码问题创建的专用本地账户 `aalc` 保留为可选方案（环境变量或配置切换），不再作为默认。
+- 专用本地测试账户可作为可选方案（通过环境变量或配置切换），不再作为默认。
 - 注意：同用户两个会话共用 `%APPDATA%`、`%LOCALAPPDATA%`、注册表 HKCU、启动项；挂机时只在子会话跑 Steam/游戏，关掉控制台的 Steam/游戏；启动项弹窗由 agent 在子会话内清理。
 
 ### 2.4 边狱巴士自动化调研（GitHub 项目）
@@ -73,12 +73,10 @@
 - Provider 用 **ScreenDC 截子会话整个桌面** + **Seize 在子会话里发输入**，控制整个子桌面；
 - 宿主与 Provider 提权级别必须一致（UIPI）；销毁时只断开保留应用，注销需显式 `WTSLogoffSession`。
 
-### 2.7 边狱巴士对输入/自动化的“检测”
+### 2.7 使用边界与合规说明
 
-- 公开资料显示 Limbus Company 没有 BattlEye/EAC/Vanguard 等内核反作弊；现有 Limbus 脚本均使用 `SendInput`/`PostMessage`/`pyautogui` 并正常工作。
-- Windows 会在低级钩子标记注入事件（`LLMHF_INJECTED`/`LLKHF_INJECTED`），理论上可区分；子会话里 `SendInput` 对游戏而言就是该会话的标准输入，和 RDP 转发输入无本质差别。
-- Project Moon 的实际风险在服务端/行为层面：2026-11 公告加强监控“未授权批量注册程序（自动注册、自动过教程、批量 Extraction）”，确认后可能永久限制账号；自动化也可能违反 ToS。
-- 约束：单账号正常范围使用；不做批量注册/教程自动化；不改游戏文件、不注入内存；操作加随机间隔与停顿以降低机械特征（不保证免封）。
+- 自动化工具可能违反游戏服务条款（ToS），存在账号限制风险，请使用者自行评估并承担风险。
+- 本项目仅限个人学习与单账号正常辅助研究：不修改游戏文件、不注入进程内存、不支持批量注册/教程自动化等滥用场景。
 
 ## 3. 命名规范
 
@@ -88,7 +86,7 @@
 |---|---|
 | 产品名 / 主窗口标题 | `Neo Limbus` |
 | 远程窗口标题 | `Neo Limbus · 子会话` |
-| 仓库名 | `neo-limbus`（当前目录 `<workspace>\neo-aalc` 可后期改名，Git 历史保留） |
+| 仓库名 | `neo-limbus` |
 | `ui/nsh.json` | `name: "neo-limbus"`，`id: "com.example.neolimbus"` |
 | Rust crate | `neo-limbus-native` |
 | NSH 组件名 | `neo-limbus.preview` |
@@ -232,8 +230,8 @@ viewer → NSH（stdout）：
 
 **运行位置与启动**
 
-- agent 在子会话内运行（当前用户 `aalc` 或同用户 `skyland`，由子会话登录用户决定），检查自己在子会话（非控制台会话、`WTSIsRemoteSession` 等）。
-- 启动方式照 ok-script：宿主用一次性 SYSTEM 计划任务 + 子会话 linked elevated token 启动 `neo-limbus-agent.exe`（与游戏/宿主提权级别一致；避免 UIPI）；兜底：用户 Startup 文件夹快捷方式。
+- agent 在子会话内运行（使用当前登录用户或可选专用本地账户），检查自己在子会话（非控制台会话、`WTSIsRemoteSession` 等）。
+- 启动方式参考 ok-script：宿主用一次性 SYSTEM 计划任务 + 子会话 linked elevated token 启动 `neo-limbus-agent.exe`（与游戏/宿主提权级别一致；避免 UIPI）；兜底：用户 Startup 文件夹快捷方式。
 - 子会话登录期间临时禁用当前用户/机器 Run 启动项（Windows 子会话中 Run 条目会被跳过/延迟，Startup 快捷方式更可靠）；agent 只关闭子会话里的启动弹窗（QQ/OneDrive/系统 App 错误框等）。
 
 **游戏窗口与画面**
@@ -269,7 +267,7 @@ viewer → NSH（stdout）：
 - 打开远程窗口时：
   1. 若内存/配置没有密码，先尝试不带凭据的自动登录（viewer 输出 error 则弹表单）；
   2. 表单提交后 `LogonUserW` 本地预检：通过才启动/发送 `connect`；1326 显示同步提示；失败清空密码、保持表单打开，不循环重试；
-  3. 可选：`NEO_LIMBUS_CHILD_USER` 环境变量切换为 `计算机名\aalc` 等专用本地账户（保留 aalc 兼容）。
+  3. 可选：`NEO_LIMBUS_CHILD_USER` 环境变量切换为 `计算机名\用户名` 等专用本地账户。
 - 不写入磁盘（方案默认）；如以后需要“记住密码”，按 ok-script 用 Windows Credential Manager（`Neo Limbus/child-session/localhost`）+ DPAPI 文件兜底。
 - 首次使用建议：主会话用账户密码登录一次同步缓存；子会话里完成一次 Steam 登录/游戏启动/分辨率设置（同用户共享 Steam 配置）。
 
@@ -304,7 +302,7 @@ viewer → NSH（stdout）：
 
 重命名注意：
 
-- 目录 `<workspace>\neo-aalc` → `<workspace>\neo-limbus`（可选，Git 历史保留）。
+- 仓库目录已统一命名为 `neo-limbus`。
 - `.nsh/` 生成目录由 `nsh` 管理；改名后跑 `nsh check`/`nsh test` 验证。
 - 组件名、窗口标题、计划任务/互斥体/管道/配置目录统一按第 3 节。
 
@@ -317,7 +315,7 @@ viewer → NSH（stdout）：
 ### Phase 1：Zig viewer 显示与输入（spike）
 - `tools/viewer/` 由根 `zig build` 的 viewer 目标编译（Zig 0.17.1）。
 - 普通窗口 + `AtlAxWin` 真子窗口 + C shim（属性/ConnectToChildSession/凭据/状态）。
-- 连接同用户子会话（必要时先用 `aalc` 验证），确认：
+- 连接同用户子会话（必要时可用本地测试账户验证），确认：
   - 1920×1080 画面显示、拖动/缩放顺滑（原生）；
   - 手动键鼠点击、拖拽、键盘生效；view-only 拦截；
   - 关闭退出不崩溃（不 `DestroyWindow`）。
@@ -368,7 +366,7 @@ viewer → NSH（stdout）：
 
 - 不补丁 NSH、不嵌 RDP 到 NSH；NSH 只做控制台 + 2 秒预览。
 - viewer 用 Zig + C shim，普通窗口 + 真子窗口，独立进程。
-- 账户默认同用户；`aalc` 作为可选项保留。
+- 账户默认同用户；专用本地账户作为可选项保留。
 - 每次打开 viewer 新进程/新控件；不 `DestroyWindow` RDP 控件。
 - 凭据默认不落盘；自动登录失败才问密码。
 
@@ -378,7 +376,7 @@ viewer → NSH（stdout）：
 2. 同用户微软账户自动登录依赖本机缓存密码与 Hello/PIN 状态；1326 时需提示同步，避免连续错误触发锁定。
 3. Steam/游戏双会话共享配置与单实例限制 → 挂机时仅子会话运行 Steam/游戏。
 4. 计划任务启动 agent 的提权级别需与宿主/游戏一致（UIPI）；首次启用子会话可能 UAC/凭据提示。
-5. 边狱巴士服务端行为监控与 ToS 风险：不做批量注册/教程自动化/注入；操作随机化；风险告知用户。
+5. 遵守游戏服务条款风险：不做批量注册/教程自动化/内存注入；风险告知用户。
 6. 重命名影响 `.nsh` 生成物与 `nsh.lock`，改后需重新 `nsh check`/`nsh test`。
 7. 仓库目录改名/远程 URL 由用户确认后再做。
 
@@ -406,19 +404,19 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 - `tools/viewer/`：根 `build.zig` 的 viewer 目标；`src/viewer.c`、`src/rdp_shim.c/h`。
 - `ui/App.tsx`：Neo Limbus 控制台（打开/隐藏/退出远程窗口、仅观看/手动、注销、应用内凭据表单、2 秒 WGC 预览说明、退出 NSH 三选一提示）。
 - `ui/App.test.tsx`：headless 标题测试；`nsh check`、`nsh test`（1 passed）通过。
-- 验证：viewer 连接 `DESKTOP-E34833H\aalc` 子会话，`state=connected session=2/3`；`windows-capture` 探针成功抓到子会话桌面。
+- 验证：viewer 连接本地测试子会话，`state=connected`；`windows-capture` 探针成功抓到子会话桌面。
 
 ### 12.4 端到端验证结果
 
-- NSH 打开远程窗口、应用内凭据（`DESKTOP-E34833H\aalc`）、舞台预览：通过。
+- NSH 打开远程窗口、应用内凭据、舞台预览：通过。
 - WGC 抓取到的预览缩到 480x269，Direct2D letterbox 显示；`position: absolute` 填满舞台。
 - 隐藏远程窗口：viewer 移到 NSH 客户区内、置底；RDP 保持连接；WGC 仍被抓取，子会话里打开记事本后预览帧继续增加。
-- 打开远程窗口：viewer 恢复到保存位置（1268,646,2572,1430）并前台。
-- 退出远程窗口：viewer 退出；session 3 的 explorer/dwm/Notepad 仍在；NSH 显示“远程窗口已退出（游戏继续）”，预览暂停。
-- 重开/`sync`：仍在运行的 session 3 被报告，新 viewer 能连回同一子会话。
+- 打开远程窗口：viewer 恢复到保存位置并前台。
+- 退出远程窗口：viewer 退出；子会话内进程仍在；NSH 显示“远程窗口已退出（游戏继续）”，预览暂停。
+- 重开/`sync`：仍在运行的子会话被报告，新 viewer 能连回同一子会话。
 - 关闭 NSH 主窗口：三选一提示；保持挂机 → NSH 最小化、viewer 移到屏外、游戏继续；恢复 NSH 后 viewer 自动回到 NSH 后面，预览恢复。
 - 停止并注销（NSH 未提权）：按预期显示“需要管理员权限”，应用保留。
-- 管理员辅助脚本 `logoff 3`：65 个进程清零，UU远程/向日葵的子会话实例随之退出。
+- 管理员辅助脚本 `logoff <id>`：子会话进程清零。
 - 关闭 viewer/NSH 后无残留进程。
 
 ### 12.5 M1 生命周期结论与待办
@@ -427,7 +425,7 @@ Zig 0.17.1 删除了 `@cImport`，`std` 的 I/O API 也仍在变动。viewer 因
 - viewer 的 X/最小化按钮都 park，不退出；只有 NSH 的 `quit` 真正结束 viewer。
 - NSH 退出提示：保持挂机（最小化）/ 停止并注销 / 取消；窄窗口下提示框 `maxWidth: 92%`，按钮换行。
 - 未直接跑通：NSH 以管理员运行时“停止并注销”成功退出的完整 UI 路径；当前已验证未提权报错路径，以及外部管理员 `logoff` 成功。Phase 5 agent 从子会话内注销后再补。
-- 只要子会话保持登录，UU远程/向日葵可能驻留并连接到它；不为此停用 `GameViewerService`（主桌面的 UU远程仍需要），显式注销即可。
+- 只要子会话保持登录，部分第三方远程控制软件可能驻留并连接到它；无需停用对应主桌面服务，显式注销即可。
 - 待办：子会话显示器休眠时预览初始为黑（agent 后续可提供不受影响的预览源）；agent 启动/IPC/截图/输入尚未实现。
 
 ### 12.6 目录结构调整（2026-12-25）

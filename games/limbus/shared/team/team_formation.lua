@@ -324,8 +324,29 @@ local function check_team_impl()
     return Auto.find_element(sinner_nums, { find_type = "text" }) ~= nil
 end
 
+local function in_team_selection_screen()
+    -- Works for both Mirror Dungeon team selection and Luxcavation / general formation screens.
+    return Auto.find_element("mirror/road_to_mir/select_team_confirm_assets.png") ~= nil
+        or Auto.find_element("teams/team_code_assets.png") ~= nil
+        or Auto.find_element("teams/identify_assets.png") ~= nil
+end
+
+local function submit_team_code_text(team_code)
+    local text = tostring(team_code or "")
+    if #text >= 32 and type(Auto.paste_text) == "function" then
+        log.info(string.format("编队码长度=%d，尝试 paste_text (Ctrl+V)", #text))
+        if Auto.paste_text(text) then
+            return true
+        end
+        log.warning("paste_text 失败，回退逐字 input_text")
+    end
+    log.info(string.format("编队码长度=%d，使用 input_text", #text))
+    Auto.input_text(text)
+    return true
+end
+
 local function load_team_code_in_game_impl(team_code)
-    if not Auto.find_element("mirror/road_to_mir/select_team_confirm_assets.png") then
+    if not in_team_selection_screen() then
         log.warning("未在队伍选择界面，跳过编队码加载")
         return false
     end
@@ -342,7 +363,7 @@ local function load_team_code_in_game_impl(team_code)
             Auto.mouse_click_blank()
             Auto.sleep(1)
         else
-            Auto.input_text(team_code)
+            submit_team_code_text(team_code)
             Auto.sleep(0.5)
             for _ = 1, 3 do
                 if Auto.click_element("teams/team_code_confirm_button_assets.png", { take_screenshot = true }) then

@@ -152,6 +152,7 @@ function Shop:fuse_useless_gifts_aggressive()
 
         local loop_times = 15
         local fuse_use_starlight_chance = 5
+        local logged_no_starlight_fuse = false
         while true do
             Auto.mouse_to_blank()
             if Auto.take_screenshot() ~= nil then
@@ -166,7 +167,7 @@ function Shop:fuse_useless_gifts_aggressive()
                         fuse = false
                     end
                     Auto.mouse_click({ ego_gift_get_confirm[1], ego_gift_get_confirm[2] })
-                    Auto.sleep(0.5)
+                    Auto.sleep(0.22)
                     Auto.click_element(
                         "mirror/road_in_mir/ego_gift_get_confirm_assets.png",
                         { take_screenshot = true }
@@ -174,7 +175,8 @@ function Shop:fuse_useless_gifts_aggressive()
                     break
                 end
 
-                if fuse_use_starlight_chance > 0
+                if self.allow_starlight_fuse
+                    and fuse_use_starlight_chance > 0
                     and Auto.click_element("mirror/shop/fuse_use_starlight_assets.png") then
                     fuse_use_starlight_chance = fuse_use_starlight_chance - 1
                     Auto.click_element(
@@ -185,7 +187,11 @@ function Shop:fuse_useless_gifts_aggressive()
                     "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png",
                     { model = "normal" }
                 ) then
-                    Auto.sleep(2)
+                    if not self.allow_starlight_fuse and not logged_no_starlight_fuse then
+                        logged_no_starlight_fuse = true
+                        log.info("[shop:fuse_agg] 激进合成已禁用星光硬合 (allow_starlight_fuse=false)")
+                    end
+                    Auto.sleep(0.65)
                     if loop_times <= 0 then
                         break
                     end
@@ -197,7 +203,7 @@ function Shop:fuse_useless_gifts_aggressive()
         end
 
         if fuse then
-            Auto.sleep(2)
+            Auto.sleep(0.65)
             Auto.click_element("mirror/shop/fuse_ego_gift_assets.png", { take_screenshot = true })
             return "continue"
         end

@@ -15,14 +15,14 @@
 //! what auto-unlocks an already locked child session; destroying one in
 //! process crashes its RPC thread).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Write};
 use std::mem::ManuallyDrop;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
@@ -91,6 +91,10 @@ fn viewer_path() -> PathBuf {
             let beside = d.join("neo-limbus-viewer.exe");
             if beside.exists() {
                 return beside;
+            }
+            let in_bin = d.join("bin/neo-limbus-viewer.exe");
+            if in_bin.exists() {
+                return in_bin;
             }
             let built = d.join(exe_name);
             if built.exists() {
@@ -384,51 +388,176 @@ fn logon_error_detail(code: u32, using_saved: bool) -> String {
     }
 }
 
-struct PreviewView {
-    ctx: ComponentContext,
-    child: RefCell<Option<Child>>,
-    stdin: RefCell<Option<ChildStdin>>,
+type LastState = (String, Option<String>, Option<i64>, String);
+
+struct ViewerRuntime {
+    child: Mutex<Option<Child>>,
+    stdin: Mutex<Option<ChildStdin>>,
     frames: Arc<Mutex<FrameSlot>>,
     capture: Arc<Mutex<Option<WgcControl>>>,
     pending_save: Arc<Mutex<Option<PendingCred>>>,
     alive: Arc<AtomicBool>,
     generation: Arc<AtomicU64>,
     session: Arc<AtomicI64>,
-    view_only: Cell<bool>,
+    viewer_hwnd: Arc<AtomicIsize>,
+    preview_active: Arc<AtomicBool>,
+    view_only: AtomicBool,
+    active_ctx: Arc<Mutex<Option<(u64, ComponentContext)>>>,
+    last_state: Arc<Mutex<Option<LastState>>>,
+    next_owner_id: AtomicU64,
+}
+
+impl ViewerRuntime {
+    fn new() -> Self {
+        Self {
+            child: Mutex::new(None),
+            stdin: Mutex::new(None),
+            frames: Arc::new(Mutex::new(FrameSlot::default())),
+            capture: Arc::new(Mutex::new(None)),
+            pending_save: Arc::new(Mutex::new(None)),
+            alive: Arc::new(AtomicBool::new(false)),
+            generation: Arc::new(AtomicU64::new(0)),
+            session: Arc::new(AtomicI64::new(-1)),
+            viewer_hwnd: Arc::new(AtomicIsize::new(0)),
+            preview_active: Arc::new(AtomicBool::new(false)),
+            view_only: AtomicBool::new(false),
+            active_ctx: Arc::new(Mutex::new(None)),
+            last_state: Arc::new(Mutex::new(None)),
+            next_owner_id: AtomicU64::new(1),
+        }
+    }
+}
+
+fn shared_runtime() -> Arc<ViewerRuntime> {
+    static RT: OnceLock<Arc<ViewerRuntime>> = OnceLock::new();
+    RT.get_or_init(|| Arc::new(ViewerRuntime::new())).clone()
+}
+
+fn emit_to_active(active_ctx: &Arc<Mutex<Option<(u64, ComponentContext)>>>, name: &str, payload: JsonValue) {
+    let ctx_opt = active_ctx
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(_, c)| c.clone());
+    if let Some(ctx) = ctx_opt {
+        ctx.emit(name, payload);
+    }
+}
+
+fn stop_wgc(capture: &Arc<Mutex<Option<WgcControl>>>, reason: &str) {
+    if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = control.stop();
+        log(reason);
+    }
+}
+
+fn start_wgc_if_ready(rt: &Arc<ViewerRuntime>, reason: &str) {
+    if !rt.preview_active.load(Ordering::Acquire) {
+        return;
+    }
+    let hwnd = rt.viewer_hwnd.load(Ordering::SeqCst);
+    if hwnd <= 0 {
+        return;
+    }
+    if rt.capture.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
+    let ctx_opt = rt
+        .active_ctx
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(_, c)| c.clone());
+    let Some(ctx) = ctx_opt else {
+        return;
+    };
+    let flags = CaptureFlags {
+        frames: rt.frames.clone(),
+        ctx,
+        interval: Duration::from_millis(WGC_INTERVAL_MS),
+    };
+    if let Err(e) = start_wgc(hwnd as isize, flags, &rt.capture) {
+        log(&format!("WGC start failed ({reason}): {e}"));
+        let session_id = rt.session.load(Ordering::Relaxed);
+        let detail = format!("预览抓帧启动失败：{e}");
+        emit_to_active(
+            &rt.active_ctx,
+            "state",
+            state_payload(
+                session_id,
+                if session_id >= 0 { "connected" } else { "error" },
+                Some(&detail),
+                None,
+                "WGC capture failed",
+            ),
+        );
+    } else {
+        log(reason);
+    }
+}
+
+struct PreviewView {
+    rt: Arc<ViewerRuntime>,
+    owner_id: u64,
     bitmap: RefCell<Option<(u64, usize, ID2D1Bitmap1)>>,
 }
 
 impl PreviewView {
     fn make(ctx: ComponentContext) -> Self {
-        Self {
-            ctx,
-            child: RefCell::new(None),
-            stdin: RefCell::new(None),
-            frames: Arc::new(Mutex::new(FrameSlot::default())),
-            capture: Arc::new(Mutex::new(None)),
-            pending_save: Arc::new(Mutex::new(None)),
-            alive: Arc::new(AtomicBool::new(true)),
-            generation: Arc::new(AtomicU64::new(0)),
-            session: Arc::new(AtomicI64::new(-1)),
-            view_only: Cell::new(false),
+        let rt = shared_runtime();
+        let owner_id = rt.next_owner_id.fetch_add(1, Ordering::SeqCst);
+        *rt.active_ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some((owner_id, ctx));
+        rt.preview_active.store(true, Ordering::SeqCst);
+        let view = Self {
+            rt,
+            owner_id,
             bitmap: RefCell::new(None),
+        };
+        if view.viewer_running() {
+            start_wgc_if_ready(&view.rt, "WGC capture resumed (preview mounted)");
+        }
+        view
+    }
+
+    fn set_preview_active(&self, active: bool) {
+        let prev = self.rt.preview_active.swap(active, Ordering::SeqCst);
+        if !active {
+            stop_wgc(&self.rt.capture, "WGC capture paused");
+        } else if !prev || self.rt.capture.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            if self.viewer_running() {
+                start_wgc_if_ready(&self.rt, "WGC capture resumed");
+            }
         }
     }
 
     fn emit(&self, state: &str, detail: Option<&str>, reason: Option<i64>) {
-        let session = self.session.load(Ordering::Relaxed);
-        let notes = if self.child.borrow().is_some() {
-            "viewer running, WGC preview"
+        let session = self.rt.session.load(Ordering::Relaxed);
+        let notes = if self.rt.child.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            if self.rt.preview_active.load(Ordering::Relaxed) {
+                "viewer running, WGC preview"
+            } else {
+                "viewer running, WGC paused"
+            }
         } else {
             "viewer not running"
         };
-        self.ctx
-            .emit("state", state_payload(session, state, detail, reason, notes));
+        *self.rt.last_state.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+            state.to_owned(),
+            detail.map(str::to_owned),
+            reason,
+            notes.to_owned(),
+        ));
+        emit_to_active(
+            &self.rt.active_ctx,
+            "state",
+            state_payload(session, state, detail, reason, notes),
+        );
     }
 
     fn emit_creds(&self) {
         let saved_user = win::saved_credential_user();
-        self.ctx.emit(
+        emit_to_active(
+            &self.rt.active_ctx,
             "creds",
             json!({
                 "hasSavedCred": saved_user.is_some(),
@@ -438,14 +567,14 @@ impl PreviewView {
     }
 
     fn clear_pending_save(&self) {
-        *self.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     fn send(&self, value: JsonValue) -> bool {
         let Ok(line) = serde_json::to_string(&value) else {
             return false;
         };
-        let mut guard = self.stdin.borrow_mut();
+        let mut guard = self.rt.stdin.lock().unwrap_or_else(|e| e.into_inner());
         let Some(stdin) = guard.as_mut() else {
             return false;
         };
@@ -461,8 +590,9 @@ impl PreviewView {
         if !path.exists() {
             return Err(format!("找不到远程窗口程序：{}", path.display()));
         }
-        let generation_id = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        self.alive.store(true, Ordering::SeqCst);
+        let generation_id = self.rt.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        self.rt.alive.store(true, Ordering::SeqCst);
+        self.rt.viewer_hwnd.store(0, Ordering::SeqCst);
 
         let mut command = Command::new(&path);
         command
@@ -479,53 +609,38 @@ impl PreviewView {
             .map_err(|e| format!("启动远程窗口失败：{e}"))?;
         let stdin = child.stdin.take();
         let stdout = child.stdout.take();
-        self.child.replace(Some(child));
-        self.stdin.replace(stdin);
-        self.session.store(-1, Ordering::SeqCst);
+        *self.rt.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        *self.rt.stdin.lock().unwrap_or_else(|e| e.into_inner()) = stdin;
+        self.rt.session.store(-1, Ordering::SeqCst);
         log(&format!("viewer started: {} (generation {generation_id})", path.display()));
 
         if let Some(stdout) = stdout {
-            let ctx = self.ctx.clone();
-            let frames = self.frames.clone();
-            let capture = self.capture.clone();
-            let pending_save = self.pending_save.clone();
-            let alive = self.alive.clone();
-            let generation = self.generation.clone();
-            let session = self.session.clone();
+            let rt = self.rt.clone();
             thread::spawn(move || {
-                read_viewer(
-                    stdout,
-                    ctx,
-                    frames,
-                    capture,
-                    pending_save,
-                    alive,
-                    generation,
-                    session,
-                    generation_id,
-                );
+                read_viewer(stdout, rt, generation_id);
             });
         } else {
             return Err("远程窗口没有 stdout".to_owned());
         }
 
         self.send(json!({"cmd":"preview","intervalMs": WGC_INTERVAL_MS, "width": PREVIEW_WIDTH, "height": 270 }));
-        self.send(json!({"cmd":"viewOnly","on": self.view_only.get()}));
+        self.send(json!({"cmd":"viewOnly","on": self.rt.view_only.load(Ordering::Relaxed)}));
         Ok(())
     }
 
     /// Stops the viewer process and WGC capture. The child session is left
     /// running: closing the viewer only disconnects RDP, and the game goes on.
     fn stop_viewer(&mut self) -> bool {
-        let had_viewer = self.child.borrow().is_some();
+        let had_viewer = self.rt.child.lock().unwrap_or_else(|e| e.into_inner()).is_some();
         self.clear_pending_save();
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.alive.store(false, Ordering::SeqCst);
+        self.rt.generation.fetch_add(1, Ordering::SeqCst);
+        self.rt.alive.store(false, Ordering::SeqCst);
+        self.rt.viewer_hwnd.store(0, Ordering::SeqCst);
         if had_viewer {
             self.send(json!({"cmd":"quit"}));
         }
-        self.stdin.borrow_mut().take();
-        if let Some(mut child) = self.child.borrow_mut().take() {
+        self.rt.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut child) = self.rt.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
             thread::spawn(move || {
                 for _ in 0..20 {
                     if let Ok(Some(_)) = child.try_wait() {
@@ -537,9 +652,7 @@ impl PreviewView {
                 let _ = child.wait();
             });
         }
-        if let Some(control) = self.capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = control.stop();
-        }
+        stop_wgc(&self.rt.capture, "WGC capture stopped (viewer stopped)");
         had_viewer
     }
 
@@ -549,19 +662,23 @@ impl PreviewView {
         }
     }
 
-    fn viewer_running(&mut self) -> bool {
-        let exited = match self.child.borrow_mut().as_mut() {
+    fn viewer_running(&self) -> bool {
+        let mut child_guard = self.rt.child.lock().unwrap_or_else(|e| e.into_inner());
+        let exited = match child_guard.as_mut() {
             Some(child) => matches!(child.try_wait(), Ok(Some(_))),
             None => false,
         };
         if exited {
-            self.child.borrow_mut().take();
-            self.stdin.borrow_mut().take();
+            child_guard.take();
+            drop(child_guard);
+            self.rt.stdin.lock().unwrap_or_else(|e| e.into_inner()).take();
+            self.rt.viewer_hwnd.store(0, Ordering::SeqCst);
+            return false;
         }
-        self.child.borrow().is_some()
+        child_guard.is_some()
     }
 
-    fn connect(&mut self, user: Option<&str>, password: Option<&str>, remember: bool) {
+    fn connect(&mut self, user: Option<&str>, password: Option<&str>, remember: bool, silent: bool) {
         let user = user.map(str::trim).filter(|s| !s.is_empty());
         let password = password.filter(|s| !s.is_empty());
 
@@ -599,7 +716,7 @@ impl PreviewView {
             match win::check_logon(name, domain, pw) {
                 Ok(()) => {
                     if !using_saved && remember {
-                        *self.pending_save.lock().unwrap_or_else(|e| e.into_inner()) =
+                        *self.rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(PendingCred {
                                 user: u.to_owned(),
                                 password: pw.to_owned(),
@@ -637,7 +754,11 @@ impl PreviewView {
             "password": eff_password,
         }));
         drop(saved_cred);
-        self.send(json!({"cmd":"show"}));
+        if silent {
+            self.send(json!({"cmd":"park", "offscreen": true, "shrink": true}));
+        } else {
+            self.send(json!({"cmd":"show"}));
+        }
     }
 
     fn clear_saved_cred(&self) {
@@ -657,22 +778,22 @@ impl PreviewView {
     }
 
     fn view_only(&self, on: bool) {
-        self.view_only.set(on);
+        self.rt.view_only.store(on, Ordering::SeqCst);
         self.send(json!({"cmd":"viewOnly","on":on}));
     }
 
     fn logoff(&mut self) {
-        let child = match self.session.load(Ordering::Relaxed) {
+        let child = match self.rt.session.load(Ordering::Relaxed) {
             id if id >= 0 => id as u32,
             _ => win::child_session_id().unwrap_or(0),
         };
         if child == 0 {
-            self.session.store(-1, Ordering::SeqCst);
+            self.rt.session.store(-1, Ordering::SeqCst);
             self.stop_viewer();
             self.emit("logged_off", Some("没有活动的子会话，已退出"), None);
         } else if win::logoff_session(child) {
             log(&format!("WTSLogoffSession({child}) ok"));
-            self.session.store(-1, Ordering::SeqCst);
+            self.rt.session.store(-1, Ordering::SeqCst);
             self.stop_viewer();
             self.emit("logged_off", Some("子会话已注销"), None);
         } else {
@@ -728,13 +849,7 @@ impl PreviewView {
 
 fn read_viewer(
     stdout: std::process::ChildStdout,
-    ctx: ComponentContext,
-    frames: Arc<Mutex<FrameSlot>>,
-    capture: Arc<Mutex<Option<WgcControl>>>,
-    pending_save: Arc<Mutex<Option<PendingCred>>>,
-    alive: Arc<AtomicBool>,
-    generation: Arc<AtomicU64>,
-    session: Arc<AtomicI64>,
+    rt: Arc<ViewerRuntime>,
     my_generation: u64,
 ) {
     let reader = BufReader::new(stdout);
@@ -749,7 +864,7 @@ fn read_viewer(
             log(&format!("bad viewer line: {}", &line[..line.len().min(200)]));
             continue;
         };
-        if !alive.load(Ordering::Relaxed) || generation.load(Ordering::Relaxed) != my_generation {
+        if !rt.alive.load(Ordering::Relaxed) || rt.generation.load(Ordering::Relaxed) != my_generation {
             continue;
         }
         match event.get("event").and_then(JsonValue::as_str) {
@@ -760,45 +875,36 @@ fn read_viewer(
                     continue;
                 }
                 log(&format!("viewer window hwnd={hwnd}"));
-                let flags = CaptureFlags {
-                    frames: frames.clone(),
-                    ctx: ctx.clone(),
-                    interval: Duration::from_millis(WGC_INTERVAL_MS),
-                };
-                if let Err(e) = start_wgc(hwnd as isize, flags, &capture) {
-                    log(&format!("WGC start failed: {e}"));
-                    let session_id = session.load(Ordering::Relaxed);
-                    let detail = format!("预览抓帧启动失败：{e}");
-                    ctx.emit(
-                        "state",
-                        state_payload(
-                            session_id,
-                            if session_id >= 0 { "connected" } else { "error" },
-                            Some(&detail),
-                            None,
-                            "WGC capture failed",
-                        ),
-                    );
+                rt.viewer_hwnd.store(hwnd as isize, Ordering::SeqCst);
+                if rt.preview_active.load(Ordering::Acquire) {
+                    start_wgc_if_ready(&rt, "WGC capture active");
+                } else {
+                    log("viewer window recorded; WGC deferred until preview active");
                 }
             }
             Some("view") => {
                 let view = event.get("view").and_then(JsonValue::as_str).unwrap_or("shown");
-                ctx.emit("view", json!({"view": view}));
+                emit_to_active(&rt.active_ctx, "view", json!({"view": view}));
             }
             Some("state") => {
                 let state = event.get("state").and_then(JsonValue::as_str).unwrap_or("error");
                 let detail = event.get("detail").and_then(JsonValue::as_str);
                 let reason = event.get("reason").and_then(JsonValue::as_i64);
                 let child = event.get("session").and_then(JsonValue::as_i64).unwrap_or(-1);
-                session.store(child, Ordering::SeqCst);
+                rt.session.store(child, Ordering::SeqCst);
                 if child < 0 {
-                    session.store(-1, Ordering::SeqCst);
+                    rt.session.store(-1, Ordering::SeqCst);
                 }
 
                 let mut detail_override: Option<String> = None;
-                let mut notes = "viewer running, WGC preview";
+                let mut notes = if rt.preview_active.load(Ordering::Relaxed) {
+                    "viewer running, WGC preview"
+                } else {
+                    "viewer running, WGC paused"
+                };
                 if state == "connected" {
-                    let pending = pending_save
+                    let pending = rt
+                        .pending_save
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .take();
@@ -815,37 +921,40 @@ fn read_viewer(
                         }
                     }
                 } else if matches!(state, "error" | "disconnected") {
-                    *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
 
-                ctx.emit(
+                let final_detail = detail_override.as_deref().or(detail);
+                *rt.last_state.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+                    state.to_owned(),
+                    final_detail.map(str::to_owned),
+                    reason,
+                    notes.to_owned(),
+                ));
+                emit_to_active(
+                    &rt.active_ctx,
                     "state",
-                    state_payload(
-                        child,
-                        state,
-                        detail_override.as_deref().or(detail),
-                        reason,
-                        notes,
-                    ),
+                    state_payload(child, state, final_detail, reason, notes),
                 );
             }
             Some("closed") => {
                 saw_closed = true;
-                *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                rt.viewer_hwnd.store(0, Ordering::SeqCst);
                 log("viewer closed");
-                if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    let _ = control.stop();
-                }
-                let child = session.load(Ordering::Relaxed);
-                ctx.emit(
+                stop_wgc(&rt.capture, "WGC capture stopped (viewer closed)");
+                let child = rt.session.load(Ordering::Relaxed);
+                let msg = "远程窗口已退出；游戏仍在子会话中运行，预览暂停";
+                *rt.last_state.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+                    "closed".to_owned(),
+                    Some(msg.to_owned()),
+                    None,
+                    "viewer not running".to_owned(),
+                ));
+                emit_to_active(
+                    &rt.active_ctx,
                     "state",
-                    state_payload(
-                        child,
-                        "closed",
-                        Some("远程窗口已退出；游戏仍在子会话中运行，预览暂停"),
-                        None,
-                        "viewer not running",
-                    ),
+                    state_payload(child, "closed", Some(msg), None, "viewer not running"),
                 );
                 break;
             }
@@ -853,21 +962,25 @@ fn read_viewer(
         }
     }
     log("viewer stdout closed");
-    if !saw_closed && alive.load(Ordering::Relaxed) && generation.load(Ordering::Relaxed) == my_generation {
-        *pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = control.stop();
-        }
-        let child = session.load(Ordering::Relaxed);
-        ctx.emit(
+    if !saw_closed
+        && rt.alive.load(Ordering::Relaxed)
+        && rt.generation.load(Ordering::Relaxed) == my_generation
+    {
+        *rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        rt.viewer_hwnd.store(0, Ordering::SeqCst);
+        stop_wgc(&rt.capture, "WGC capture stopped (viewer stdout closed)");
+        let child = rt.session.load(Ordering::Relaxed);
+        let msg = "远程窗口进程已退出；游戏仍在子会话中运行，预览暂停";
+        *rt.last_state.lock().unwrap_or_else(|e| e.into_inner()) = Some((
+            "closed".to_owned(),
+            Some(msg.to_owned()),
+            None,
+            "viewer not running".to_owned(),
+        ));
+        emit_to_active(
+            &rt.active_ctx,
             "state",
-            state_payload(
-                child,
-                "closed",
-                Some("远程窗口进程已退出；游戏仍在子会话中运行，预览暂停"),
-                None,
-                "viewer not running",
-            ),
+            state_payload(child, "closed", Some(msg), None, "viewer not running"),
         );
     }
 }
@@ -892,7 +1005,7 @@ impl NativeComponent for PreviewView {
             }
         }
 
-        let slot = self.frames.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = self.rt.frames.lock().unwrap_or_else(|e| e.into_inner());
         if slot.pixels.is_empty() || slot.width == 0 || slot.height == 0 {
             return;
         }
@@ -933,6 +1046,9 @@ impl NativeComponent for PreviewView {
         if name == "viewOnly" {
             let on = value.and_then(JsonValue::as_bool).unwrap_or(false);
             self.view_only(on);
+        } else if name == "previewActive" {
+            let on = value.and_then(JsonValue::as_bool).unwrap_or(true);
+            self.set_preview_active(on);
         }
     }
 
@@ -945,18 +1061,29 @@ impl NativeComponent for PreviewView {
                     .get("remember")
                     .and_then(JsonValue::as_bool)
                     .unwrap_or(false);
-                self.connect(user, password, remember);
+                let silent = args
+                    .get("silent")
+                    .and_then(JsonValue::as_bool)
+                    .unwrap_or(false);
+                self.connect(user, password, remember, silent);
             }
             "clearSavedCred" => self.clear_saved_cred(),
             "close" | "disconnect" => self.close_viewer(),
             "park" => {
                 let offscreen = args.get("offscreen").and_then(JsonValue::as_bool).unwrap_or(false);
-                self.send(json!({"cmd":"park", "offscreen": offscreen}));
+                let shrink = args.get("shrink").and_then(JsonValue::as_bool).unwrap_or(false);
+                self.send(json!({"cmd":"park", "offscreen": offscreen, "shrink": shrink}));
             }
             "viewOnly" => {
                 let on = args.get("on").and_then(JsonValue::as_bool).unwrap_or(false);
                 self.view_only(on);
             }
+            "setPreviewActive" => {
+                let active = args.get("active").and_then(JsonValue::as_bool).unwrap_or(true);
+                self.set_preview_active(active);
+            }
+            "pausePreview" => self.set_preview_active(false),
+            "resumePreview" => self.set_preview_active(true),
             "focus" => {
                 self.send(json!({"cmd":"focus"}));
             }
@@ -964,13 +1091,33 @@ impl NativeComponent for PreviewView {
                 self.send(json!({"cmd":"restore"}));
             }
             "logoff" => self.logoff(),
-            "sync" => match win::child_session_id() {
-                Some(child) => {
-                    self.session.store(child as i64, Ordering::SeqCst);
-                    self.emit("closed", Some("远程窗口未打开；子会话仍在运行"), None);
+            "sync" => {
+                if self.viewer_running() {
+                    let cached = self
+                        .rt
+                        .last_state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clone();
+                    if let Some((st, detail, reason, notes)) = cached {
+                        let child = self.rt.session.load(Ordering::Relaxed);
+                        emit_to_active(
+                            &self.rt.active_ctx,
+                            "state",
+                            state_payload(child, &st, detail.as_deref(), reason, &notes),
+                        );
+                    }
+                    start_wgc_if_ready(&self.rt, "WGC capture resumed (sync)");
+                } else {
+                    match win::child_session_id() {
+                        Some(child) => {
+                            self.rt.session.store(child as i64, Ordering::SeqCst);
+                            self.emit("closed", Some("远程窗口未打开；子会话仍在运行"), None);
+                        }
+                        None => self.emit("idle", None, None),
+                    }
                 }
-                None => self.emit("idle", None, None),
-            },
+            }
             _ => {}
         }
     }
@@ -978,29 +1125,21 @@ impl NativeComponent for PreviewView {
 
 impl Drop for PreviewView {
     fn drop(&mut self) {
-        self.clear_pending_save();
-        self.alive.store(false, Ordering::SeqCst);
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        if self.child.borrow().is_some() {
-            self.send(json!({"cmd":"quit"}));
+        // Keep neo-limbus-viewer alive across page navigation so the child
+        // session stays Active and audio keeps playing; only pause WGC while
+        // the preview component is unmounted.
+        let mut active = self.rt.active_ctx.lock().unwrap_or_else(|e| e.into_inner());
+        let is_owner = active
+            .as_ref()
+            .map(|(id, _)| *id == self.owner_id)
+            .unwrap_or(false);
+        if is_owner {
+            *active = None;
+            drop(active);
+            self.rt.preview_active.store(false, Ordering::SeqCst);
+            stop_wgc(&self.rt.capture, "WGC capture paused (preview unmounted)");
         }
-        self.stdin.borrow_mut().take();
-        if let Some(mut child) = self.child.borrow_mut().take() {
-            thread::spawn(move || {
-                for _ in 0..20 {
-                    if let Ok(Some(_)) = child.try_wait() {
-                        return;
-                    }
-                    thread::sleep(Duration::from_millis(100));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            });
-        }
-        if let Some(control) = self.capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = control.stop();
-        }
-        log("preview component dropped");
+        log("preview component unmounted (viewer kept alive)");
     }
 }
 

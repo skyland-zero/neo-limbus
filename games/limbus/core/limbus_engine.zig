@@ -35,6 +35,7 @@ const device_mumu = automation.device_mumu;
 const device_adb = automation.device_adb;
 const device_mod = automation.device;
 const feature_match = @import("feature_match.zig");
+const battle_roster = @import("battle_roster.zig");
 
 const window_class_hint: [*:0]const u8 = "UnityWndClass";
 const window_title_hint: [*:0]const u8 = "LimbusCompany";
@@ -120,6 +121,7 @@ const FrameOcrEntry = struct {
 pub const Pos = struct { x: i32, y: i32 };
 pub const ColorRegion = struct { x: i32, y: i32, area: f64 };
 pub const InputType = enum { background, foreground, window_move };
+pub const TargetMode = enum { pc, mumu, adb };
 
 const SimState = struct {
     active: bool = false,
@@ -150,6 +152,11 @@ pub const Engine = struct {
     ocr_disabled: bool = false,
 
     hwnd: ?*anyopaque = null,
+    target_mode: TargetMode = .pc,
+    target_mumu_index: i32 = 0,
+    target_host_buf: [128]u8 = @splat(0),
+    target_host_len: usize = 0,
+    target_port: i32 = 0,
     sim: SimState = .{},
     bgra: []u8 = &.{}, // tightly packed top-down BGRA8
     gray: []u8 = &.{}, // tightly packed top-down 1-channel GRAY8
@@ -175,13 +182,17 @@ pub const Engine = struct {
     model: []u8,
     mutex: std.Io.Mutex = .init,
     last_click_ms: i64 = 0,
-    click_interval_ms: i64 = 500,
+    click_interval_ms: i64 = 180,
+    default_screenshot_interval_ms: ?i32 = null,
+    default_mouse_action_interval_ms: ?i32 = null,
+    default_mouse_down_duration_ms: ?i32 = null,
     input_type: InputType = .background,
     background_click: bool = true,
     restore_time_wall_ms: i64 = 0,
     mouse_down_duration: u32 = 0,
     owned_humanizer: *humanizer_mod.SharedHumanizer,
     humanizer: *humanizer_mod.SharedHumanizer,
+    stats_store: ?*automation.stats_store.Store = null,
     cancel_token: ?*const automation.context.CancelToken = null,
     sim_err_buf: [512]u8 = undefined,
     sim_err_len: usize = 0,
@@ -296,6 +307,38 @@ pub const Engine = struct {
 
     pub fn setHumanizer(self: *Engine, h: *humanizer_mod.SharedHumanizer) void {
         self.humanizer = h;
+        if (self.sim.mumu) |m| m.setHumanizer(h);
+    }
+
+    pub fn targetHost(self: *const Engine) []const u8 {
+        if (self.target_host_len == 0) return "127.0.0.1";
+        return self.target_host_buf[0..self.target_host_len];
+    }
+
+    pub fn setTargetPc(self: *Engine) void {
+        self.target_mode = .pc;
+        self.target_mumu_index = 0;
+        self.target_host_len = 0;
+        self.target_port = 0;
+        self.simDisconnect();
+    }
+
+    pub fn setTargetMumu(self: *Engine, idx: i32) void {
+        self.target_mode = .mumu;
+        self.target_mumu_index = idx;
+        self.target_host_len = 0;
+        self.target_port = 0;
+        _ = self.simulatorConnect(0, "127.0.0.1", 0, idx, 120, "");
+    }
+
+    pub fn setTargetAdb(self: *Engine, host: []const u8, port: i32) void {
+        self.target_mode = .adb;
+        self.target_mumu_index = -1;
+        const n = @min(host.len, self.target_host_buf.len);
+        @memcpy(self.target_host_buf[0..n], host[0..n]);
+        self.target_host_len = n;
+        self.target_port = port;
+        _ = self.simulatorConnect(1, host, port, -1, 120, "");
     }
 
     fn freeCachedTmpl(self: *Engine, t: *CachedTmpl) void {
@@ -671,40 +714,41 @@ pub const Engine = struct {
             var adb_port: i32 = 16384 + idx * 32;
             var waited: i32 = 0;
             while (waited <= timeout_s) : (waited += 1) {
-                const insts_opt = device_mumu.listInstances(alloc, io, &paths) catch null;
-                if (insts_opt) |list| {
+                var is_running = false;
+                if (device_mumu.listInstances(alloc, io, &paths)) |list| {
                     defer device_mumu.freeInstances(alloc, list);
                     for (list) |inst| {
                         if (inst.index == idx) {
                             if (inst.adb_port > 0) adb_port = inst.adb_port;
-                            if (inst.running) break;
+                            is_running = inst.running;
+                            break;
                         }
                     }
-                }
-                // Probe nemu connect readiness by checking running flag on next loop.
-                if (waited > 0) {
-                    const check_opt = device_mumu.listInstances(alloc, io, &paths) catch null;
-                    if (check_opt) |clist| {
-                        defer device_mumu.freeInstances(alloc, clist);
-                        var is_running = false;
-                        for (clist) |inst| {
-                            if (inst.index == idx) {
-                                if (inst.adb_port > 0) adb_port = inst.adb_port;
-                                is_running = inst.running;
-                            }
-                        }
-                        if (is_running) break;
-                    }
-                }
+                } else |_| {}
+                if (is_running) break;
                 if (waited < timeout_s) win32.nlc_sleep_ms(1000);
             }
 
-            const mumu = device_mumu.MuMuDevice.init(alloc, io, &paths, idx) catch |err| {
+            // external_renderer_ipc.dll may still be warming up right after `running` flips true.
+            var mumu_opt: ?*device_mumu.MuMuDevice = null;
+            var last_mumu_err: ?anyerror = null;
+            var init_try: usize = 0;
+            while (init_try < 10) : (init_try += 1) {
+                if (device_mumu.MuMuDevice.init(alloc, io, &paths, idx)) |dev| {
+                    mumu_opt = dev;
+                    break;
+                } else |err| {
+                    last_mumu_err = err;
+                    if (init_try + 1 < 10) win32.nlc_sleep_ms(1000);
+                }
+            }
+            const mumu = mumu_opt orelse {
                 paths.deinit(alloc);
                 alloc.free(adb_buf);
-                self.setSimError("无法连接 MuMu 实例 {d}: {s}", .{ idx, @errorName(err) });
+                self.setSimError("无法连接 MuMu 实例 {d}: {s}", .{ idx, @errorName(last_mumu_err orelse error.DeviceUnavailable) });
                 return false;
             };
+            mumu.setHumanizer(self.humanizer);
 
             var serial_buf: [64]u8 = undefined;
             const serial = std.fmt.bufPrint(&serial_buf, "127.0.0.1:{d}", .{adb_port}) catch "127.0.0.1:16384";
@@ -2945,7 +2989,7 @@ pub const Engine = struct {
     }
 
     pub fn mouseClickEx(self: *Engine, x: i32, y: i32, box_w: i32, box_h: i32, allow_offset: bool, times: i32, move_back: ?bool) bool {
-        const mb = self.resolveMoveBack(move_back, true, false, false);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         if (self.sim.active) {
             const tgt = self.offsetPoint(x, y, allow_offset);
             const ok = self.simTap(tgt.x, tgt.y, times);
@@ -2996,7 +3040,7 @@ pub const Engine = struct {
         if (std.mem.eql(u8, action, "drag")) {
             const dt = if (drag_ms > 0) drag_ms else 100;
             const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
-            const mb = self.resolveMoveBack(move_back, true, true, true);
+            const mb = self.resolveMoveBack(move_back, false, false, false);
             if (self.sim.active) {
                 const p = self.offsetPoint(x, y, offset);
                 _ = self.simSwipe(p.x, p.y, p.x + dx, p.y + dy, dt, hold);
@@ -3022,7 +3066,7 @@ pub const Engine = struct {
             self.markClickNow();
         } else if (std.mem.eql(u8, action, "drag_down")) {
             const dist: i32 = @intFromFloat(300.0 * self.clientScale1080());
-            const mb = self.resolveMoveBack(move_back, true, true, true);
+            const mb = self.resolveMoveBack(move_back, false, false, false);
             if (self.sim.active) {
                 const p = self.offsetPoint(x, y, offset);
                 _ = self.simSwipe(p.x, p.y, p.x, p.y + dist, 400, 0);
@@ -3078,7 +3122,7 @@ pub const Engine = struct {
     }
 
     pub fn mouseDrag(self: *Engine, x: i32, y: i32, drag_time_ms: i32, dx: i32, dy: i32, move_back: ?bool) void {
-        const mb = self.resolveMoveBack(move_back, true, true, true);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         const dt = if (drag_time_ms >= 0) drag_time_ms else 100;
         const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
         if (self.sim.active) {
@@ -3102,7 +3146,7 @@ pub const Engine = struct {
     }
 
     pub fn mouseDragDown(self: *Engine, x: i32, y: i32, reverse: i32, move_back: ?bool) void {
-        const mb = self.resolveMoveBack(move_back, true, true, true);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         const s = self.clientScale1080();
         const dist: i32 = @intFromFloat(@round(300.0 * s * @as(f64, @floatFromInt(reverse))));
         if (self.sim.active) {
@@ -3145,7 +3189,7 @@ pub const Engine = struct {
     /// 1:1 port of AALC `build_windows_scroll_swipe_plan` (`scroll_swipe`).
     pub fn mouseSwipeForScroll(self: *Engine, x: i32, y: i32, duration_ms: i32, dx: i32, dy: i32, move_back: ?bool, team_scroll: bool) void {
         _ = team_scroll;
-        const mb = self.resolveMoveBack(move_back, true, true, true);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         if (self.sim.active) {
             const dur = @max(1, duration_ms);
             _ = self.simSwipe(x, y, x + dx, y + dy, dur, 0);
@@ -3218,7 +3262,7 @@ pub const Engine = struct {
     }
 
     pub fn mouseClickBlank(self: *Engine, times: i32, coord_opt: ?Pos, move_back: ?bool) void {
-        const mb = self.resolveMoveBack(move_back, true, false, false);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         var x: i32 = 1;
         var y: i32 = 1;
         if (coord_opt) |c| {
@@ -3240,7 +3284,7 @@ pub const Engine = struct {
     pub fn mouseToBlank(self: *Engine, coord_opt: ?Pos, move_back: ?bool) void {
         if (self.sim.active) return; // MuMu / SimulatorControl mouse_to_blank placeholder
         if (!self.ensureHwnd()) return;
-        const mb = self.resolveMoveBack(move_back, true, false, false);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         var x: i32 = 1;
         var y: i32 = 1;
         if (coord_opt) |c| {
@@ -3312,7 +3356,7 @@ pub const Engine = struct {
     /// Mouse drag connecting multiple waypoints (skill chain in battle).
     pub fn mouseDragLink(self: *Engine, pts: []const i32, drag_ms: i32, move_back: ?bool) void {
         if (pts.len < 4) return;
-        const mb = self.resolveMoveBack(move_back, true, false, false);
+        const mb = self.resolveMoveBack(move_back, false, false, false);
         if (self.sim.active) {
             const dev = self.simDevice() orelse return;
             const dt = if (drag_ms > 0) drag_ms else 100;
@@ -3653,6 +3697,70 @@ pub const Engine = struct {
         const z = self.allocator.dupeSentinel(u8, text, 0) catch return;
         defer self.allocator.free(z);
         _ = win32.wni_text(self.hwnd, z.ptr);
+    }
+
+    pub fn pasteText(self: *Engine, text: []const u8) bool {
+        if (self.sim.active) {
+            if (self.simDevice()) |dev| {
+                dev.text(text) catch return false;
+                return true;
+            }
+            return false;
+        }
+        if (!self.ensureHwnd()) return false;
+        const z = self.allocator.dupeSentinel(u8, text, 0) catch return false;
+        defer self.allocator.free(z);
+        return win32.wni_paste_text(self.hwnd, z.ptr) != 0;
+    }
+
+    pub fn countBattleLivePortraits(self: *Engine, max_count: u8) battle_roster.Result {
+        if (!self.has_frame or self.bgra.len == 0) {
+            return .{ .reason = "no_frame", .width = self.w, .height = self.h };
+        }
+        return battle_roster.detectLivePortraits(self.allocator, self.bgra, self.w, self.h, max_count) catch .{
+            .reason = "alloc_failed",
+            .width = self.w,
+            .height = self.h,
+        };
+    }
+
+    pub fn classifyBattleSlots(self: *Engine, centers: []const f32, center_y: f32, max_count: u8) battle_roster.SlotResult {
+        if (!self.has_frame or self.bgra.len == 0) {
+            return .{ .reason = "no_frame", .width = self.w, .height = self.h };
+        }
+        return battle_roster.classifySlots(self.bgra, self.w, self.h, centers, center_y, max_count);
+    }
+
+    pub fn saveFrameCrop(self: *Engine, path_utf8: []const u8, crop_opt: ?[4]i32) bool {
+        if (!self.has_frame or self.bgra.len == 0 or self.w <= 0 or self.h <= 0) return false;
+        const c = crop_opt orelse [4]i32{ 0, 0, self.w, self.h };
+        const x1: usize = @intCast(std.math.clamp(c[0], 0, self.w));
+        const y1: usize = @intCast(std.math.clamp(c[1], 0, self.h));
+        const x2: usize = @intCast(std.math.clamp(c[2], @as(i32, @intCast(x1)), self.w));
+        const y2: usize = @intCast(std.math.clamp(c[3], @as(i32, @intCast(y1)), self.h));
+        const cw = x2 - x1;
+        const ch = y2 - y1;
+        if (cw == 0 or ch == 0) return false;
+        const fw: usize = @intCast(self.w);
+        const rgb = self.allocator.alloc(u8, cw * ch * 3) catch return false;
+        defer self.allocator.free(rgb);
+        for (0..ch) |ry| {
+            const sy = y1 + ry;
+            for (0..cw) |rx| {
+                const s = (sy * fw + (x1 + rx)) * 4;
+                const d = (ry * cw + rx) * 3;
+                rgb[d] = self.bgra[s + 2];
+                rgb[d + 1] = self.bgra[s + 1];
+                rgb[d + 2] = self.bgra[s];
+            }
+        }
+        var sink = stb_mod.WriteSink{ .allocator = self.allocator };
+        defer sink.deinit();
+        if (self.stb.write_png_to_func(stb_mod.writeCallback, &sink, @intCast(cw), @intCast(ch), 3, rgb.ptr, @intCast(cw * 3)) == 0 or sink.failed) return false;
+        const f = std.Io.Dir.cwd().createFile(self.io, path_utf8, .{}) catch return false;
+        defer f.close(self.io);
+        f.writeStreamingAll(self.io, sink.buf.items) catch return false;
+        return true;
     }
 
     pub fn launch(self: *Engine, path_or_url: []const u8) bool {

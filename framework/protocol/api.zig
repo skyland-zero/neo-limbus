@@ -7,9 +7,8 @@
 pub const protocol_version: u32 = 3;
 pub const server_version: []const u8 = "0.0.0-dev";
 
-// 默认端口 60715：含生日 0715（6|0715）。该号落在 IANA Dynamic 段
-// (49152-65535)，Windows 临时端口池也在这个范围，启动绑定有小概率
-// 撞上临时分配——所以 main.zig 的监听做了 60715→60724 顺序顺延兜底。
+// 默认兼容端口 60715 落在 IANA Dynamic 段 (49152-65535)，Windows 临时端口池
+// 也在这个范围，启动绑定有小概率撞上临时分配——所以监听做了顺延兜底。
 // 开发/回放实例用 60716。
 pub const default_addr: []const u8 = "127.0.0.1:60715";
 pub const dev_addr: []const u8 = "127.0.0.1:60716";
@@ -30,6 +29,10 @@ pub const perf_route = "/api/perf";
 /// 性能监控历史：列出已落盘的任务运行 / 读取某次运行的样本（REST fallback + MCP）。
 pub const perf_runs_route = "/api/perf/runs";
 pub const perf_history_route = "/api/perf/history";
+/// 刷取统计（与性能监控分离；数据落盘 <data_dir>/stats/runs.jsonl）。
+pub const stats_summary_route = "/api/stats/summary";
+pub const stats_runs_route = "/api/stats/runs";
+pub const stats_export_csv_route = "/api/stats/export.csv";
 /// UI WebSocket 主通道（复用 60715 HTTP Upgrade）。
 pub const ui_ws_route = "/ws/ui";
 
@@ -396,7 +399,7 @@ test "JSON 字符串转义" {
     try testing.expectEqualStrings("a\\\"b\\\\c\\nd\\te\\u0001f", aw.writer.buffered());
 }
 
-test "默认端口包含生日并落在顺延区间内" {
+test "默认兼容端口落在预期区间内" {
     const testing = @import("std").testing;
     try testing.expectEqualStrings("127.0.0.1:60715", default_addr);
     try testing.expectEqualStrings("127.0.0.1:60716", dev_addr);

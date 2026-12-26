@@ -46,6 +46,8 @@ pub const flow_native_registry = @import("flow/native_registry.zig");
 pub const context = @import("engine/context.zig");
 pub const perf_monitor = @import("engine/perf_monitor.zig");
 pub const perf_store = @import("engine/perf_store.zig");
+pub const stats_store = @import("engine/stats_store.zig");
+pub const ui_settings = @import("engine/ui_settings.zig");
 pub const updater = @import("updater/core.zig");
 pub const updater_service = @import("updater/service.zig");
 pub const updater_http_routes = @import("updater/http_routes.zig");
@@ -71,6 +73,8 @@ test {
     _ = context;
     _ = perf_monitor;
     _ = perf_store;
+    _ = stats_store;
+    _ = ui_settings;
     _ = notify;
     _ = notify_feishu;
     _ = feishu_ws;

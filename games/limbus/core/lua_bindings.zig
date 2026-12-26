@@ -6,6 +6,7 @@
 //! `ffi` or `require` to call them.
 
 const std = @import("std");
+const build_options = @import("build_options");
 extern fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *u64) callconv(.winapi) void;
 const engine_mod = @import("limbus_engine.zig");
@@ -51,6 +52,8 @@ pub const TaskHost = struct {
     sc_ctx: ?*sc_ops.Ctx = null,
     game_dir: []u8 = &.{},
 };
+
+var debug_crop_seq: std.atomic.Value(u32) = .init(0);
 
 pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *engine_mod.Engine, ctx: *context_mod.Context, game_dir: []const u8) !*TaskHost {
     const th = try allocator.create(TaskHost);
@@ -376,6 +379,33 @@ pub fn hostRpc(
         out_len_ptr.* = s.len;
         return 0;
     }
+    if (std.mem.eql(u8, op, "record_stat")) {
+        // Runs outside eng.mutex; stats_store guards its own append-only file I/O.
+        if (th.engine.stats_store) |ss| {
+            const id = ss.recordJson(args_ptr[0..args_len]) catch {
+                const s = "{\"ok\":false}";
+                @memcpy(out_ptr[0..s.len], s);
+                out_len_ptr.* = s.len;
+                return 0;
+            };
+            const s = std.fmt.bufPrint(out_ptr[0..out_cap], "{{\"ok\":true,\"id\":{d}}}", .{id}) catch return -4;
+            out_len_ptr.* = s.len;
+            return 0;
+        }
+        const s = "{\"ok\":false,\"reason\":\"no_store\"}";
+        @memcpy(out_ptr[0..s.len], s);
+        out_len_ptr.* = s.len;
+        return 0;
+    }
+    if (std.mem.eql(u8, op, "stat_progress")) {
+        if (th.engine.stats_store) |ss| {
+            ss.setLiveJson(args_ptr[0..args_len]);
+        }
+        const s = "{\"ok\":true}";
+        @memcpy(out_ptr[0..s.len], s);
+        out_len_ptr.* = s.len;
+        return 0;
+    }
 
     th.engine.mutex.lockUncancelable(th.io);
     defer th.engine.mutex.unlock(th.io);
@@ -617,8 +647,14 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "log")) {
-        const msg = getStr(obj, "msg", "");
         const level = getStr(obj, "level", "info");
+        if (comptime !build_options.debug_logs) {
+            if (std.mem.eql(u8, level, "debug")) {
+                try out.writeAll("{\"ok\":true}");
+                return;
+            }
+        }
+        const msg = getStr(obj, "msg", "");
         th.ctx.log(level, msg);
         try out.writeAll("{\"ok\":true}");
         return;
@@ -772,6 +808,21 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         if (obj.get("human_input_preset")) |v| {
             if (v == .string) {
                 if (automation.humanizer.Preset.fromStr(v.string)) |p| eng.humanizer.setPreset(p);
+            }
+        }
+        if (obj.get("mouse_down_duration_s")) |v| {
+            const s: f64 = switch (v) {
+                .integer => |n| @floatFromInt(n),
+                .float => |f| f,
+                else => -1,
+            };
+            if (s > 0) {
+                const ms = std.math.clamp(s * 1000.0, 70.0, 250.0);
+                eng.mouse_down_duration = @intFromFloat(@round(ms));
+                eng.humanizer.setClickHoldOverrideMs(ms);
+            } else if (s == 0) {
+                eng.mouse_down_duration = 0;
+                eng.humanizer.setClickHoldOverrideMs(null);
             }
         }
         try out.writeAll("{\"ok\":true}");
@@ -945,6 +996,12 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         try waitIfSuspended(th);
         eng.inputText(getStr(obj, "text", ""));
         try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "paste_text")) {
+        try waitIfSuspended(th);
+        const ok = eng.pasteText(getStr(obj, "text", ""));
+        try out.print("{{\"ok\":{s}}}", .{if (ok) "true" else "false"});
         return;
     }
     if (std.mem.eql(u8, op, "template_position") or std.mem.eql(u8, op, "get_bbox")) {
@@ -1131,6 +1188,111 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     }
     if (std.mem.eql(u8, op, "identify_nodes")) {
         try identifyNodesOp(th, obj, out);
+        return;
+    }
+    if (std.mem.eql(u8, op, "count_battle_live_portraits")) {
+        const take_ss = getBool(obj, "take_screenshot", false);
+        if (take_ss or !eng.has_frame) {
+            if (!eng.offline_frame) _ = eng.takeScreenshot();
+        }
+        const mc: u8 = @intCast(std.math.clamp(getI32(obj, "max_count", 12), 1, 12));
+        const r = eng.countBattleLivePortraits(mc);
+        try out.writeAll("{\"ok\":true,\"live_count\":");
+        if (r.live_count) |cnt| {
+            try out.print("{d}", .{cnt});
+        } else {
+            try out.writeAll("null");
+        }
+        try out.print(",\"color\":\"{s}\",\"reason\":\"{s}\",\"width\":{d},\"height\":{d},\"blue_ratio\":{d:.4},\"centers\":[", .{
+            r.color,
+            r.reason,
+            r.width,
+            r.height,
+            r.blue_ratio,
+        });
+        for (0..r.center_count) |i| {
+            if (i > 0) try out.writeByte(',');
+            try out.print("{d:.2}", .{r.centers[i]});
+        }
+        try out.writeAll("]}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "classify_battle_slots")) {
+        const take_ss = getBool(obj, "take_screenshot", false);
+        if (take_ss or !eng.has_frame) {
+            if (!eng.offline_frame) _ = eng.takeScreenshot();
+        }
+        var centers: [12]f32 = @splat(0);
+        var cnt: usize = 0;
+        if (obj.get("centers")) |cv| {
+            if (cv == .array) {
+                for (cv.array.items) |it| {
+                    if (cnt >= centers.len) break;
+                    centers[cnt] = switch (it) {
+                        .integer => |n| @floatFromInt(n),
+                        .float => |f| @floatCast(f),
+                        else => continue,
+                    };
+                    cnt += 1;
+                }
+            }
+        }
+        const center_y: f32 = @floatCast(getF64(obj, "center_y", 0.0));
+        const mc: u8 = @intCast(std.math.clamp(getI32(obj, "max_count", 12), 1, 12));
+        const r = eng.classifyBattleSlots(centers[0..cnt], center_y, mc);
+        try out.writeAll("{\"ok\":true,\"live_count\":");
+        if (r.live_count) |lc| {
+            try out.print("{d}", .{lc});
+        } else {
+            try out.writeAll("null");
+        }
+        try out.print(",\"slot_count\":{d},\"extra_count\":{d},\"unknown_count\":{d},\"reason\":\"{s}\",\"width\":{d},\"height\":{d},\"slots\":[", .{
+            r.slot_count,
+            r.extra_count,
+            r.unknown_count,
+            r.reason,
+            r.width,
+            r.height,
+        });
+        for (0..r.slot_count) |i| {
+            if (i > 0) try out.writeByte(',');
+            const sl = r.slots[i];
+            try out.print(
+                "{{\"cx\":{d:.1},\"kind\":\"{s}\",\"hp_org\":{d},\"hp_hi\":{d},\"sp_wh\":{d},\"sat\":{d:.2},\"luma_std\":{d:.1}}}",
+                .{ sl.cx, sl.kind.label(), sl.hp_org, sl.hp_hi, sl.sp_wh, sl.mean_sat, sl.luma_std },
+            );
+        }
+        try out.writeAll("]}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "save_debug_crop")) {
+        if (!eng.has_frame or th.game_dir.len == 0) {
+            try out.writeAll("{\"ok\":false,\"path\":\"\"}");
+            return;
+        }
+        const raw_tag = getStr(obj, "tag", "debug");
+        var tag_buf: [32]u8 = undefined;
+        var tag_len: usize = 0;
+        for (raw_tag) |ch| {
+            if (tag_len >= tag_buf.len) break;
+            if (std.ascii.isAlphanumeric(ch) or ch == '_' or ch == '-') {
+                tag_buf[tag_len] = ch;
+                tag_len += 1;
+            }
+        }
+        const tag = if (tag_len > 0) tag_buf[0..tag_len] else "debug";
+        const debug_dir = try std.fs.path.join(th.allocator, &.{ th.game_dir, "debug" });
+        defer th.allocator.free(debug_dir);
+        std.Io.Dir.cwd().createDirPath(th.io, debug_dir) catch {};
+        const seq = debug_crop_seq.fetchAdd(1, .monotonic) % 24;
+        const fname = try std.fmt.allocPrint(th.allocator, "{s}_{d:0>2}.png", .{ tag, seq });
+        defer th.allocator.free(fname);
+        const full_path = try std.fs.path.join(th.allocator, &.{ debug_dir, fname });
+        defer th.allocator.free(full_path);
+        const saved = eng.saveFrameCrop(full_path, parseCrop(obj.get("crop")));
+        try out.print("{{\"ok\":{s},\"path\":", .{if (saved) "true" else "false"});
+        try writeStr(out, full_path);
+        try out.writeByte('}');
         return;
     }
     if (std.mem.eql(u8, op, "find_skill3")) {

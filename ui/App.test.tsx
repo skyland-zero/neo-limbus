@@ -1,4 +1,20 @@
 import { expect, open, test } from "nsh/test";
+import { TEAM_PRESETS } from "./src/mockData";
+import { MIRROR_ROUTES, OBSERVE_GIFTS } from "./src/presets.generated";
+import {
+  applyPresetToDraft,
+  exportTeamsJson,
+  importTeamsJson,
+  moveRotationTeam,
+  orderedRotationTeams,
+  pinRotationTeamFirst,
+  rotateQueueOnce,
+  rotationOverlaps,
+  teams,
+  toggleTeamRotation,
+} from "./src/store";
+import { BUILTIN_STRATEGIES, validateTeamForStrategy } from "./src/strategies";
+import { decodeTeamCode, encodeTeamCode } from "./src/teamCode";
 
 const DESKTOP = { width: 740, height: 615, platform: "windows" as const };
 const WIDE = { width: 1120, height: 720, platform: "windows" as const };
@@ -29,18 +45,27 @@ test("shows three-column split when window is wide (>= 960px)", async () => {
   expect(app.texts()).not.toContain("任务配置");
 });
 
-test("navigates to teams, opens 5-tab editor, theme packs, stats, and settings", async () => {
+test("navigates to teams, opens 4-tab inline editor, rotation, daily mapping, theme packs, stats, and settings", async () => {
   const app = await open("./App.tsx", DESKTOP);
   await app.press("id:nav-teams-btn");
+  await app.waitFor("队伍编成");
   await app.waitFor("镜牢轮换");
-  await app.press("id:slot-1");
+  await app.waitFor("日常映射");
+  await app.press("id:team-card-team-1");
   await app.waitFor("编辑编队 #01");
-  await app.waitFor("基础编成");
-  await app.waitFor("商店与合成");
-  await app.waitFor("二体系与战斗");
-  await app.waitFor("开局星光");
-  await app.waitFor("观测与高级");
+  await app.waitFor("阵容卡面");
+  await app.waitFor("战斗策略");
+  await app.waitFor("路线商店");
+  await app.waitFor("开局准备");
   await app.press("id:save-team-btn");
+  await app.press("id:back-to-teams-btn");
+
+  await app.press("镜牢轮换");
+  await app.waitFor("镜牢队伍轮换（FIFO 队列）");
+  await app.waitFor("困难周常出战策略");
+
+  await app.press("日常映射");
+  await app.waitFor("日常本按属性 / 星期配队");
 
   await app.press("id:nav-packs-btn");
   await app.waitFor("总权重");
@@ -51,7 +76,9 @@ test("navigates to teams, opens 5-tab editor, theme packs, stats, and settings",
   await app.waitFor("每日统计");
 
   await app.press("id:nav-settings-btn");
-  await app.waitFor("子会话与凭据");
+  await app.waitFor("运行环境与设备");
+  await app.waitFor("PC 子会话");
+  await app.waitFor("MuMu 模拟器");
   await app.waitFor("Mock 演示");
 });
 
@@ -76,7 +103,7 @@ test("opens after-completion dialog cleanly from home", async () => {
 test("shows humanizer controls in system settings and rerolls persona", async () => {
   const app = await open("./App.tsx", DESKTOP);
   await app.press("id:nav-settings-btn");
-  await app.waitFor("子会话与凭据");
+  await app.waitFor("运行环境与设备");
   await app.press("系统与防护");
   await app.waitFor("拟人化输入");
   await app.waitFor("启用拟人化滑动与点击");
@@ -90,4 +117,260 @@ test("shows humanizer controls in system settings and rerolls persona", async ()
   const after = app.texts().find((t) => t.startsWith("#") && t.includes("手速 ×")) ?? "";
   expect(after.length).toBeGreaterThan(0);
   expect(after).not.toBe(before);
+  await app.waitFor("操作节奏（类似 AALC）");
+  await app.waitFor("截图间隔 (ms)");
+  await app.waitFor("点击间隔 (ms)");
+  await app.waitFor("鼠标按下时长 (ms)");
+});
+
+test("shows in-app update panel in settings", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:nav-settings-btn");
+  await app.press("更新与源配置");
+  await app.waitFor("关于与更新");
+  await app.waitFor("应用内更新");
+  await app.waitFor("检查更新");
+});
+
+test("switches between PC child session and MuMu emulator in settings", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:nav-settings-btn");
+  await app.waitFor("运行环境与设备");
+  await app.press("MuMu 模拟器");
+  await app.waitFor("模拟器实例");
+  await app.waitFor("连接");
+  await app.press("PC 子会话");
+  await app.waitFor("Windows 凭据");
+});
+
+test("renders 6x2 sinner formation editor inline, picks identity and ego, and validates strategy", async () => {
+  const app = await open("./App.tsx", WIDE);
+  await app.press("id:nav-teams-btn");
+  await app.waitFor("蜘蛛巢全家桶（普牢）");
+  await app.waitFor("游戏内 6×2 编队面板");
+  await app.waitFor("蜘蛛巢之刃");
+  await app.waitFor("罪孽供给");
+
+  // Open Identity picker for Ryoshu (#04) and pick base LCB identity
+  await app.press("id:sinner-id-btn-4");
+  await app.waitFor("选择人格 · 04 良秀");
+  await app.press("id:pick-identity-10401");
+  await app.press("id:picker-confirm-btn");
+  await app.waitFor("LCB 罪人");
+
+  // Open E.G.O picker for Yi Sang (#01) WAW slot (index 3)
+  await app.press("id:sinner-1-ego-3");
+  await app.waitFor("选择 E.G.O · 01 李箱 (WAW)");
+  await app.press("id:pick-ego-20108");
+  await app.press("id:picker-confirm-btn");
+
+  // Regenerate share code from current 6x2 panel
+  await app.press("id:generate-team-code-btn");
+  await app.waitFor("已生成编队码（132 字符）");
+
+  // Strategy config lives on the dedicated combat tab
+  await app.press("战斗策略");
+  await app.waitFor("内置战斗策略");
+
+  // Save edited team
+  await app.press("id:save-team-btn");
+  await app.waitFor("已保存 #01 蜘蛛巢全家桶（普牢）");
+});
+
+test("opens real built-in presets dialog and applies spiderweb exp preset", async () => {
+  const app = await open("./App.tsx", WIDE);
+  await app.press("id:nav-teams-btn");
+  await app.press("日常映射");
+  await app.waitFor("日常本按属性 / 星期配队");
+  await app.waitFor("经验采光（按属性）");
+  await app.waitFor("纽本采光（按星期）");
+  await app.press("id:preset-new-btn");
+  await app.waitFor("从内置预设新建（共 17 套）");
+  await app.press("id:preset-card-spiderweb_exp_lux");
+  await app.press("id:preset-apply-btn");
+  await app.waitFor("新建编队 #04");
+  await app.waitFor("已出战 8/12");
+  await app.press("id:decode-team-code-btn");
+  await app.waitFor("已解析 8 名出战罪人");
+});
+
+test("applies full 9-dimension preset, switches route/opening tabs, checks 15F ignoreShop, and runs JSON export/import", async () => {
+  const app = await open("./App.tsx", WIDE);
+  await app.press("id:nav-teams-btn");
+  await app.press("id:preset-new-btn");
+  await app.waitFor("从内置预设新建（共 17 套）");
+  await app.press("id:preset-card-hos_ryoshu_solo_hard");
+  await app.press("id:preset-apply-btn");
+  await app.waitFor("已出战 12/12");
+
+  // Route & Shop tab: route summary + 15F + dynamic F15 ignoreShop toggles
+  await app.press("路线商店");
+  await app.waitFor("逐层跳过商店（ignore_shop · 15 层）");
+  await app.waitFor("F15进");
+  await app.press("id:ignore-shop-f1");
+  await app.press("id:ignore-shop-f15");
+  await app.waitFor("F15跳");
+  await app.waitFor("商店禁用项（do_not_*，点击切换）");
+
+  // Opening tab: calibrated base cost + legacy estimate + observe gifts + JSON export/import
+  await app.press("开局准备");
+  await app.waitFor("西西弗的星之恩惠");
+  await app.waitFor("总消耗 900 点（旧估算）");
+  await app.waitFor("全部 3++");
+  await app.waitFor("待后端接入自动重开");
+  await app.waitFor("赤红纠缠的蜘蛛巢");
+  await app.press("id:team-json-export-btn");
+  const exportedText = app.texts().find((t) => t.startsWith("已导出当前编队（")) ?? "";
+  expect(exportedText.length).toBeGreaterThan(0);
+  await app.press("id:team-json-import-btn");
+  await app.waitFor("已校验并导入编队「小指良伪单通（困牢 15层 12人）」");
+});
+
+test("supports custom FIFO rotation ordering independent of team number and detects identity overlaps", () => {
+  const burn = TEAM_PRESETS.find((p) => p.id === "burn_glimpse_speed")!;
+  const bleed = TEAM_PRESETS.find((p) => p.id === "bloodfiend_bleed_mist")!;
+  const draftA = applyPresetToDraft(burn, 10);
+  const draftB = applyPresetToDraft(bleed, 11);
+  const fullJson = JSON.stringify({
+    version: 1,
+    teams: [
+      { ...draftA, id: "rot-a", number: 10, enabledInRotation: true },
+      { ...draftB, id: "rot-b", number: 11, enabledInRotation: true },
+    ],
+    rotationQueue: ["rot-b", "rot-a"],
+  });
+  const res = importTeamsJson(fullJson, "all");
+  expect(res.ok).toBe(true);
+  expect(orderedRotationTeams().map((t) => t.id)).toEqual(["rot-b", "rot-a"]);
+
+  rotateQueueOnce();
+  expect(orderedRotationTeams().map((t) => t.id)).toEqual(["rot-a", "rot-b"]);
+
+  moveRotationTeam("rot-b", -1);
+  expect(orderedRotationTeams().map((t) => t.id)).toEqual(["rot-b", "rot-a"]);
+
+  pinRotationTeamFirst("rot-a");
+  expect(orderedRotationTeams().map((t) => t.id)).toEqual(["rot-a", "rot-b"]);
+
+  const overlaps = rotationOverlaps();
+  expect(Array.isArray(overlaps)).toBe(true);
+
+  toggleTeamRotation("rot-b");
+  expect(orderedRotationTeams().map((t) => t.id)).toEqual(["rot-a"]);
+});
+
+test("switches stats views (runs/days/teams), opens run detail dialog, and confirms clear", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:nav-stats-btn");
+  await app.waitFor("通关率");
+  await app.waitFor("均值 / P50");
+  await app.waitFor("1–5 层平均耗时（含商店）");
+  await app.waitFor("每日统计");
+
+  await app.press("id:stats-run-row-r1");
+  await app.waitFor("总耗时 05:34");
+  await app.press("关闭");
+
+  await app.press("按天");
+  await app.waitFor("每日统计（最近 14 个游戏日）");
+  await app.press("按队伍");
+  await app.waitFor("队伍对比（基于当前筛选范围）");
+
+  await app.press("id:stats-clear-btn");
+  await app.waitFor("清空刷取统计记录？");
+  await app.press("取消");
+});
+
+test("validates all 17 presets, 14 routes, embedded team codes, strategies, and JSON codec", () => {
+  expect(TEAM_PRESETS.length).toBe(17);
+  expect(MIRROR_ROUTES.length).toBe(14);
+  expect(OBSERVE_GIFTS.length).toBe(12);
+  expect(OBSERVE_GIFTS.find((g) => g.key === "spiderweb_entangled_in_red")?.verified).toBe(true);
+  expect(BUILTIN_STRATEGIES.length).toBe(8);
+
+  const mirrorCount = TEAM_PRESETS.filter((p) => p.purpose === "mirror").length;
+  const dailyCount = TEAM_PRESETS.filter((p) => p.purpose === "luxcavation").length;
+  expect(mirrorCount).toBe(14);
+  expect(dailyCount).toBe(3);
+
+  const routeIds = new Set(MIRROR_ROUTES.map((r) => r.routeId));
+  for (const preset of TEAM_PRESETS) {
+    expect(routeIds.has(preset.routeId ?? "default")).toBe(true);
+    const draft = applyPresetToDraft(preset, 10);
+    expect(draft.loadouts.length).toBe(12);
+    expect(draft.mirror.ignoreShop.length).toBe(5);
+    expect(draft.mirror.starlightLevels.length).toBe(10);
+    const check = validateTeamForStrategy(draft.strategy.strategyId, draft.loadouts);
+    expect(check.errors.length).toBe(0);
+
+    if (preset.code) {
+      const decoded = decodeTeamCode(preset.code);
+      expect(decoded.loadouts.length).toBe(12);
+      const reencoded = encodeTeamCode(decoded.loadouts);
+      const redecoded = decodeTeamCode(reencoded);
+      expect(redecoded.loadouts).toEqual(decoded.loadouts);
+      expect(redecoded.deployedCount).toBe(decoded.deployedCount);
+    }
+  }
+
+  expect(() => decodeTeamCode("not-a-valid-team-code")).toThrow();
+
+  // Full 9-dimension preset assertion for burn_glimpse_speed
+  const burnPreset = TEAM_PRESETS.find((p) => p.id === "burn_glimpse_speed")!;
+  const burnDraft = applyPresetToDraft(burnPreset, 12);
+  expect(burnDraft.mirror.routeId).toBe("burn_glimpse_route");
+  expect(burnDraft.mirror.observeGifts.length).toBeGreaterThan(0);
+  expect(burnDraft.mirror.restartRuleHint.length).toBeGreaterThan(0);
+
+  // Single & full JSON round-trip and validation errors
+  const singleJson = exportTeamsJson("single", burnDraft);
+  const singleOk = importTeamsJson(singleJson, "single");
+  expect(singleOk.ok).toBe(true);
+
+  const snapshot = teams();
+  const allJson = exportTeamsJson("all");
+  const allOk = importTeamsJson(allJson, "all");
+  expect(allOk.ok).toBe(true);
+  expect(teams().length).toBe(snapshot.length);
+
+  expect(importTeamsJson("{bad json", "single").ok).toBe(false);
+  expect(
+    importTeamsJson(
+      JSON.stringify({ name: "bad", system: "poise", strategyId: "nope", loadouts: burnDraft.loadouts }),
+      "single",
+    ).ok,
+  ).toBe(false);
+  expect(
+    importTeamsJson(
+      JSON.stringify({
+        name: "bad-shop",
+        system: "poise",
+        strategyId: "standard_winrate",
+        loadouts: burnDraft.loadouts,
+        mirror: { ignoreShop: [0, 1] },
+      }),
+      "single",
+    ).ok,
+  ).toBe(false);
+  expect(
+    importTeamsJson(
+      JSON.stringify({
+        name: "bad-star",
+        system: "poise",
+        strategyId: "standard_winrate",
+        loadouts: burnDraft.loadouts,
+        mirror: { starlightLevels: [1, 2] },
+      }),
+      "single",
+    ).ok,
+  ).toBe(false);
+  expect(
+    importTeamsJson(
+      JSON.stringify([
+        { ...burnDraft, number: 5 },
+        { ...burnDraft, number: 5 },
+      ]),
+      "all",
+    ).ok,
+  ).toBe(false);
 });

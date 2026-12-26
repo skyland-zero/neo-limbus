@@ -3,6 +3,7 @@
   "id": "com.example.neolimbus",
   "version": "1.0.0",
   "build": 1,
+  "icon": "../assets/branding/app_icon_1024.png",
   "appearance": "light",
   "theme": {
     "cssVars": {
@@ -71,6 +72,18 @@
         "sidebar-ring": "#60A5FA"
       }
     }
+  },
+  "capabilities": {
+    "network": {
+      "hosts": ["127.0.0.1"],
+      "http": [
+        { "host": "127.0.0.1", "port": 60815 },
+        { "host": "127.0.0.1", "port": 60816 }
+      ]
+    },
+    "clipboard": true,
+    "picker": true,
+    "windows": true
   },
   "dependencies": {
     "neo-limbus-native": {

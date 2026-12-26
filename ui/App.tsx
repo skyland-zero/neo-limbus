@@ -17,6 +17,7 @@ import { TeamsPage } from "./src/components/TeamsPage";
 import { ThemePacksPage } from "./src/components/ThemePacksPage";
 import { TitleBarBar } from "./src/components/TitleBarBar";
 import { ToastHost } from "./src/components/ui";
+import { initAppUpdater } from "./src/updater";
 import {
   activePage,
   childStage,
@@ -167,6 +168,7 @@ function TabScene(props: { from: "left" | "right"; children?: JSX.Element }) {
 }
 
 function WorkbenchShell() {
+  initAppUpdater();
   const width = () => windowSize().width || 740;
   const compactSidebar = () => width() < 660;
   const wideSplit = () => width() >= WIDE_SPLIT_WIDTH;

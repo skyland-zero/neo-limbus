@@ -22,9 +22,140 @@ local function call_back_init_menu()
     return back_init_menu_mod.back_init_menu()
 end
 
+local function resolve_starlight_tier(available, observe_enabled, base_bonus)
+    local avail = tonumber(available)
+    if avail == nil or avail < 0 then
+        return "unknown", base_bonus, observe_enabled, false
+    end
+    local zero_bonus = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+    if observe_enabled and avail < 70 then
+        return "zero", zero_bonus, false, true
+    end
+    if observe_enabled and avail < 90 then
+        return "observe_only", zero_bonus, true, false
+    end
+    local bonus = {}
+    for i = 1, 10 do bonus[i] = (type(base_bonus) == "table" and tonumber(base_bonus[i])) or 0 end
+    if avail >= 130 then
+        if bonus[8] == 0 then bonus[8] = 1 end
+        return "boosted", bonus, observe_enabled, false
+    end
+    return "sustainable", bonus, observe_enabled, false
+end
+
+local function save_full_debug(tag)
+    if type(Auto.save_debug_crop) ~= "function" then return end
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local ok, path = pcall(Auto.save_debug_crop, tag, { 0, 0, w, h })
+    if not ok then
+        if util.is_cancel(path) then error(path, 0) end
+        return
+    end
+    if path then
+        log.info("已保存诊断截图: " .. tostring(path))
+    end
+end
+
+local function ocr_number_in_crop(crop)
+    local ok, res = pcall(function()
+        return Auto.ocr_canvas({ crop = crop, invert = false })
+    end)
+    if not ok then
+        if util.is_cancel(res) then error(res, 0) end
+        return nil
+    end
+    local text = ""
+    if type(res) == "table" then
+        text = table.concat(res.txts or res, " ")
+    end
+    local digits = string.match(util.to_ascii_digits(text), "(%d+)")
+    return digits and tonumber(digits) or nil
+end
+
+local function read_starlight_pair()
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local owned_crop = {
+        math.floor(w * 0.620), math.floor(h * 0.025),
+        math.floor(w * 0.700), math.floor(h * 0.090),
+    }
+    local avail_crop = {
+        math.floor(w * 0.760), math.floor(h * 0.025),
+        math.floor(w * 0.830), math.floor(h * 0.090),
+    }
+    return ocr_number_in_crop(owned_crop), ocr_number_in_crop(avail_crop)
+end
+
+local function read_current_starlight(coins_pos)
+    local _, avail = read_starlight_pair()
+    if avail ~= nil then return avail end
+    if type(coins_pos) ~= "table" or #coins_pos < 2 then return nil end
+    local scale = cfg.set_win_size / 1440
+    local crop = {
+        math.max(0, math.floor(coins_pos[1] - 285 * scale)),
+        math.max(0, math.floor(coins_pos[2] - 48 * scale)),
+        math.max(0, math.floor(coins_pos[1] - 110 * scale)),
+        math.max(0, math.floor(coins_pos[2] + 30 * scale)),
+    }
+    return ocr_number_in_crop(crop)
+end
+
 local function enter_mir_with_star(self)
     local coins = Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { model = "normal" })
     local scale = cfg.set_win_size / 1440
+    local owned_start, avail_start = read_starlight_pair()
+    if avail_start == nil then
+        avail_start = read_current_starlight(coins)
+    end
+    log.info(string.format(
+        "[starlight] 初始星光 拥有=%s 可用=%s require_spiderweb=%s",
+        tostring(owned_start), tostring(avail_start), tostring(self.require_spiderweb)
+    ))
+    if self.require_spiderweb and owned_start ~= nil and owned_start < 70 then
+        save_full_debug("starlight_owned_insufficient")
+        error(core.cannotOperateGameError(string.format(
+            "拥有星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
+            owned_start
+        )), 0)
+    end
+    if util.is_enabled(self.starlight_auto_tier) then
+        local avail = avail_start or owned_start
+        local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
+            avail, util.is_enabled(self.observe_ego_gift), self.opening_bonus
+        )
+        if tier ~= "unknown" then
+            if self.require_spiderweb and tier == "zero" then
+                save_full_debug("starlight_auto_tier_blocked")
+                error(core.cannotOperateGameError(string.format(
+                    "[starlight_auto_tier] 星光=%s(<70)，但配置要求必须获取「赤红纠缠的蜘蛛巢」，已中止任务",
+                    tostring(avail)
+                )), 0)
+            end
+            self.opening_bonus = next_bonus
+            self.observe_ego_gift = next_obs
+            if tier == "zero" then
+                self.use_starlight = false
+            end
+            if downgrade_solo and self.defense_for_solo then
+                log.warning(string.format(
+                    "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：关闭观测并停用伪单通献祭改全员平推",
+                    tostring(avail)
+                ))
+                self.defense_for_solo = false
+                self.defense_for_solo_state = nil
+            else
+                log.info(string.format(
+                    "[starlight_auto_tier] 星光=%s -> 档位=%s obs=%s bonus=[%s]",
+                    tostring(avail), tier, tostring(next_obs), table.concat(next_bonus, ",")
+                ))
+            end
+        end
+    end
+    if type(coins) ~= "table" or #coins < 2 then
+        save_full_debug("starlight_coins_missing")
+        error(core.cannotOperateGameError("未找到星光界面coins锚点，无法选择初始恩惠"), 0)
+    end
     local first_starlight = { coins[1] - 1800 * scale, coins[2] + 300 * scale }
     local starlights_X = {}
     local starlights_Y = {}
@@ -35,6 +166,7 @@ local function enter_mir_with_star(self)
     end
 
     local loop_count = 30
+    local bonus_applied = false
     Auto.set_model("clam")
 
     local function step()
@@ -72,31 +204,55 @@ local function enter_mir_with_star(self)
                 level_plusplus_count = level_plusplus_count + 1
             end
         end
-        if level_count == bonus_num then
-            Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
-        elseif level_plus_count == bonus_num then
-            Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
-            Auto.click_element("mirror/road_to_mir/dreaming_star/level_one_bonus_assets.png")
-        elseif level_plusplus_count == bonus_num then
-            Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
-            Auto.click_element("mirror/road_to_mir/dreaming_star/level_two_bonus_assets.png")
-        else
-            for i = 1, bonus_num do
-                local v = opening_bonus[i]
-                if v >= 1 then
-                    Auto.mouse_action_with_pos({ starlights_X[i], starlights_Y[i] })
+        if not bonus_applied and bonus_num > 0 then
+            if level_count == bonus_num then
+                Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
+                bonus_applied = true
+            elseif level_plus_count == bonus_num then
+                Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
+                Auto.click_element("mirror/road_to_mir/dreaming_star/level_one_bonus_assets.png")
+                bonus_applied = true
+            elseif level_plusplus_count == bonus_num then
+                Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
+                Auto.click_element("mirror/road_to_mir/dreaming_star/level_two_bonus_assets.png")
+                bonus_applied = true
+            else
+                for i = 1, bonus_num do
+                    local v = opening_bonus[i]
+                    if v >= 1 then
+                        Auto.mouse_action_with_pos({ starlights_X[i], starlights_Y[i] })
+                    end
+                    if v == 2 then
+                        Auto.mouse_action_with_pos({ starlights_X[i] - 80 * scale, starlights_Y[i] + 320 * scale })
+                    elseif v == 3 then
+                        Auto.mouse_action_with_pos({ starlights_X[i] + 80 * scale, starlights_Y[i] + 320 * scale })
+                    end
                 end
-                if v == 2 then
-                    Auto.mouse_action_with_pos({ starlights_X[i] - 80 * scale, starlights_Y[i] + 320 * scale })
-                elseif v == 3 then
-                    Auto.mouse_action_with_pos({ starlights_X[i] + 80 * scale, starlights_Y[i] + 320 * scale })
-                end
+                bonus_applied = true
             end
         end
 
-        if Auto.click_element("mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png") then
-            Auto.sleep(0.5)
-            return "continue"
+        if Auto.find_element("mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png") then
+            if self.require_spiderweb then
+                Auto.sleep(0.3)
+                Auto.take_screenshot()
+                local owned_now, avail_now = read_starlight_pair()
+                log.info(string.format(
+                    "[starlight] 点击完成前校验 拥有=%s 可用=%s",
+                    tostring(owned_now), tostring(avail_now)
+                ))
+                if avail_now ~= nil and avail_now < 70 then
+                    save_full_debug("starlight_avail_insufficient")
+                    error(core.cannotOperateGameError(string.format(
+                        "选择恩惠后可用星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
+                        avail_now
+                    )), 0)
+                end
+            end
+            if Auto.click_element("mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png") then
+                Auto.sleep(0.5)
+                return "continue"
+            end
         end
 
         if call_retry() == false then
@@ -132,6 +288,9 @@ local function enter_mir_with_star(self)
     end
 end
 M.enter_mir_with_star = enter_mir_with_star
+M.resolve_starlight_tier = resolve_starlight_tier
+M.read_current_starlight = read_current_starlight
+M.read_starlight_pair = read_starlight_pair
 
 local function _click_init_gift_row(self, gift_id)
     -- 锚点兜底：以确认按钮为锚点，按实测偏移点选饰品行（随分辨率缩放）
@@ -192,14 +351,27 @@ local function select_init_ego_gift(self)
             return "continue"
         end
 
+        local want_observe = util.is_enabled(self.observe_ego_gift)
+            and type(self.observe_ego_gift_selected) == "table"
+            and #self.observe_ego_gift_selected > 0
+
         -- 如果未启用观测或启用了但未选择饰品，关闭观测饰品按钮
-        if not self.observe_ego_gift or type(self.observe_ego_gift_selected) ~= "table" or #self.observe_ego_gift_selected == 0 then
+        if not want_observe then
             Auto.click_element("mirror/road_to_mir/activate_gift_search_on_assets.png")
         end
         -- 如果已经进入观测饰品页面,则跳过初始EGO选择
-        if Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png")
-            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
+        if Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
             or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox }) then
+            log.info("初始饰品页已进入观测EGO饰品界面")
+            return "break"
+        end
+        if Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png") then
+            if self.require_spiderweb and not self.spiderweb_confirmed then
+                save_full_debug("init_gift_skipped_observe")
+                error(core.cannotOperateGameError(
+                    "未进入观测饰品界面即进入主题包，未能获取必需饰品「赤红纠缠的蜘蛛巢」，已中止任务"
+                ), 0)
+            end
             return "break"
         end
 
@@ -240,12 +412,39 @@ local function select_init_ego_gift(self)
             end
         end
 
-        -- 如果选择观测饰品且选择了饰品，则开启观测饰品按钮
-        if self.observe_ego_gift and type(self.observe_ego_gift_selected) == "table" and #self.observe_ego_gift_selected > 0 then
-            Auto.click_element("mirror/road_to_mir/activate_gift_search_off_assets.png")
+        -- 如果选择观测饰品且选择了饰品，则必须确认观测开关已处于 ON 状态才允许点击确认进入
+        if want_observe then
+            local observe_on = Auto.find_element("mirror/road_to_mir/activate_gift_search_on_assets.png", { threshold = 0.78 })
+            if not observe_on then
+                local clicked_off = Auto.click_element("mirror/road_to_mir/activate_gift_search_off_assets.png", { threshold = 0.75 })
+                log.info(string.format(
+                    "初始饰品页：饰品观测尚未开启，尝试点击开启 clicked_off=%s (剩余重试=%d)",
+                    tostring(clicked_off), loop_count
+                ))
+                if clicked_off then
+                    Auto.sleep(0.45)
+                    Auto.take_screenshot()
+                    observe_on = Auto.find_element("mirror/road_to_mir/activate_gift_search_on_assets.png", { threshold = 0.78 })
+                end
+            end
+            if not observe_on then
+                if loop_count < 0 then
+                    save_full_debug("init_gift_observe_toggle_failed")
+                    if self.require_spiderweb then
+                        error(core.cannotOperateGameError(
+                            "初始饰品页未能开启饰品观测开关(可能星光不足70或按钮未匹配)，无法获取「赤红纠缠的蜘蛛巢」，已中止任务"
+                        ), 0)
+                    end
+                    log.error("无法开启饰品观测开关，尝试回到初始界面")
+                    call_back_init_menu()
+                    return "break"
+                end
+                return "continue"
+            end
         end
 
         if Auto.click_element("mirror/road_to_mir/select_init_ego_gifts_confirm_assets.png") then
+            log.info(string.format("初始饰品页点击确认 (want_observe=%s)", tostring(want_observe)))
             Auto.sleep(1)
             return "continue"
         end
@@ -254,6 +453,12 @@ local function select_init_ego_gift(self)
             return "false"
         end
         if loop_count < 0 then
+            save_full_debug("init_gift_loop_timeout")
+            if self.require_spiderweb then
+                error(core.cannotOperateGameError(
+                    "初始饰品页超时未完成，未能进入观测获取「赤红纠缠的蜘蛛巢」，已中止任务"
+                ), 0)
+            end
             log.error("无法进入镜牢,尝试回到初始界面")
             call_back_init_menu()
             return "break"

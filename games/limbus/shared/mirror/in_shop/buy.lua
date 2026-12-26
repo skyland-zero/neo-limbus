@@ -69,19 +69,19 @@ local function re_sort_points(points)
 end
 
 function Shop:ego_gift_to_power_up()
-    local loop_count = 30
+    local loop_count = 18
     Auto.set_model("clam")
+    Auto.mouse_to_blank()
     while true do
         -- 自动截图
         if Auto.take_screenshot() ~= nil then
-            Auto.mouse_to_blank()
             if Auto.click_element("mirror/shop/power_up_assets.png") then
                 Auto.mouse_to_blank()
-                Auto.sleep(0.5)
+                Auto.sleep(0.22)
                 if Auto.click_element("mirror/shop/power_up_confirm_assets.png", { take_screenshot = true }) == false then
                     return true
                 end
-                Auto.sleep(3)
+                Auto.sleep(0.8)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
                 end
@@ -89,26 +89,33 @@ function Shop:ego_gift_to_power_up()
             if Auto.find_element("mirror/shop/power_up_confirm_assets.png") then
                 return false
             end
+            -- 经费不足时确认按钮为灰色禁用态，适度放宽阈值尽快退出避免空转
+            if loop_count < 15 and Auto.find_element("mirror/shop/power_up_confirm_assets.png", { threshold = 0.65 }) then
+                return false
+            end
             loop_count = loop_count - 1
-            if loop_count < 20 then
+            if loop_count < 12 then
                 Auto.set_model("normal")
             end
-            if loop_count < 10 then
+            if loop_count < 6 then
                 Auto.set_model("aggressive")
             end
             if loop_count < 0 then
                 log.error("无法升级ego饰品")
-                break
+                return false
             end
         end
     end
 end
 
 function Shop:buy_gifts()
-    log.debug("开始执行饰品购买模块")
+    Auto.set_model("clam")
+    log.info("[shop:buy] 开始执行饰品购买 (sys=" .. tostring(self.system) .. ")")
     local keyword_refresh_count = 0
     local normal_refresh_count = 0
     local complete_count = 0
+    local max_iters = 12
+    local iter = 0
 
     local function buy_system_gifts(system_name, take_screenshot)
         local system_gift = Auto.find_element(
@@ -119,30 +126,40 @@ function Shop:buy_gifts()
                 take_screenshot = take_screenshot == true,
             }
         )
+        local raw_n = type(system_gift) == "table" and #system_gift or 0
         system_gift = sort_points(system_gift, complete_count)
+        local miss_streak = 0
+        log.info(string.format("[shop:buy] 扫描 %s 饰品: 命中=%d 待购=%d 已购=%d", tostring(system_name), raw_n, #system_gift, complete_count))
         while #system_gift > 0 do
+            if miss_streak >= 2 then
+                log.info("[shop:buy] 连续2次未见到可购买按钮(可能经费不足)，提前结束本轮扫购")
+                break
+            end
             local gift = table.remove(system_gift, 1)
             Auto.mouse_action_with_pos({ gift[1], gift[2] }, { offset = true })
-            Auto.sleep(1)
+            Auto.sleep(0.22)
             while Auto.take_screenshot() == nil do end
             if self.system == "bleed" and not is_enabled(cfg.not_skip_whitegossypium) then
                 if Auto.find_language_text("白棉花", { "white", "gossypium" }, nil, { all_text = true }) then
-                    Auto.mouse_click_blank({ times = 2 })
+                    Auto.mouse_click_blank({ times = 1 })
                 end
-                Auto.sleep(1)
+                Auto.sleep(0.22)
             end
             if Auto.click_element("mirror/shop/purchase_assets.png", { take_screenshot = true }) then
-                Auto.sleep(1)
+                Auto.sleep(0.3)
                 Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png", { take_screenshot = true })
                 complete_count = complete_count + 1
+                miss_streak = 0
+                log.info(string.format("[shop:buy] 购买 %s 饰品成功 (累计=%d)", tostring(system_name), complete_count))
                 system_gift = re_sort_points(system_gift)
-                Auto.mouse_click_blank({ times = 3 })
+                Auto.mouse_click_blank({ times = 1 })
             else
+                miss_streak = miss_streak + 1
                 if Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png", { take_screenshot = true }) then
-                    Auto.sleep(0.5)
+                    Auto.sleep(0.2)
                 end
-                Auto.mouse_click_blank({ times = 3 })
-                Auto.sleep(1)
+                Auto.mouse_click_blank({ times = 1 })
+                Auto.sleep(0.22)
             end
         end
     end
@@ -176,11 +193,11 @@ function Shop:buy_gifts()
                             Auto.click_element(commodity, { threshold = 0.85 })
                         end
                         if buy_chance <= 0 then
-                            Auto.mouse_click_blank({ times = 3 })
+                            Auto.mouse_click_blank({ times = 1 })
                             break
                         end
                     end
-                    Auto.sleep(1)
+                    Auto.sleep(0.3)
                     Auto.click_element(
                         "mirror/road_in_mir/ego_gift_get_confirm_assets.png",
                         { take_screenshot = true }
@@ -195,10 +212,10 @@ function Shop:buy_gifts()
             if (shopping_strategy == false)
                 or (is_enabled(shopping_strategy) and in_list({ 1, 3, 4 }, strategy_select)) then
                 if Auto.click_element("mirror/shop/level_IV_to_buy.png", { threshold = 0.82 }) then
-                    Auto.sleep(1)
+                    Auto.sleep(0.22)
                     while Auto.take_screenshot() == nil do end
                     if Auto.click_element("mirror/shop/purchase_assets.png") then
-                        Auto.sleep(1)
+                        Auto.sleep(0.3)
                         while Auto.take_screenshot() == nil do end
                         if retry_mod.retry() == false then
                             error(RestartGame, 0)
@@ -212,9 +229,9 @@ function Shop:buy_gifts()
                 end
 
                 if Auto.click_element("mirror/shop/level_III_to_buy.png", { threshold = 0.82 }) then
-                    Auto.sleep(1)
+                    Auto.sleep(0.22)
                     if Auto.click_element("mirror/shop/purchase_assets.png", { take_screenshot = true }) then
-                        Auto.sleep(1)
+                        Auto.sleep(0.3)
                         if retry_mod.retry() == false then
                             error(RestartGame, 0)
                         end
@@ -239,7 +256,8 @@ function Shop:buy_gifts()
         end
 
         if is_enabled(self.second_system) and is_enabled(self.second_system_action[2]) then
-            if self.second_system_setting == 1 or (self.second_system_setting == 0 and self.fuse_IV == true) then
+            local floor_ok = (tonumber(self.current_floor) or 1) >= (tonumber(self.second_system_start_floor) or 0)
+            if floor_ok and (self.second_system_setting == 1 or (self.second_system_setting == 0 and self.fuse_IV == true)) then
                 buy_system_gifts(self.second_system_select, false)
             end
         end
@@ -249,18 +267,26 @@ function Shop:buy_gifts()
         end
 
         local my_remaining_money = self:_get_cost()
+        log.info(string.format(
+            "[shop:buy] 轮次=%d 剩余经费=%s 已购=%d 关键词刷新=%d/%d 普通刷新=%d/%d",
+            iter, tostring(my_remaining_money), complete_count,
+            keyword_refresh_count, tonumber(self.max_keyword_refresh) or 0,
+            normal_refresh_count, tonumber(self.max_normal_refresh) or 0
+        ))
 
         if my_remaining_money < 0 then
             log.warning("无法读取剩余金钱，跳过本次刷新")
         elseif keyword_refresh_count < self.max_keyword_refresh and my_remaining_money >= 300 then
-            Auto.mouse_click_blank({ times = 3 })
+            if not Auto.find_element("mirror/shop/shop_coins_assets.png") then
+                Auto.mouse_click_blank({ times = 1 })
+            end
             if Auto.click_element("mirror/shop/refresh_keyword_assets.png") then
-                Auto.sleep(1)
+                Auto.sleep(0.22)
                 Auto.click_element(
                     "mirror/shop/keyword/keyword_" .. self.system .. ".png",
                     { take_screenshot = true }
                 )
-                Auto.sleep(0.5)
+                Auto.sleep(0.18)
                 Auto.click_element("mirror/shop/refresh_keyword_confirm_assets.png")
                 for _ = 1, 3 do
                     if Auto.find_element(
@@ -268,12 +294,12 @@ function Shop:buy_gifts()
                         { take_screenshot = true }
                     ) then
                         log.debug("关键词刷新确认未生效，重试中")
-                        Auto.sleep(0.5)
+                        Auto.sleep(0.22)
                         Auto.click_element(
                             "mirror/shop/keyword/keyword_" .. self.system .. ".png",
                             { take_screenshot = true }
                         )
-                        Auto.sleep(0.5)
+                        Auto.sleep(0.18)
                         Auto.click_element(
                             "mirror/shop/refresh_keyword_confirm_assets.png",
                             { take_screenshot = true }
@@ -284,7 +310,7 @@ function Shop:buy_gifts()
                 end
                 keyword_refresh_count = keyword_refresh_count + 1
                 Auto.mouse_click_blank()
-                Auto.sleep(3)
+                Auto.sleep(1.0)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
                 end
@@ -296,10 +322,12 @@ function Shop:buy_gifts()
         end
 
         if normal_refresh_count < self.max_normal_refresh and my_remaining_money >= 200 then
-            Auto.mouse_click_blank({ times = 3 })
+            if not Auto.find_element("mirror/shop/shop_coins_assets.png") then
+                Auto.mouse_click_blank({ times = 1 })
+            end
             if Auto.click_element("mirror/shop/refresh_assets.png") then
                 normal_refresh_count = normal_refresh_count + 1
-                Auto.sleep(3)
+                Auto.sleep(1.0)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
                 end
@@ -313,10 +341,14 @@ function Shop:buy_gifts()
         return "break"
     end
 
-    while true do
+    while iter < max_iters do
+        iter = iter + 1
         local action = loop_iteration()
         if action == "break" then
             break
         end
+    end
+    if iter >= max_iters then
+        log.warning("[shop:buy] 达到最大购买循环次数 " .. tostring(max_iters) .. "，强制退出购买阶段")
     end
 end

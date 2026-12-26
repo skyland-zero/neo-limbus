@@ -1,13 +1,17 @@
-import { LayoutAnimation, Text, View, type JSX } from "nsh";
+import { Image, LayoutAnimation, Text, View, type JSX } from "nsh";
 import { Button, Popover, TitleBar } from "nsh/base";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
+import appIcon from "../../assets/app_icon.png";
 import {
   activePage,
   childSessionId,
   childStage,
   colorSchemePref,
+  connectSelectedDevice,
   dataMode,
+  deviceConnecting,
   devicePopoverOpen,
+  deviceTargetMode,
   hasSavedCred,
   logoffChild,
   manualMode,
@@ -15,7 +19,11 @@ import {
   openViewer,
   parkViewer,
   quitViewer,
+  refreshDevices,
   savedUser,
+  selectDeviceTargetMode,
+  selectedDeviceInfo,
+  selectedDeviceSerial,
   selectHome,
   selectSettings,
   selectStats,
@@ -90,6 +98,13 @@ export function TitleBarBar(props: { compactSidebar: () => boolean }) {
   };
 
   const statusText = () => {
+    if (deviceTargetMode() !== "pc") {
+      const info = selectedDeviceInfo();
+      const label = selectedDeviceSerial().startsWith("mumu:")
+        ? `MuMu #${selectedDeviceSerial().slice("mumu:".length)}`
+        : selectedDeviceSerial();
+      return info?.current ? `${label} · 已连接` : `${label} · 未连接`;
+    }
     if (childStage() === "connected") {
       return viewMode() === "parked"
         ? `Session ${childSessionId() ?? "-"} · 已隐藏`
@@ -102,6 +117,12 @@ export function TitleBarBar(props: { compactSidebar: () => boolean }) {
     <BarContainer>
       {/* Left cluster: brand + mock badge + sidebar toggle + narrow select */}
       <View class="flex-row items-center gap-1.5 min-w-0">
+        <Image
+          src={appIcon}
+          class="w-[20px] h-[20px] shrink-0"
+          style={{ objectFit: "contain" }}
+          fadeDuration={0}
+        />
         <Text class="text-[14px] leading-[20px] font-semibold tracking-[0.02em] text-foreground shrink-0">
           Neo Limbus
         </Text>
@@ -169,13 +190,17 @@ export function TitleBarBar(props: { compactSidebar: () => boolean }) {
             >
               <View
                 class={`size-2 rounded-full ${
-                  childStage() === "connected"
-                    ? viewMode() === "parked"
-                      ? "bg-[#F59E0B]"
-                      : "bg-[#16A34A]"
-                    : childStage() === "error" || childStage() === "logoff_failed"
-                      ? "bg-[#DC2626]"
+                  deviceTargetMode() !== "pc"
+                    ? selectedDeviceInfo()?.current
+                      ? "bg-[#16A34A]"
                       : "bg-[#94A3B8]"
+                    : childStage() === "connected"
+                      ? viewMode() === "parked"
+                        ? "bg-[#F59E0B]"
+                        : "bg-[#16A34A]"
+                      : childStage() === "error" || childStage() === "logoff_failed"
+                        ? "bg-[#DC2626]"
+                        : "bg-[#94A3B8]"
                 }`}
               />
               <Text
@@ -190,68 +215,126 @@ export function TitleBarBar(props: { compactSidebar: () => boolean }) {
         >
           <View class="flex-row items-center justify-between pb-2 border-b border-border">
             <Text class="text-[14px] leading-[20px] font-semibold text-foreground">
-              子会话与远程窗口
+              {deviceTargetMode() === "pc" ? "子会话与远程窗口" : "模拟器设备"}
             </Text>
             <StatusBadge
-              text={STAGE_LABEL[childStage()] ?? childStage()}
-              tone={stageTone(childStage())}
+              text={
+                deviceTargetMode() === "pc"
+                  ? (STAGE_LABEL[childStage()] ?? childStage())
+                  : selectedDeviceInfo()?.current
+                    ? "已连接"
+                    : "未连接"
+              }
+              tone={
+                deviceTargetMode() === "pc"
+                  ? stageTone(childStage())
+                  : selectedDeviceInfo()?.current
+                    ? "ok"
+                    : "neutral"
+              }
             />
           </View>
 
-          <View class="gap-1">
-            <Text class="text-[12px] leading-[16px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              {`分辨率 1920×1080 · Session: ${childSessionId() ?? "-"}`}
-            </Text>
-            <Text class="text-[12px] leading-[16px] text-muted-foreground">
-              {`凭据：${hasSavedCred() ? `已保存（${savedUser() || "-"}）` : "未保存"}`}
-            </Text>
-          </View>
-
-          <View class="flex-row flex-wrap items-center gap-1.5">
+          <View class="flex-row items-center justify-between gap-1.5">
             <ActionButton
-              label={viewMode() === "parked" ? "恢复窗口" : "打开远程"}
+              label="PC 子会话"
               size="xs"
-              variant="primary"
-              onPress={() => {
-                openViewer();
-                devicePopoverOpen.set(false);
-              }}
-            />
-            <ActionButton label="隐藏" size="xs" variant="outline" onPress={() => parkViewer()} />
-            <ActionButton label="退出远程" size="xs" variant="outline" onPress={() => quitViewer()} />
-          </View>
-
-          <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-border">
-            <Text class="text-[12px] leading-[16px] text-foreground">手动操作（接管键鼠）</Text>
-            <MiniSwitch
-              testID="popover-manual-switch"
-              label="手动操作"
-              checked={manualMode()}
-              onChange={(c) => setManualMode(c)}
-            />
-          </View>
-
-          <View class="flex-row items-center justify-between gap-2 pt-1">
-            <ActionButton
-              label="凭据连接…"
-              size="xs"
-              variant="secondary"
-              onPress={() => {
-                devicePopoverOpen.set(false);
-                openCredsDialog();
-              }}
+              variant={deviceTargetMode() === "pc" ? "primary" : "outline"}
+              onPress={() => selectDeviceTargetMode("pc")}
             />
             <ActionButton
-              label="注销子会话"
+              label="MuMu 模拟器"
               size="xs"
-              variant="ghost"
-              textClass="text-destructive"
-              onPress={() => {
-                devicePopoverOpen.set(false);
-                logoffChild();
-              }}
+              variant={deviceTargetMode() !== "pc" ? "primary" : "outline"}
+              onPress={() => selectDeviceTargetMode("mumu")}
             />
           </View>
+
+          <If
+            when={deviceTargetMode() === "pc"}
+            else={
+              <>
+                <View class="gap-1">
+                  <Text class="text-[12px] leading-[16px] text-muted-foreground">
+                    {`当前实例：${selectedDeviceInfo()?.name || selectedDeviceSerial()}`}
+                  </Text>
+                  <Text class="text-[12px] leading-[16px] text-muted-foreground">
+                    模拟器模式下无需打开 RDP 远程窗口，游戏语言与主题自动识别。
+                  </Text>
+                </View>
+                <View class="flex-row flex-wrap items-center gap-1.5">
+                  <ActionButton
+                    label={deviceConnecting() ? "连接中…" : "连接模拟器"}
+                    size="xs"
+                    variant="primary"
+                    disabled={deviceConnecting()}
+                    onPress={() => void connectSelectedDevice()}
+                  />
+                  <ActionButton
+                    label="刷新设备"
+                    size="xs"
+                    variant="outline"
+                    onPress={() => void refreshDevices()}
+                  />
+                </View>
+              </>
+            }
+          >
+            <View class="gap-1">
+              <Text class="text-[12px] leading-[16px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`分辨率 1920×1080 · Session: ${childSessionId() ?? "-"}`}
+              </Text>
+              <Text class="text-[12px] leading-[16px] text-muted-foreground">
+                {`凭据：${hasSavedCred() ? `已保存（${savedUser() || "-"}）` : "未保存"}`}
+              </Text>
+            </View>
+
+            <View class="flex-row flex-wrap items-center gap-1.5">
+              <ActionButton
+                label={viewMode() === "parked" ? "恢复窗口" : "打开远程"}
+                size="xs"
+                variant="primary"
+                onPress={() => {
+                  openViewer();
+                  devicePopoverOpen.set(false);
+                }}
+              />
+              <ActionButton label="隐藏" size="xs" variant="outline" onPress={() => parkViewer()} />
+              <ActionButton label="退出远程" size="xs" variant="outline" onPress={() => quitViewer()} />
+            </View>
+
+            <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-border">
+              <Text class="text-[12px] leading-[16px] text-foreground">手动操作（接管键鼠）</Text>
+              <MiniSwitch
+                testID="popover-manual-switch"
+                label="手动操作"
+                checked={manualMode()}
+                onChange={(c) => setManualMode(c)}
+              />
+            </View>
+
+            <View class="flex-row items-center justify-between gap-2 pt-1">
+              <ActionButton
+                label="凭据连接…"
+                size="xs"
+                variant="secondary"
+                onPress={() => {
+                  devicePopoverOpen.set(false);
+                  openCredsDialog();
+                }}
+              />
+              <ActionButton
+                label="注销子会话"
+                size="xs"
+                variant="ghost"
+                textClass="text-destructive"
+                onPress={() => {
+                  devicePopoverOpen.set(false);
+                  logoffChild();
+                }}
+              />
+            </View>
+          </If>
         </Popover>
 
         <ActionButton

@@ -448,6 +448,10 @@ local function _run_reward_phase(self, run_start_time)
     end
     self:_log_floor_time(end_time, self.floor)
 
+    if type(self._build_stat_payload) == "function" and type(Auto.record_stat) == "function" then
+        Auto.record_stat(self:_build_stat_payload("cleared", self.theme_pack_timing_start_count == 5, elapsed_time, 0))
+    end
+
     -- 输出战斗总时间
     core.to_log_with_time("此次镜牢在战斗", self.battle_total_time)
 

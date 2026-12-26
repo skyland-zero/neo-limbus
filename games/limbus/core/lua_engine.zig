@@ -221,7 +221,21 @@ fn readOptionalFirstFile(alloc: std.mem.Allocator, io: std.Io, paths: []const []
     return &.{};
 }
 
-fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) ![]u8 {
+fn writeLuaStringLit(w: *std.Io.Writer, s: []const u8) !void {
+    try w.writeByte('"');
+    for (s) |ch| {
+        switch (ch) {
+            '\\' => try w.writeAll("\\\\"),
+            '"' => try w.writeAll("\\\""),
+            '\n' => try w.writeAll("\\n"),
+            '\r' => try w.writeAll("\\r"),
+            else => try w.writeByte(ch),
+        }
+    }
+    try w.writeByte('"');
+}
+
+fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8, limbus_engine: *engine_mod.Engine) ![]u8 {
     const rpc_addr = @intFromPtr(&bindings.hostRpc);
     const json_new = try std.fs.path.join(alloc, &.{ game_dir, "shared", "runtime", "json.lua" });
     defer alloc.free(json_new);
@@ -319,6 +333,35 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) !
         "if not cfg.get_value_or_default then cfg.get_value_or_default = __cfg_get end\n" ++
         "if not cfg.set_value then cfg.set_value = __cfg_set end\n",
     );
+    if (limbus_engine.default_screenshot_interval_ms) |ms| {
+        try bw.print("rawset(cfg, 'screenshot_interval', {d:.3})\n", .{@as(f64, @floatFromInt(ms)) / 1000.0});
+    }
+    if (limbus_engine.default_mouse_action_interval_ms) |ms| {
+        try bw.print("rawset(cfg, 'mouse_action_interval', {d:.3})\n", .{@as(f64, @floatFromInt(ms)) / 1000.0});
+    }
+    if (limbus_engine.default_mouse_down_duration_ms) |ms| {
+        try bw.print("rawset(cfg, 'mouse_down_duration', {d:.3})\n", .{@as(f64, @floatFromInt(ms)) / 1000.0});
+    }
+    switch (limbus_engine.target_mode) {
+        .pc => try bw.writeAll("rawset(cfg, 'simulator', false)\n"),
+        .mumu => try bw.print(
+            "rawset(cfg, 'simulator', true)\n" ++
+                "rawset(cfg, 'simulator_type', 0)\n" ++
+                "rawset(cfg, 'mumu_instance_number', {d})\n" ++
+                "rawset(cfg, 'simulator_host', '127.0.0.1')\n" ++
+                "rawset(cfg, 'simulator_port', 0)\n",
+            .{limbus_engine.target_mumu_index},
+        ),
+        .adb => {
+            try bw.writeAll(
+                "rawset(cfg, 'simulator', true)\n" ++
+                    "rawset(cfg, 'simulator_type', 1)\n" ++
+                    "rawset(cfg, 'simulator_host', ",
+            );
+            try writeLuaStringLit(bw, limbus_engine.targetHost());
+            try bw.print(")\nrawset(cfg, 'simulator_port', {d})\n", .{limbus_engine.target_port});
+        },
+    }
     return aw.toOwnedSlice();
 }
 
@@ -351,7 +394,7 @@ pub fn runTask(
     };
     defer allocator.free(src);
 
-    const boot = writeRpcPrelude(allocator, io, game_dir) catch return .fault;
+    const boot = writeRpcPrelude(allocator, io, game_dir, limbus_engine) catch return .fault;
     defer allocator.free(boot);
 
     // Pass host opaque = TaskHost for call_fn, and also via VM_HOST for bootstrap HOST.
@@ -432,27 +475,22 @@ pub fn runTask(
     } else |_| {}
 
     var last_reload_check_ns: i96 = std.Io.Timestamp.now(io, .awake).toNanoseconds();
+    var reload_notified = false;
     while (true) {
         if (ctx.isCancelled()) {
             _ = vm.call("stop");
             return .cancelled;
         }
-        // Throttle hot-reload statFile check to 1 Hz (was 50 Hz).
+        // Throttle dist change check to 1 Hz. Do not call vm.reload mid-task because
+        // neo_task_runner holds the active coroutine in a closure (reloading replaces
+        // step() with a fresh co=nil closure and stalls the running task).
         const now_ns = std.Io.Timestamp.now(io, .awake).toNanoseconds();
-        if (now_ns - last_reload_check_ns >= 1_000_000_000) {
+        if (!reload_notified and now_ns - last_reload_check_ns >= 1_000_000_000) {
             last_reload_check_ns = now_ns;
             if (std.Io.Dir.cwd().statFile(io, lua_file, .{})) |st| {
                 if (st.mtime.nanoseconds != last_mtime or st.size != last_size) {
-                    if (std.Io.Dir.cwd().readFileAlloc(io, lua_file, allocator, .limited(max_chunk_bytes))) |new_src| {
-                        defer allocator.free(new_src);
-                        if (vm.reload(new_src, chunk_name) == lua_lib.status.ok) {
-                            last_mtime = st.mtime.nanoseconds;
-                            last_size = st.size;
-                            ctx.log("info", "Lua 任务已热重载");
-                        } else {
-                            ctx.log("warn", std.fmt.allocPrint(allocator, "Lua 热重载编译失败(保留旧版本): {s}", .{vm.lastError()}) catch "reload failed");
-                        }
-                    } else |_| {}
+                    reload_notified = true;
+                    ctx.log("info", "检测到 Lua 任务已更新，将于下次启动任务时生效");
                 }
             } else |_| {}
         }

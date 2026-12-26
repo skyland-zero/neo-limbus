@@ -226,6 +226,14 @@ local function make_enkephalin_module(opts)
                             if cancel then
                                 Auto.click_element("enkephalin/enkephalin_cancel_assets.png")
                             end
+                            if type(Auto.record_stat) == "function" then
+                                Auto.record_stat({
+                                    kind = "daily",
+                                    daily_type = "enkephalin",
+                                    count = 1,
+                                    duration_s = math.max(0, Auto.wall_s() - start_time),
+                                })
+                            end
                             return true
                         end
                     else

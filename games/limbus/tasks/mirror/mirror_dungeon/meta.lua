@@ -25,5 +25,7 @@ return {
         { key = "defense_for_solo", label = "单通守备", type = "bool", default = "false", advanced = true },
         { key = "defense_for_solo_turns", label = "单通守备回合数", type = "number", default = "5", advanced = true },
         { key = "use_custom_theme_pack_weight", label = "使用自定义主题包权重", type = "bool", default = "false", advanced = true },
+        { key = "screenshot_interval_ms", label = "截图间隔 (ms)", type = "number", default = "280", advanced = true },
+        { key = "mouse_action_interval_ms", label = "点击间隔 (ms)", type = "number", default = "180", advanced = true },
     },
 }

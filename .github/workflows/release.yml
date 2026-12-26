@@ -1,0 +1,238 @@
+name: Release
+
+# Neo Limbus 发布流水线（Windows x64）：
+#   - 推送 tag（如 v0.1.0、v1.0.0）自动构建并发布 GitHub Release
+#   - 也可在 Actions 页面手动触发（默认生成 0.0.0-dev.<run_number>）
+# 产物：
+#   - latest.json / latest.json.sig（Ed25519 签名清单）
+#   - NEO-LIMBUS-Setup-<Ver>.exe / pkg-<Ver>-full.nfpkg
+#   - 可选增量包：pkg-<Ver>-delta-<PrevVer>.nfpkg（指定 previous_tag 时生成）
+#
+# 前置 Secret：
+#   - UPDATE_SIGNING_KEY_B64：keys/update.secret（32 字节原始 Ed25519 种子）的 Base64 字符串
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不含 v 前缀；留空默认为 0.0.0-dev.<run_number>）"
+        required: false
+        type: string
+        default: ""
+      notes:
+        description: "中文更新说明（留空自动生成）"
+        required: false
+        type: string
+        default: ""
+      previous_tag:
+        description: "可选：上一个 Release tag（如 v0.1.0），用于生成增量包"
+        required: false
+        type: string
+        default: ""
+      prerelease:
+        description: "标记为 Prerelease（注意：GitHub /releases/latest 会跳过 prerelease）"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    name: build + package + publish (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Resolve version and validate signing secret
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+          INPUT_PREV_TAG: ${{ inputs.previous_tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SIGNING_KEY_B64: ${{ secrets.UPDATE_SIGNING_KEY_B64 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:EVENT_NAME -eq 'push' -and $env:REF_NAME.StartsWith('v')) {
+            $ver = $env:REF_NAME.Substring(1)
+            $prerelease = 'false'
+            $prevTag = ''
+            $notes = ''
+          } else {
+            $raw = [string]$env:INPUT_VERSION
+            $raw = $raw.Trim()
+            if ($raw.StartsWith('v')) { $raw = $raw.Substring(1) }
+            $ver = if ($raw) { $raw } else { "0.0.0-dev.$($env:RUN_NUMBER)" }
+            $prerelease = if ($env:INPUT_PRERELEASE -eq 'true') { 'true' } else { 'false' }
+            $prevTag = ([string]$env:INPUT_PREV_TAG).Trim()
+            $notes = ([string]$env:INPUT_NOTES).Trim()
+          }
+
+          if ($ver -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$') {
+            throw "无效的 SemVer 版本号: $ver"
+          }
+
+          $buildNum = [int]$env:RUN_NUMBER
+          if ($buildNum -le 0) { $buildNum = 1 }
+
+          $tag = "v$ver"
+          $makeLatest = if ($prerelease -eq 'true') { 'false' } else { 'true' }
+
+          if (-not $env:SIGNING_KEY_B64) {
+            throw '缺少仓库 Secret: UPDATE_SIGNING_KEY_B64（keys/update.secret 的 Base64 内容）'
+          }
+          $keyBytes = [Convert]::FromBase64String($env:SIGNING_KEY_B64.Trim())
+          if ($keyBytes.Length -ne 32) {
+            throw "UPDATE_SIGNING_KEY_B64 解码后长度必须为 32 字节，实际为 $($keyBytes.Length)"
+          }
+          $keyPath = Join-Path $env:RUNNER_TEMP 'update.secret'
+          [System.IO.File]::WriteAllBytes($keyPath, $keyBytes)
+
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.txt'
+          if (-not $notes) { $notes = "Neo Limbus v$ver`n- 详见 GitHub Release 说明" }
+          [System.IO.File]::WriteAllText($notesPath, $notes, [System.Text.UTF8Encoding]::new($false))
+
+          $sevenZip = 'C:\Program Files\7-Zip\7z.exe'
+          if (-not (Test-Path $sevenZip)) {
+            $cmd7z = Get-Command 7z -ErrorAction SilentlyContinue
+            if ($cmd7z) { $sevenZip = $cmd7z.Source } else { throw '未找到 7z.exe' }
+          }
+
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "build=$buildNum" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$prerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "make_latest=$makeLatest" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prev_tag=$prevTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "key_path=$keyPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "notes_path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "sevenzip=$sevenZip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "[meta] version=$ver tag=$tag build=$buildNum prerelease=$prerelease prev_tag=$prevTag"
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Zig 0.17.1
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Cache nsh toolchain
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~\AppData\Local\nsh
+            ui\.nsh\rust\target
+          key: ${{ runner.os }}-nsh-nightly-v1-${{ hashFiles('ui/nsh.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nsh-nightly-v1-
+
+      - name: Install nsh (nightly)
+        run: |
+          $nshBin = Join-Path $env:LOCALAPPDATA 'nsh\bin'
+          if (-not (Test-Path (Join-Path $nshBin 'nsh.exe'))) {
+            $env:NSH_VERSION = 'nightly'
+            Invoke-RestMethod 'https://nsh.dev/install.ps1' | Invoke-Expression
+          }
+          $nshBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & (Join-Path $nshBin 'nsh.exe') --version
+
+      - name: Cache Zig build
+        uses: actions/cache@v6
+        with:
+          path: |
+            .zig-cache
+            zig-out
+          key: ${{ runner.os }}-zig-0.17.1-rel-${{ hashFiles('build.zig', 'build.zig.zon', '**/*.zig', '**/*.c') }}
+          restore-keys: |
+            ${{ runner.os }}-zig-0.17.1-rel-
+
+      - name: Build Lua task bundles and check UI
+        run: |
+          & zig build build-lua
+          if ($LASTEXITCODE -ne 0) { throw 'zig build build-lua failed' }
+          Push-Location ui
+          try {
+            & nsh check
+            if ($LASTEXITCODE -ne 0) { throw 'nsh check failed' }
+          } finally { Pop-Location }
+
+      - name: Download previous release full package (optional delta)
+        id: prev
+        if: steps.meta.outputs.prev_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREV_TAG: ${{ steps.meta.outputs.prev_tag }}
+        run: |
+          $prevDir = Join-Path $env:RUNNER_TEMP 'prev-pkg'
+          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
+          & gh release download $env:PREV_TAG -p 'pkg-*-full.nfpkg' -D $prevDir
+          if ($LASTEXITCODE -ne 0) { throw "无法下载历史包: $($env:PREV_TAG)" }
+          $pkg = Get-ChildItem $prevDir -Filter 'pkg-*-full.nfpkg' | Select-Object -First 1
+          if (-not $pkg) { throw "未在 $($env:PREV_TAG) 找到 pkg-*-full.nfpkg" }
+          if ($pkg.Name -notmatch '^pkg-(.+)-full\.nfpkg$') { throw "无法解析历史版本号: $($pkg.Name)" }
+          $prevVer = $Matches[1]
+          "spec=$prevVer=$($pkg.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "[delta] using $prevVer from $($pkg.FullName)"
+
+      - name: Package installer and signed manifest
+        env:
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_BUILD: ${{ steps.meta.outputs.build }}
+          REL_NOTES_PATH: ${{ steps.meta.outputs.notes_path }}
+          REL_KEY_PATH: ${{ steps.meta.outputs.key_path }}
+          REL_SEVENZIP: ${{ steps.meta.outputs.sevenzip }}
+          REL_PREV_SPEC: ${{ steps.prev.outputs.spec }}
+        run: |
+          $psArgs = @(
+            '-NoProfile', '-File', 'dev/package_release.ps1',
+            '-Version', $env:REL_VERSION,
+            '-Build', $env:REL_BUILD,
+            '-NotesFile', $env:REL_NOTES_PATH,
+            '-Key', $env:REL_KEY_PATH,
+            '-SevenZip', $env:REL_SEVENZIP
+          )
+          if ($env:REL_PREV_SPEC) { $psArgs += @('-Previous', $env:REL_PREV_SPEC) }
+          & pwsh @psArgs
+          if ($LASTEXITCODE -ne 0) { throw 'package_release.ps1 failed' }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Neo Limbus ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.meta.outputs.make_latest }}
+          generate_release_notes: true
+          fail_on_unmatched_files: false
+          files: |
+            release/v${{ steps.meta.outputs.version }}/latest.json
+            release/v${{ steps.meta.outputs.version }}/latest.json.sig
+            release/v${{ steps.meta.outputs.version }}/pkg-${{ steps.meta.outputs.version }}-full.nfpkg
+            release/v${{ steps.meta.outputs.version }}/NEO-LIMBUS-Setup-${{ steps.meta.outputs.version }}.exe
+            release/v${{ steps.meta.outputs.version }}/pkg-${{ steps.meta.outputs.version }}-delta-*.nfpkg
+            release/v${{ steps.meta.outputs.version }}/files-${{ steps.meta.outputs.version }}.json
+            release/v${{ steps.meta.outputs.version }}/report-${{ steps.meta.outputs.version }}.json
+
+      - name: Cleanup signing key
+        if: always()
+        run: |
+          $keyPath = Join-Path $env:RUNNER_TEMP 'update.secret'
+          if (Test-Path $keyPath) { Remove-Item -Force $keyPath }

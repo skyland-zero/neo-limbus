@@ -130,6 +130,19 @@ function Shop:_get_cost(in_heal)
                 end
             end
         end
+        if parsed_money == nil and money_bbox ~= nil and type(Auto.ocr_rec_text) == "function" then
+            -- 单数字（如 "1"）容易被 det 漏检，回退到直接 rec 识别
+            local rec_txt = Auto.ocr_rec_text(money_bbox)
+            if type(rec_txt) == "string" and rec_txt ~= "" then
+                parsed_money = _extract_money_from_ocr_texts({ rec_txt })
+                if parsed_money == nil then
+                    local rec_bin = Auto.ocr_rec_text(money_bbox, 120, false)
+                    if type(rec_bin) == "string" and rec_bin ~= "" then
+                        parsed_money = _extract_money_from_ocr_texts({ rec_bin })
+                    end
+                end
+            end
+        end
         if parsed_money ~= nil then
             my_remaining_money = parsed_money
         end

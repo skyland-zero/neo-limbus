@@ -36,6 +36,15 @@ pub const Request = struct {
         }
         return null;
     }
+
+    pub fn header(self: *const Request, name: []const u8) ?[]const u8 {
+        if (self.raw.server.reader.state != .received_head) return null;
+        var it = self.raw.iterateHeaders();
+        while (it.next()) |h| {
+            if (std.ascii.eqlIgnoreCase(h.name, name)) return h.value;
+        }
+        return null;
+    }
 };
 
 pub const RouteContext = struct {
@@ -89,6 +98,33 @@ pub const ResponseWriter = struct {
         };
         self.req.respond(body, .{
             .status = .ok,
+            .keep_alive = self.keep_alive,
+            .extra_headers = &headers,
+        }) catch {};
+    }
+
+    pub fn binaryCached(self: *ResponseWriter, body: []const u8, content_type: []const u8, etag: []const u8) void {
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = content_type },
+            .{ .name = "cache-control", .value = "public, max-age=31536000, immutable" },
+            .{ .name = "etag", .value = etag },
+            .{ .name = "access-control-allow-origin", .value = "*" },
+        };
+        self.req.respond(body, .{
+            .status = .ok,
+            .keep_alive = self.keep_alive,
+            .extra_headers = &headers,
+        }) catch {};
+    }
+
+    pub fn notModified(self: *ResponseWriter, etag: []const u8) void {
+        const headers = [_]std.http.Header{
+            .{ .name = "cache-control", .value = "public, max-age=31536000, immutable" },
+            .{ .name = "etag", .value = etag },
+            .{ .name = "access-control-allow-origin", .value = "*" },
+        };
+        self.req.respond("", .{
+            .status = .not_modified,
             .keep_alive = self.keep_alive,
             .extra_headers = &headers,
         }) catch {};

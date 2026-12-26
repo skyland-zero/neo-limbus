@@ -1,4 +1,5 @@
 local mod = require("shared.flows.script_task_scheme")
+local lifecycle = require("shared.system.game_lifecycle")
 local runner = require("shared.runtime.neo_task_runner")
 
 local function build_args(opts)
@@ -10,6 +11,9 @@ end
 
 return runner.make({
     module = mod,
+    pre = function()
+        return lifecycle.ensure_window()
+    end,
     entry = function()
         local fn = mod.Daily_task_wrapper()
         if type(fn) == "function" then

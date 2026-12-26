@@ -67,6 +67,23 @@ if (-not $LuaOnly) {
     }
     $ocrSrc = Join-Path $agentDir "assets\ocr"
     robocopy $ocrSrc (Join-Path $dstAssets "ocr") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    $catalogSrc = Join-Path $srcAssets "catalog"
+    if (Test-Path $catalogSrc) {
+        robocopy $catalogSrc (Join-Path $dstAssets "catalog") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy catalog failed: $LASTEXITCODE" }
+        Write-Host "copied catalog assets"
+    }
+}
+
+# 2b. Preset / route / observe JSON tables (served by /api/teams/presets)
+$tablesSrc = Join-Path $agentDir "games\limbus\tables"
+$tablesDst = Join-Path $gameDir "tables"
+if (Test-Path $tablesSrc) {
+    New-Item -ItemType Directory -Force -Path $tablesDst | Out-Null
+    Get-ChildItem "$tablesSrc\*" -Include "*.json", "*.tsv" -File | ForEach-Object {
+        Copy-Atomic $_.FullName (Join-Path $tablesDst $_.Name)
+    }
+    Write-Host "deployed tables to $tablesDst"
 }
 
 # 3. Lua shared runtime preload sources + built task dist bundles (flat games/limbus/dist)

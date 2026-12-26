@@ -61,14 +61,14 @@ local function _search_road_impl(self)
                 return
             end
         end
-        log.debug("未能构建路线图，尝试使用最近节点法重新寻路")
+        log.info("未能构建路线图，尝试使用最近节点法重新寻路")
     end)
     if not ok then
         if util.is_cancel(err) then
             Auto.mouse_to_blank()
             error(err, 0)
         end
-        log.debug("使用onnx模型寻路出错:" .. error_text(err))
+        log.warning("使用onnx模型寻路出错，回退最近节点法:" .. error_text(err))
         Auto.mouse_to_blank()
     elseif routed then
         Auto.mouse_to_blank()
@@ -199,16 +199,40 @@ local function re_start(self)
         end
     end
     -- TODO耗时
-    local msg = "满 身 疮 痍 ！ 重 开 ！此次战败耗时" .. tostring(Auto.wall_s() - self.start_time)
+    local defeat_elapsed = math.max(0, Auto.wall_s() - (tonumber(self.start_time) or Auto.wall_s()))
+    local msg = "满 身 疮 痍 ！ 重 开 ！此次战败耗时" .. tostring(defeat_elapsed)
     log.info(msg)
+    if type(self._build_stat_payload) == "function" and type(Auto.record_stat) == "function" then
+        if self.current_floor_start_time ~= nil and self.floor and self.floor > 0 then
+            self.current_floor_time_complete = false
+            self:_log_floor_time(Auto.wall_s(), self.floor)
+        end
+        Auto.record_stat(self:_build_stat_payload("defeated", false, defeat_elapsed, self.floor))
+    end
     self.first_battle = true
     self.start_time = Auto.wall_s()
     self.solo_formation_attempts = 0
     if self.defense_for_solo then
         -- re_start 会复用当前 Mirror，新的镜牢需要重新献祭，不能沿用已耗尽的回合数。
-        self.defense_for_solo_state = battle_mod.DefenseForSoloState.new(self.defense_for_solo_turns)
+        if self.defense_for_solo_state and type(self.defense_for_solo_state.reset_for_run) == "function" then
+            self.defense_for_solo_state:reset_for_run()
+        else
+            self.defense_for_solo_state = battle_mod.DefenseForSoloState.new(self.defense_for_solo_turns)
+        end
     end
     self.floor = 0
+    self.floors_cleared = 0
+    self.floor_records = {}
+    self.current_floor_pack = ""
+    self.current_floor_shop_s = 0
+    self.find_road_total_time = 0
+    self.battle_total_time = 0
+    self.shop_total_time = 0
+    self.event_total_time = 0
+    self.event_times = 0
+    self.battle_count = 0
+    self.shop_count = 0
+    self.pass_coins = nil
     self.theme_pack_timing_start_count = 0
     self.current_floor_start_time = nil
     self.current_floor_time_complete = false
@@ -399,6 +423,7 @@ local function event_handling(self)
     local event_elapsed_time = event_end_time - event_start_time
     self.event_total_time = self.event_total_time + event_elapsed_time
     self.event_times = self.event_times + 1
+    if self._push_live_stat then self:_push_live_stat("event", true) end
 end
 M.event_handling = event_handling
 

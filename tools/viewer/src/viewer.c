@@ -58,6 +58,7 @@ static int g_saved_valid = 0;
 static RECT g_saved_rect;
 static HWND g_cover = NULL;
 static int g_park_mode = 0; /* 0 shown, 1 under NSH, 2 off-screen */
+static int g_park_shrink = 0;
 static FILE *g_log = NULL;
 static CRITICAL_SECTION g_io_lock;
 static int g_lock_ready = 0;
@@ -557,17 +558,17 @@ static void place_offscreen(void) {
     if (vw <= 0) vw = GetSystemMetrics(SM_CXSCREEN);
     RECT cur;
     if (!GetWindowRect(g_hwnd, &cur)) return;
-    int w = cur.right - cur.left;
-    int h = cur.bottom - cur.top;
+    int w = g_park_shrink ? 320 : (cur.right - cur.left);
+    int h = g_park_shrink ? 180 : (cur.bottom - cur.top);
     if (w <= 0 || h <= 0) return;
     int x = vx + vw + 16;
     int y = vy + 16;
-    if (cur.left == x && cur.top == y) return;
+    if (cur.left == x && cur.top == y && (cur.right - cur.left) == w && (cur.bottom - cur.top) == h) return;
     if (!SetWindowPos(g_hwnd, HWND_BOTTOM, x, y, w, h, SWP_NOACTIVATE)) {
         log_msg("park off-screen: SetWindowPos failed: %lu", GetLastError());
         return;
     }
-    log_msg("viewer off-screen at %d,%d", x, y);
+    log_msg("viewer off-screen at %d,%d %dx%d (shrink=%d)", x, y, w, h, g_park_shrink);
 }
 
 static void follow_park(void) {
@@ -582,9 +583,10 @@ static void follow_park(void) {
     }
 }
 
-static void park_window(int offscreen) {
+static void park_window(int offscreen, int shrink) {
     if (!g_hwnd || g_quit) return;
     g_parking = 1;
+    g_park_shrink = (offscreen && shrink) ? 1 : 0;
     if (!g_parked) {
         if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
         if (IsZoomed(g_hwnd)) {
@@ -637,6 +639,7 @@ static void restore_window(void) {
      * WM_ACTIVATE does not recurse back into restore_window(). */
     g_parked = 0;
     g_park_mode = 0;
+    g_park_shrink = 0;
     if (was_parked && g_saved_valid) {
         int w = g_saved_rect.right - g_saved_rect.left;
         int h = g_saved_rect.bottom - g_saved_rect.top;
@@ -836,7 +839,8 @@ static void handle_command(char *line) {
         restore_window();
     } else if (!strcmp(cmd, "park") || !strcmp(cmd, "hide")) {
         int offscreen = json_get_bool(line, "offscreen", 0);
-        park_window(offscreen);
+        int shrink = json_get_bool(line, "shrink", 0);
+        park_window(offscreen, shrink);
     } else if (!strcmp(cmd, "preview")) {
         /* Frames come from NSH's Windows Graphics Capture of this window. */
         log_msg("preview is captured by NSH (WGC); nothing to do");
@@ -887,7 +891,7 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
         case WM_CLOSE:
             /* Closing the window only parks it: the RDP session and the game
              * keep running. NSH sends `quit` to end the viewer. */
-            park_window(0);
+            park_window(0, 0);
             return 0;
         case WM_ACTIVATE:
             /* Clicking the standalone taskbar icon or Alt-Tabbing while parked
@@ -902,7 +906,7 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
         case WM_SYSCOMMAND:
             /* Minimizing would stop WGC frames; park behind NSH instead. */
             if ((wparam & 0xfff0) == SC_MINIMIZE) {
-                park_window(0);
+                park_window(0, 0);
                 return 0;
             }
             return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -918,8 +922,13 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
             MINMAXINFO *mm = (MINMAXINFO *)lparam;
             int nc_w = 0, nc_h = 0;
             get_hwnd_nonclient_size(hwnd, 0, &nc_w, &nc_h);
-            mm->ptMinTrackSize.x = MIN_CLIENT_WIDTH + nc_w;
-            mm->ptMinTrackSize.y = MIN_CLIENT_HEIGHT + nc_h;
+            if (g_parked && g_park_shrink) {
+                mm->ptMinTrackSize.x = 160;
+                mm->ptMinTrackSize.y = 90;
+            } else {
+                mm->ptMinTrackSize.x = MIN_CLIENT_WIDTH + nc_w;
+                mm->ptMinTrackSize.y = MIN_CLIENT_HEIGHT + nc_h;
+            }
             return 0;
         }
         default:
@@ -988,12 +997,19 @@ int main(void) {
         log_msg("localhost RDP CertHash trusted");
     }
 
+    HINSTANCE hinst = GetModuleHandleW(NULL);
     WNDCLASSEXW wc;
     ZeroMemory(&wc, sizeof wc);
     wc.cbSize = sizeof wc;
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = viewer_wndproc;
-    wc.hInstance = GetModuleHandleW(NULL);
+    wc.hInstance = hinst;
+    wc.hIcon = (HICON)LoadImageW(
+        hinst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED);
+    wc.hIconSm = (HICON)LoadImageW(
+        hinst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.lpszClassName = L"NeoLimbusViewer";

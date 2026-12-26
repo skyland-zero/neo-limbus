@@ -12,9 +12,12 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const enable_opencv = b.option(bool, "opencv", "Install trimmed OpenCV shim DLL next to agent") orelse true;
+    const strip = b.option(bool, "strip", "Strip debug symbols") orelse false;
+    const enable_debug_logs = b.option(bool, "debug-logs", "Include debug/timing logs (default: true in Debug, false in Release*)") orelse (optimize == .debug);
     const build_options = b.addOptions();
     build_options.addOption(bool, "ort", false);
     build_options.addOption(bool, "opencv", enable_opencv);
+    build_options.addOption(bool, "debug_logs", enable_debug_logs);
 
     // stb DLL (PNG decode / JPEG,PNG encode)
     const stb_mod = b.createModule(.{
@@ -72,12 +75,13 @@ pub fn build(b: *std.Build) void {
     });
     ws_mod.addOptions("build", ws_options);
 
+    const build_options_mod = build_options.createModule();
     const auto_mod = b.addModule("neo_automation", .{
         .root_source_file = b.path("framework/root.zig"),
         .target = target,
         .optimize = optimize,
     });
-    auto_mod.addOptions("build_options", build_options);
+    auto_mod.addImport("build_options", build_options_mod);
     auto_mod.addImport("websocket", ws_mod);
 
 
@@ -87,6 +91,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     limbus_game_mod.addImport("neo_automation", auto_mod);
+    limbus_game_mod.addImport("build_options", build_options_mod);
 
     const win32_flags = [_][]const u8{
         "-std=c11",
@@ -126,6 +131,7 @@ pub fn build(b: *std.Build) void {
     const agent_mod = b.createModule(.{
         .target = target,
         .optimize = optimize,
+        .strip = strip,
         .root_source_file = b.path("games/limbus/host/agent_main.zig"),
         .link_libc = true,
     });
@@ -144,6 +150,7 @@ pub fn build(b: *std.Build) void {
     const srv_mod = b.createModule(.{
         .target = target,
         .optimize = optimize,
+        .strip = strip,
         .root_source_file = b.path("games/limbus/host/server_main.zig"),
         .link_libc = true,
     });
@@ -158,6 +165,7 @@ pub fn build(b: *std.Build) void {
     const mcp_mod = b.createModule(.{
         .target = target,
         .optimize = optimize,
+        .strip = strip,
         .root_source_file = b.path("games/limbus/host/mcp_main.zig"),
         .link_libc = true,
     });
@@ -174,12 +182,14 @@ pub fn build(b: *std.Build) void {
     const viewer_mod = b.createModule(.{
         .target = target,
         .optimize = optimize,
+        .strip = strip,
         .link_libc = true,
     });
     viewer_mod.addCSourceFiles(.{
         .files = &.{ "tools/viewer/src/viewer.c", "tools/viewer/src/rdp_shim.c" },
         .flags = &.{ "-std=c11", "-DUNICODE", "-D_UNICODE", "-D_CRT_SECURE_NO_WARNINGS" },
     });
+    viewer_mod.addWin32ResourceFile(.{ .file = b.path("tools/viewer/viewer.rc") });
     for ([_][]const u8{
         "user32",
         "gdi32",
@@ -305,6 +315,81 @@ pub fn build(b: *std.Build) void {
     lc_step.dependOn(&lc_run.step);
     lc_run.addPassthruArgs();
 
+    // Pure-Zig catalog/preset generators (zero Python dependencies).
+    const team_code_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/core/team_code.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const gen_cat_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_ui_catalog.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gen_cat_exe = b.addExecutable(.{ .name = "limbus-gen-ui-catalog", .root_module = gen_cat_mod });
+    const gen_cat_run = b.addRunArtifact(gen_cat_exe);
+    gen_cat_run.addPassthruArgs();
+    const gen_cat_step = b.step("gen-ui-catalog", "Generate ui/src/catalog.generated.ts from games/limbus/tables/*.tsv");
+    gen_cat_step.dependOn(&gen_cat_run.step);
+
+    const gen_pre_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_ui_presets.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "team_code", .module = team_code_mod }},
+    });
+    const gen_pre_exe = b.addExecutable(.{ .name = "limbus-gen-ui-presets", .root_module = gen_pre_mod });
+    const gen_pre_run = b.addRunArtifact(gen_pre_exe);
+    gen_pre_run.addPassthruArgs();
+    const gen_pre_step = b.step("gen-ui-presets", "Validate team presets/routes JSON and generate ui/src/presets.generated.ts");
+    gen_pre_step.dependOn(&gen_pre_run.step);
+
+    const gen_routes_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_routes_lua.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gen_routes_exe = b.addExecutable(.{ .name = "limbus-gen-routes-lua", .root_module = gen_routes_mod });
+    const gen_routes_run = b.addRunArtifact(gen_routes_exe);
+    gen_routes_run.addPassthruArgs();
+    const gen_routes_step = b.step("gen-routes-lua", "Generate games/limbus/shared/mirror/routes_data.lua from tables/mirror_routes.json");
+    gen_routes_step.dependOn(&gen_routes_run.step);
+
+    const fetch_cat_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/fetch_catalog.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const fetch_cat_exe = b.addExecutable(.{ .name = "limbus-fetch-catalog", .root_module = fetch_cat_mod });
+    const fetch_cat_run = b.addRunArtifact(fetch_cat_exe);
+    fetch_cat_run.addPassthruArgs();
+    const fetch_cat_step = b.step("fetch-catalog", "Fetch Limbus metadata TSV tables and WebP catalog assets via curl.exe");
+    fetch_cat_step.dependOn(&fetch_cat_run.step);
+
+    // Pure-Zig uncompressed indexed catalog pack (`limbus_catalog.bin`).
+    const catalog_pack_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/core/catalog_pack.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const bcp_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/build_catalog_pack.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "catalog_pack", .module = catalog_pack_mod }},
+    });
+    const bcp_exe = b.addExecutable(.{ .name = "limbus-build-catalog-pack", .root_module = bcp_mod });
+    const bcp_run = b.addRunArtifact(bcp_exe);
+    bcp_run.addPassthruArgs();
+    const bcp_step = b.step("build-catalog-pack", "Pack games/limbus/assets/catalog WebP/PNG assets into limbus_catalog.bin");
+    bcp_step.dependOn(&bcp_run.step);
+
+    const cp_tests = b.addTest(.{ .root_module = catalog_pack_mod });
+    const cp_test_run = b.addRunArtifact(cp_tests);
+    const cp_test_step = b.step("test-catalog-pack", "Run unit tests for games/limbus/core/catalog_pack.zig");
+    cp_test_step.dependOn(&cp_test_run.step);
+
     const run_step = b.step("run", "Run the agent");
     const run_cmd = b.addRunArtifact(agent);
     run_step.dependOn(&run_cmd.step);
@@ -336,6 +421,99 @@ pub fn build(b: *std.Build) void {
     const viz_step = b.step("humanizer-viz", "Generate offline HTML/SVG humanized trajectory report");
     viz_step.dependOn(&viz_run.step);
     viz_run.addPassthruArgs();
+
+    // updater 核心模块（std-only，供后端更新服务与 Zig 安装/更新工具共享）。
+    const updater_core_mod = b.addModule("updater_core", .{
+        .root_source_file = b.path("framework/updater/core.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    // release-tool：Ed25519 密钥/签名、NFPKG 打包、安装包载荷拼接、版本文件生成。
+    const release_tool_mod = b.createModule(.{
+        .root_source_file = b.path("tools/release_tool.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+        .imports = &.{.{ .name = "updater_core", .module = updater_core_mod }},
+    });
+    const release_tool_exe = b.addExecutable(.{
+        .name = "automation-release-tool",
+        .root_module = release_tool_mod,
+    });
+    const install_release_tool = b.addInstallArtifact(release_tool_exe, .{});
+    const release_tool_step = b.step("release-tool", "Build automation-release-tool (installer/release helper)");
+    release_tool_step.dependOn(&install_release_tool.step);
+
+    // 安装器 / 更新助手 / 启动器共用 Win32 小工具模块（用户态 GUI，不依赖 libc）。
+    const tool_common_mod = b.addModule("tool_common", .{
+        .root_source_file = b.path("tools/common/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const updater_tool_mod = b.createModule(.{
+        .root_source_file = b.path("tools/updater/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+        .imports = &.{.{ .name = "tool_common", .module = tool_common_mod }},
+    });
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus" }) |lib| {
+        updater_tool_mod.linkSystemLibrary(lib, .{});
+    }
+    updater_tool_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });
+    const updater_tool_exe = b.addExecutable(.{
+        .name = "automation-updater",
+        .root_module = updater_tool_mod,
+    });
+    updater_tool_exe.subsystem = .windows;
+    const install_updater_tool = b.addInstallArtifact(updater_tool_exe, .{});
+    const updater_tool_step = b.step("updater-tool", "Build automation-updater.exe (Win32 updater/uninstaller helper)");
+    updater_tool_step.dependOn(&install_updater_tool.step);
+
+    const installer_tool_mod = b.createModule(.{
+        .root_source_file = b.path("tools/installer/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+        .imports = &.{
+            .{ .name = "tool_common", .module = tool_common_mod },
+            .{ .name = "updater_core", .module = updater_core_mod },
+        },
+    });
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus" }) |lib| {
+        installer_tool_mod.linkSystemLibrary(lib, .{});
+    }
+    installer_tool_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });
+    const installer_tool_exe = b.addExecutable(.{
+        .name = "automation-installer",
+        .root_module = installer_tool_mod,
+    });
+    installer_tool_exe.subsystem = .windows;
+    const install_installer_tool = b.addInstallArtifact(installer_tool_exe, .{});
+    const installer_tool_step = b.step("installer-tool", "Build automation-installer.exe (Win32 self-extracting installer stub)");
+    installer_tool_step.dependOn(&install_installer_tool.step);
+
+    const launcher_mod = b.createModule(.{
+        .root_source_file = b.path("tools/launcher/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .strip = strip,
+        .imports = &.{.{ .name = "tool_common", .module = tool_common_mod }},
+    });
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "ws2_32" }) |lib| {
+        launcher_mod.linkSystemLibrary(lib, .{});
+    }
+    launcher_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });
+    const launcher_exe = b.addExecutable(.{
+        .name = "automation-launcher",
+        .root_module = launcher_mod,
+    });
+    launcher_exe.subsystem = .windows;
+    const install_launcher = b.addInstallArtifact(launcher_exe, .{});
+    const launcher_tool_step = b.step("launcher-tool", "Build automation-launcher.exe (starts backend + NSH UI)");
+    launcher_tool_step.dependOn(&install_launcher.step);
 }
 
 

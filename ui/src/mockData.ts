@@ -3,6 +3,7 @@ import {
   type DailyStatEntry,
   type MirrorHistoryEntry,
   type OptionChoice,
+  type SinnerLoadout,
   type SystemName,
   type TaskGroup,
   type TaskMeta,
@@ -11,6 +12,13 @@ import {
   type TeamRecord,
   type ThemePack,
 } from "./types";
+import {
+  GENERATED_TEAM_PRESETS,
+  MIRROR_ROUTES,
+  type GeneratedTeamPreset,
+} from "./presets.generated";
+import { defaultStrategyConfig } from "./strategies";
+import { cloneLoadouts, createDefaultLoadouts, orderedSinnerKeys } from "./teamCode";
 
 export const GROUP_ORDER: readonly TaskGroup[] = [
   "镜牢与战斗",
@@ -85,11 +93,17 @@ const COUNTS_1_10: OptionChoice[] = Array.from({ length: 10 }, (_, i) => ({
   label: String(i + 1),
 }));
 
-export const ROUTE_CHOICES: readonly OptionChoice[] = [
-  { value: "default", label: "默认速刷路线" },
-  { value: "shop_priority", label: "优先商店与合成" },
-  { value: "event_priority", label: "优先事件与饰品" },
-  { value: "min_battle", label: "最少非 Boss 战斗" },
+export const ROUTE_CHOICES: readonly OptionChoice[] = MIRROR_ROUTES.map((r) => ({
+  value: r.routeId,
+  label: r.nameZh,
+}));
+
+export const SKILL_REPLACEMENT_MODE_CHOICES: readonly OptionChoice[] = [
+  { value: "0", label: "1→3" },
+  { value: "1", label: "2→3" },
+  { value: "2", label: "1→2" },
+  { value: "3", label: "全换3（先2→3）" },
+  { value: "4", label: "全换3（先1→3）" },
 ];
 
 export const SHOP_STRATEGY_CHOICES: readonly OptionChoice[] = [
@@ -386,11 +400,13 @@ export function defaultDiscardSystems(): Record<SystemName, boolean> {
 export function defaultMirrorConfig(system: SystemName = "tremor"): TeamMirrorConfig {
   return {
     routeId: "default",
+    floorCount: 5,
     shopStrategy: "balanced",
     rewardCardPriority: "system_first",
     customShopping: false,
     openingItems: false,
     openingItemsSystem: system,
+    openingItemsSelect: 0,
     discardSystems: defaultDiscardSystems(),
     secondSystemEnabled: false,
     secondSystem: "poise",
@@ -406,144 +422,199 @@ export function defaultMirrorConfig(system: SystemName = "tremor"): TeamMirrorCo
     defenseStrategy: "none",
     useStarlight: false,
     starlightLevels: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ignoreShop: [0, 0, 0, 0, 0],
+    doNotBuy: false,
+    doNotFuse: false,
+    doNotEnhance: false,
+    doNotSell: false,
+    doNotHeal: false,
+    onlySystemFuse: false,
+    maxKeywordRefresh: 1,
+    maxNormalRefresh: 1,
+    skillReplacement: false,
+    skillReplacementSelect: 0,
+    skillReplacementMode: 0,
+    observeGifts: [],
     openingGiftQuery: "",
+    restartRuleHint: "",
   };
 }
 
+function clampSkillReplaceMode(mode: number): 0 | 1 | 2 | 3 | 4 {
+  const n = Math.round(mode);
+  return (n >= 0 && n <= 4 ? n : 0) as 0 | 1 | 2 | 3 | 4;
+}
+
+export function buildMirrorConfigFromPreset(preset: TeamPreset): TeamMirrorConfig {
+  const base = defaultMirrorConfig(preset.system);
+  const strat = defaultStrategyConfig(preset.strategyId);
+  const pm = preset.mirror;
+  const legacyDefense: "none" | "firstTurn" | "ryoshuSolo" =
+    preset.strategyId === "ryoshu_pseudo_solo"
+      ? "ryoshuSolo"
+      : preset.strategyId === "first_turn_defense" ||
+          preset.strategyId === "opening_defense_split" ||
+          preset.strategyId === "all_defense"
+        ? "firstTurn"
+        : "none";
+
+  const discard = defaultDiscardSystems();
+  if (pm) {
+    for (const sys of pm.discardSystems) {
+      if (SYSTEM_NAMES.includes(sys)) discard[sys] = true;
+    }
+  }
+
+  return {
+    ...base,
+    routeId: preset.routeId || "default",
+    floorCount: preset.floorCount === 15 ? 15 : 5,
+    shopStrategy: pm?.shopStrategy ?? base.shopStrategy,
+    rewardCardPriority: pm?.rewardCardPriority ?? base.rewardCardPriority,
+    customShopping: pm?.customShopping ?? base.customShopping,
+    openingItems: pm?.openingItems ?? base.openingItems,
+    openingItemsSystem: pm?.openingItemsSystem ?? preset.system,
+    openingItemsSelect: pm?.openingItemsSelect ?? base.openingItemsSelect,
+    discardSystems: discard,
+    secondSystemEnabled: pm?.secondSystemEnabled ?? base.secondSystemEnabled,
+    secondSystem: pm?.secondSystem ?? base.secondSystem,
+    secondSystemStartFloor: pm?.secondSystemStartFloor ?? base.secondSystemStartFloor,
+    secondSystemFuseIV: pm?.secondSystemFuseIV ?? base.secondSystemFuseIV,
+    secondSystemBuy: pm?.secondSystemBuy ?? base.secondSystemBuy,
+    secondSystemReward: pm?.secondSystemReward ?? base.secondSystemReward,
+    secondSystemUpgrade: pm?.secondSystemUpgrade ?? base.secondSystemUpgrade,
+    useDamageP: strat.autoPMode === "damage",
+    prioritizeSkill3: strat.skillBias === "prioritize_s3",
+    avoidSkill3: strat.skillBias === "avoid_s3",
+    defenseStrategy: legacyDefense,
+    useStarlight: pm?.useStarlight ?? base.useStarlight,
+    starlightLevels:
+      pm?.starlightLevels && pm.starlightLevels.length === 10
+        ? [...pm.starlightLevels]
+        : [...base.starlightLevels],
+    ignoreShop:
+      pm?.ignoreShop && pm.ignoreShop.length === 5
+        ? [...pm.ignoreShop]
+        : [...base.ignoreShop],
+    doNotBuy: pm?.doNotBuy ?? base.doNotBuy,
+    doNotFuse: pm?.doNotFuse ?? base.doNotFuse,
+    doNotEnhance: pm?.doNotEnhance ?? base.doNotEnhance,
+    doNotSell: pm?.doNotSell ?? base.doNotSell,
+    doNotHeal: pm?.doNotHeal ?? base.doNotHeal,
+    onlySystemFuse: pm?.onlySystemFuse ?? base.onlySystemFuse,
+    maxKeywordRefresh: pm?.maxKeywordRefresh ?? base.maxKeywordRefresh,
+    maxNormalRefresh: pm?.maxNormalRefresh ?? base.maxNormalRefresh,
+    skillReplacement: pm?.skillReplacement ?? base.skillReplacement,
+    skillReplacementSelect: pm?.skillReplacementSelect ?? base.skillReplacementSelect,
+    skillReplacementMode: clampSkillReplaceMode(pm?.skillReplacementMode ?? base.skillReplacementMode),
+    observeGifts: pm?.observeGifts ? [...pm.observeGifts] : [],
+    openingGiftQuery: pm?.openingGiftQuery ?? "",
+    restartRuleHint: pm?.restartRuleHint ?? "",
+  };
+}
+
+function toTeamPreset(p: GeneratedTeamPreset): TeamPreset {
+  const fb = orderedSinnerKeys(p.loadouts);
+  return {
+    id: p.id,
+    tier: p.tier,
+    name: p.name,
+    description: p.description,
+    requirements: p.requirements,
+    timeHint: p.timeHint,
+    purpose: p.purpose,
+    system: p.system,
+    difficultyLimit: p.difficultyLimit,
+    floorCount: p.floorCount,
+    routeId: p.routeId,
+    code: p.teamCode,
+    strategyId: p.strategyId,
+    frontSinners: fb.front,
+    backSinners: fb.back,
+    loadouts: p.loadouts,
+    mirror: p.mirror,
+  };
+}
+
+export const TEAM_PRESETS: TeamPreset[] = GENERATED_TEAM_PRESETS.map(toTeamPreset);
+
 export function createBlankTeam(number: number): TeamRecord {
+  const loadouts = createDefaultLoadouts().map((s) => ({
+    ...s,
+    order: s.sinnerId <= 6 ? s.sinnerId : 0,
+  }));
+  const fb = orderedSinnerKeys(loadouts);
   return {
     id: `team-${number}`,
     number,
     name: `编队 ${number}`,
     purpose: "mirror",
-    system: "tremor",
+    system: "poise",
     source: "code",
     code: "",
-    frontSinners: ["faust", "ryoshu", "don_quixote", "yi_sang", "hong_lu", "rodion"],
-    backSinners: [],
+    loadouts,
+    frontSinners: fb.front,
+    backSinners: fb.back,
     difficultyLimit: "all",
     enabledInRotation: false,
     queuePosition: 0,
-    mirror: defaultMirrorConfig("tremor"),
+    strategy: defaultStrategyConfig("standard_winrate"),
+    mirror: defaultMirrorConfig("poise"),
     statsRuns: 0,
     statsAvgSec: 0,
   };
 }
 
-export const INITIAL_TEAMS: TeamRecord[] = [
-  {
-    id: "team-1",
-    number: 1,
-    name: "震颤速刷队",
-    purpose: "mirror",
-    system: "tremor",
-    source: "code",
-    code: "H4sIAAAAAAAAC32QMQ6DMAxF7+J5gB3...",
-    frontSinners: ["faust", "ryoshu", "hong_lu", "rodion", "meursault", "outis", "yi_sang"],
-    backSinners: ["sinclair", "gregor"],
-    difficultyLimit: "normal",
-    enabledInRotation: true,
-    queuePosition: 1,
-    mirror: {
-      ...defaultMirrorConfig("tremor"),
-      discardSystems: { ...defaultDiscardSystems(), sinking: true },
-      useStarlight: true,
-      starlightLevels: [1, 1, 0, 0, 0, 0, 0, 0, 0, 0],
-    },
-    statsRuns: 18,
-    statsAvgSec: 342,
-  },
-  {
-    id: "team-2",
-    number: 2,
-    name: "烧伤日常队",
-    purpose: "luxcavation",
-    system: "burn",
-    source: "code",
-    code: "H4sIAAAAAAAAC22PSwqAMBBFrzL2...",
-    frontSinners: ["ishmael", "rodion", "sinclair", "faust", "outis", "ryoshu"],
-    backSinners: [],
-    difficultyLimit: "all",
+function teamFromPreset(
+  presetId: string,
+  number: number,
+  override?: Partial<TeamRecord>,
+): TeamRecord {
+  const preset = TEAM_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return createBlankTeam(number);
+  const loadouts: SinnerLoadout[] = preset.loadouts
+    ? cloneLoadouts(preset.loadouts)
+    : createDefaultLoadouts();
+  const fb = orderedSinnerKeys(loadouts);
+  return {
+    id: `team-${number}`,
+    number,
+    name: preset.name,
+    purpose: preset.purpose,
+    system: preset.system,
+    source: preset.code ? "code" : "manual",
+    code: preset.code,
+    loadouts,
+    frontSinners: fb.front,
+    backSinners: fb.back,
+    difficultyLimit: preset.difficultyLimit,
     enabledInRotation: false,
     queuePosition: 0,
-    mirror: defaultMirrorConfig("burn"),
+    strategy: defaultStrategyConfig(preset.strategyId),
+    mirror: buildMirrorConfigFromPreset(preset),
+    presetId: preset.id,
+    statsRuns: 0,
+    statsAvgSec: 0,
+    ...override,
+  };
+}
+
+export const INITIAL_TEAMS: TeamRecord[] = [
+  teamFromPreset("spiderweb_family_normal_farm", 1, {
+    name: "蜘蛛巢全家桶（普牢）",
+    enabledInRotation: true,
+    queuePosition: 1,
+    statsRuns: 18,
+    statsAvgSec: 342,
+  }),
+  teamFromPreset("spiderweb_exp_lux", 2, {
     statsRuns: 9,
     statsAvgSec: 128,
-  },
-  {
-    id: "team-3",
-    number: 3,
-    name: "破裂困牢队",
-    purpose: "mirror",
-    system: "rupture",
-    source: "manual",
-    code: "",
-    frontSinners: ["yi_sang", "faust", "don_quixote", "hong_lu", "heathcliff", "outis", "gregor"],
-    backSinners: ["meursault", "ryoshu"],
-    difficultyLimit: "hard",
-    enabledInRotation: true,
-    queuePosition: 2,
-    mirror: {
-      ...defaultMirrorConfig("rupture"),
-      shopStrategy: "aggressive_fuse",
-      secondSystemEnabled: true,
-      secondSystem: "poise",
-      secondSystemStartFloor: 4,
-      secondSystemFuseIV: true,
-      prioritizeSkill3: true,
-      useStarlight: true,
-      starlightLevels: [2, 1, 1, 0, 0, 0, 0, 0, 0, 0],
-    },
+  }),
+  teamFromPreset("spiderweb_thread_lux", 3, {
     statsRuns: 11,
-    statsAvgSec: 478,
-  },
-];
-
-export const TEAM_PRESETS: TeamPreset[] = [
-  {
-    id: "spiderweb_exp",
-    name: "蜘蛛巢经验本（8人）",
-    description: "适合经验采光全周速刷，优先群体与高爆发输出。",
-    purpose: "luxcavation",
-    system: "slash",
-    difficultyLimit: "all",
-    code: "PRESET-SPIDERWEB-EXP-8",
-    frontSinners: ["ryoshu", "faust", "yi_sang", "don_quixote", "hong_lu", "rodion", "outis"],
-    backSinners: ["sinclair"],
-  },
-  {
-    id: "poise_normal_fast",
-    name: "呼吸刀普牢速刷",
-    description: "普牢 5 层约 5 分半，商店优先拿呼吸系四级合成件。",
-    purpose: "mirror",
-    system: "poise",
-    difficultyLimit: "normal",
-    code: "PRESET-POISE-NORMAL",
-    frontSinners: ["yi_sang", "faust", "ryoshu", "meursault", "rodion", "outis"],
-    backSinners: ["gregor"],
-  },
-  {
-    id: "bleed_hard_15",
-    name: "血魔流血困牢",
-    description: "困牢 5/15 层通用，生存稳定、Boss 阶段容错高。",
-    purpose: "mirror",
-    system: "bleed",
-    difficultyLimit: "hard",
-    code: "PRESET-BLEED-HARD",
-    frontSinners: ["don_quixote", "rodion", "outis", "gregor", "faust", "ryoshu", "meursault"],
-    backSinners: ["hong_lu", "heathcliff"],
-  },
-  {
-    id: "charge_general",
-    name: "充能通用手操队",
-    description: "主线与活动通用，不参与镜牢自动轮换。",
-    purpose: "general",
-    system: "charge",
-    difficultyLimit: "all",
-    code: "",
-    frontSinners: ["faust", "don_quixote", "ryoshu", "outis", "hong_lu", "ishmael"],
-    backSinners: [],
-  },
+    statsAvgSec: 215,
+  }),
 ];
 
 export const INITIAL_THEME_PACKS: ThemePack[] = [

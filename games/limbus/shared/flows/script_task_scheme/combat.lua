@@ -1,6 +1,8 @@
 -- script_task_scheme/combat.lua: daily combat, rewards and mirror task orchestration.
 
 local common = require("shared.flows.script_task_scheme.common")
+local auto_mod = require("shared.runtime.limbus_auto")
+local Auto = auto_mod.Auto
 local luxcavation_mod = require("shared.daily.luxcavation")
 local team_formation_mod = require("shared.team.team_formation")
 local back_init_menu_mod = require("shared.system.back_init_menu")
@@ -22,12 +24,21 @@ local function _onetime_EXP_process(combat_count)
     local team = is_enabled(cfg.targeted_teaming_EXP)
         and cfg.get_value("EXP_day_" .. time.calculate_the_teams())
         or cfg.daily_teams
+    local start_s = Auto.wall_s()
     luxcavation_mod.EXP_luxcavation(combat_count)
     team_formation_mod.select_battle_team(team)
     if common.battle_to_battle() == false then
         return false
     end
     common.battle_fight(combat_count)
+    if type(Auto.record_stat) == "function" then
+        Auto.record_stat({
+            kind = "daily",
+            daily_type = "exp",
+            count = combat_count,
+            duration_s = math.max(0, Auto.wall_s() - start_s),
+        })
+    end
     back_init_menu_mod.back_init_menu()
     make_enkephalin_mod.make_enkephalin_module()
 end
@@ -39,12 +50,21 @@ local function _onetime_thread_process(combat_count)
     local team = is_enabled(cfg.targeted_teaming_thread)
         and cfg.get_value("thread_day_" .. tostring(time.get_day_of_week()))
         or cfg.daily_teams
+    local start_s = Auto.wall_s()
     luxcavation_mod.thread_luxcavation(combat_count)
     team_formation_mod.select_battle_team(team)
     if common.battle_to_battle() == false then
         return false
     end
     common.battle_fight(combat_count)
+    if type(Auto.record_stat) == "function" then
+        Auto.record_stat({
+            kind = "daily",
+            daily_type = "thread",
+            count = combat_count,
+            duration_s = math.max(0, Auto.wall_s() - start_s),
+        })
+    end
     back_init_menu_mod.back_init_menu()
     make_enkephalin_mod.make_enkephalin_module()
 end

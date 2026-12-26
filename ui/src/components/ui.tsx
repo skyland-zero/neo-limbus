@@ -1,4 +1,4 @@
-import { Text, View, type JSX } from "nsh";
+import { Image, signal, Text, View, type JSX } from "nsh";
 import {
   Button,
   Dialog,
@@ -399,6 +399,43 @@ const TOAST_TONE: Record<"info" | "ok" | "warn" | "error", string> = {
   warn: "bg-[#FEF3C7] dark:bg-[#3A2B12] border-[#B45309]/25 text-[#9A5B13] dark:text-[#FCD34D]",
   error: "bg-[#FDE8E8] dark:bg-[#3F1919] border-[#C42B1C]/25 text-[#B91C1C] dark:text-[#FCA5A5]",
 };
+
+export function SafeImage(props: {
+  src: string;
+  label: string;
+  class?: string;
+  textClass?: string;
+  objectFit?: "cover" | "contain";
+}) {
+  const failedSrc = signal("");
+  const showImg = () => Boolean(props.src) && failedSrc() !== props.src;
+  return (
+    <View
+      class={`relative items-center justify-center overflow-hidden bg-[#1D2430]/10 dark:bg-white/[0.06] ${props.class ?? ""}`}
+    >
+      <Text
+        class={
+          props.textClass ??
+          "text-[11px] leading-[14px] font-semibold text-muted-foreground"
+        }
+        style={{ numberOfLines: 1 }}
+      >
+        {props.label.slice(0, 2) || "?"}
+      </Text>
+      <If when={showImg()}>
+        <View class="absolute inset-0">
+          <Image
+            src={props.src}
+            class="w-full h-full"
+            style={{ objectFit: props.objectFit ?? "cover" }}
+            fadeDuration={0}
+            onError={() => failedSrc.set(props.src)}
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
 
 export function ToastHost() {
   return (

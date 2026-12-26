@@ -26,18 +26,18 @@ M.Auto = Auto
 local img_mt = {}
 img_mt.__index = function(self, k)
     if k == "height" then
-        local c = self.crop
-        if c then return c[4] - c[2] end
+        local c = rawget(self, "crop")
+        if type(c) == "table" then return c[4] - c[2] end
         return Auto.height()
     elseif k == "width" then
-        local c = self.crop
-        if c then return c[3] - c[1] end
+        local c = rawget(self, "crop")
+        if type(c) == "table" then return c[3] - c[1] end
         return Auto.width()
     elseif k == "mode" then
         return self.gray == false and "RGB" or "L"
     elseif k == "size" then
-        local c = self.crop
-        if c then return { c[3] - c[1], c[4] - c[2] } end
+        local c = rawget(self, "crop")
+        if type(c) == "table" then return { c[3] - c[1], c[4] - c[2] } end
         return { Auto.width(), Auto.height() }
     end
     return img_mt[k]
@@ -46,19 +46,19 @@ end
 img_mt.crop = function(self, box)
     local b = to_crop_array(box)
     if not b then return setmetatable({ __img = true, gray = self.gray }, img_mt) end
-    local base = self.crop
-    if base then
+    local base = rawget(self, "crop")
+    if type(base) == "table" then
         b = { base[1] + b[1], base[2] + b[2], base[1] + b[3], base[2] + b[4] }
     end
     return setmetatable({ __img = true, crop = b, gray = self.gray }, img_mt)
 end
 
 img_mt.convert = function(self, mode)
-    return setmetatable({ __img = true, crop = self.crop, gray = (mode == "L") }, img_mt)
+    return setmetatable({ __img = true, crop = rawget(self, "crop"), gray = (mode == "L") }, img_mt)
 end
 
 img_mt.copy = function(self)
-    return setmetatable({ __img = true, crop = self.crop, gray = self.gray }, img_mt)
+    return setmetatable({ __img = true, crop = rawget(self, "crop"), gray = self.gray }, img_mt)
 end
 
 img_mt.resize = function(self, size)
@@ -70,14 +70,14 @@ img_mt.resize = function(self, size)
     end
     local self_w = rawget(self, "width")
     if not self_w then
-        local c = self.crop
-        self_w = c and (c[3] - c[1]) or Auto.width()
+        local c = rawget(self, "crop")
+        self_w = type(c) == "table" and (c[3] - c[1]) or Auto.width()
     end
     local factor = 1
     if tw and self_w and self_w > 0 then factor = tw / self_w end
     return setmetatable({
         __img = true,
-        crop = self.crop,
+        crop = rawget(self, "crop"),
         gray = self.gray,
         scale = factor,
         threshold = self.threshold,
@@ -206,7 +206,8 @@ end
 local function image_marker_copy(img, extra)
     local out = { __img = true }
     if type(img) == "table" then
-        out.crop = img.crop
+        local c = rawget(img, "crop")
+        if type(c) == "table" then out.crop = c end
         out.gray = img.gray
         out.scale = img.scale
         out.invert = img.invert
@@ -397,7 +398,7 @@ end
 
 function Auto.take_screenshot(gray, interval)
     if gray == nil then gray = true end
-    local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85
+    local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28
     local t = now_s()
     local elapsed = t - state.last_shot_s
     if iv_s > 0 and elapsed >= 0 and elapsed < iv_s then
@@ -498,7 +499,7 @@ function Auto.find_element(target, opts)
     local max_retries = math.floor(tonumber(req.max_retries) or 1)
     if not take_ss or max_retries < 1 then max_retries = 1 end
 
-    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28) * 1000)
     local body = {
         target = target,
         find_type = ft,
@@ -661,9 +662,9 @@ end
 
 function Auto.click_element(target, opts)
     local req = opts or {}
-    local interval = tonumber(req.interval) or 0.5
-    local mouse_iv = tonumber(cfg_get("mouse_action_interval", interval)) or interval
-    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
+    local interval = tonumber(req.interval)
+    local mouse_iv = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.28)) or 0.28) * 1000)
     local body = {
         target = target,
         find_type = req.find_type or "image",
@@ -677,7 +678,7 @@ function Auto.click_element(target, opts)
         dx = tonumber(req.dx) or 0,
         dy = tonumber(req.dy) or 0,
         action = req.action or "click",
-        interval = interval == 0.5 and mouse_iv or interval,
+        interval = (interval == nil or interval == 0.5) and mouse_iv or interval,
         drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000),
         screenshot_interval_ms = ss_iv_ms,
     }
@@ -743,6 +744,47 @@ function Auto.ocr_canvas(opts)
         txts = type(v.txts) == "table" and v.txts or {},
         lines = type(v.lines) == "table" and v.lines or {},
     }
+end
+
+function Auto.count_battle_live_portraits(max_count, opts)
+    local req = opts or {}
+    local v = call("count_battle_live_portraits", {
+        max_count = math.max(1, math.min(12, math.floor(tonumber(max_count) or 12))),
+        take_screenshot = req.take_screenshot == true,
+    })
+    if type(v) ~= "table" then
+        return { ok = false, live_count = nil, reason = "rpc_failed", centers = {} }
+    end
+    return v
+end
+
+function Auto.classify_battle_slots(centers, center_y, opts)
+    local req = opts or {}
+    local xs = {}
+    if type(centers) == "table" then
+        for i = 1, math.min(12, #centers) do
+            xs[i] = tonumber(centers[i]) or 0
+        end
+    end
+    local v = call("classify_battle_slots", {
+        centers = xs,
+        center_y = tonumber(center_y) or 0,
+        max_count = math.max(1, math.min(12, math.floor(tonumber(req.max_count) or 12))),
+        take_screenshot = req.take_screenshot == true,
+    })
+    if type(v) ~= "table" then
+        return { ok = false, live_count = nil, slot_count = #xs, extra_count = 0, unknown_count = #xs, reason = "rpc_failed", slots = {} }
+    end
+    return v
+end
+
+function Auto.save_debug_crop(tag, crop)
+    local v = call("save_debug_crop", {
+        tag = tostring(tag or "debug"),
+        crop = to_crop_array(crop),
+    })
+    if type(v) ~= "table" then return nil end
+    return v.ok and v.path or nil
 end
 
 function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
@@ -830,7 +872,7 @@ function Auto.mouse_action_with_pos(coords, opts)
     local req = opts or {}
     local base_interval = tonumber(req.interval)
     if base_interval == nil or base_interval == 0.5 then
-        base_interval = tonumber(cfg_get("mouse_action_interval", 0.5)) or 0.5
+        base_interval = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
     end
     local function action_payload(x, y, interval_s)
         local dt = req.drag_time
@@ -973,6 +1015,14 @@ function Auto.input_text(text)
     return true
 end
 
+function Auto.paste_text(text)
+    local v = call("paste_text", { text = tostring(text or "") })
+    if v ~= nil and v.ok == true then
+        return true
+    end
+    return Auto.input_text(text)
+end
+
 -- Game lifecycle, settings & simulator ---------------------------------------
 
 function Auto.check_game_running()
@@ -992,7 +1042,7 @@ function Auto.clear_img_cache()
 end
 
 function Auto.sync_settings()
-    local iv = tonumber(cfg_get("mouse_action_interval", 0.5)) or 0.5
+    local iv = tonumber(cfg_get("mouse_action_interval", 0.18)) or 0.18
     local payload = {
         click_interval_s = iv,
         input_type = tostring(cfg_get("win_input_type", "background") or "background"),
@@ -1069,6 +1119,18 @@ end
 function Auto.process_terminate(pid)
     local v = call("process_terminate", { pid = math.floor(tonumber(pid) or 0) })
     return type(v) == "table" and v.done == true
+end
+
+function Auto.record_stat(tbl)
+    if type(tbl) ~= "table" then return false end
+    local ok, v = pcall(call, "record_stat", tbl)
+    return ok and type(v) == "table" and v.ok == true
+end
+
+function Auto.stat_progress(tbl)
+    if type(tbl) ~= "table" then return false end
+    local ok, v = pcall(call, "stat_progress", tbl)
+    return ok and type(v) == "table" and v.ok == true
 end
 
 M.auto = Auto

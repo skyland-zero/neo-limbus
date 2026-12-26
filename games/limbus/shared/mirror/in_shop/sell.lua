@@ -27,7 +27,9 @@ function Shop:sell_gifts()
     local list_block = false
     local system_sell = true
     local sell_chance = 20
+    local confirm_retries = 0
     local second = nil
+    Auto.set_model("clam")
     log.debug("开始执行饰品出售模块")
 
     local function loop_iteration()
@@ -55,12 +57,19 @@ function Shop:sell_gifts()
             return "continue"
         end
 
-        if Auto.click_element("mirror/shop/sell_gift_confirm_assets.png") then
-            Auto.sleep(1)
+        if Auto.click_element("mirror/shop/sell_gift_confirm_assets.png", { model = "clam" }) then
+            confirm_retries = confirm_retries + 1
+            if confirm_retries > 5 then
+                log.warning("出售确认按钮连续点击未生效，退出出售模块")
+                return "break"
+            end
+            Auto.sleep(0.25)
             return "continue"
         end
+        confirm_retries = 0
 
         if system_sell then
+            local prot = self:get_protected_gift_names(self.current_floor)
             for _, sell_system in ipairs(self.shop_sell_list) do
                 local my_sell_system = "mirror/shop/enhance_gifts/" .. sell_system .. ".png"
                 local sell_gift = Auto.find_element(my_sell_system)
@@ -70,14 +79,19 @@ function Shop:sell_gifts()
                         protected = true
                     else
                         Auto.mouse_click({ sell_gift[1], sell_gift[2] })
-                        Auto.sleep(tonumber(cfg.mouse_action_interval) or 0.5)
+                        Auto.sleep(tonumber(cfg.mouse_action_interval) or 0.18)
+                        if (#prot.zh > 0 or #prot.en > 0) and Auto.find_language_text(prot.zh, prot.en) then
+                            protected = true
+                            log.info("[shop:protect] 跳过出售路线目标饰品: " .. tostring(sell_system))
+                            Auto.mouse_click_blank({ times = 1 })
+                        end
                     end
                     if not protected then
                         Auto.click_element(
                             "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png",
                             { model = "normal" }
                         )
-                        Auto.sleep(1)
+                        Auto.sleep(0.25)
                         if retry_mod.retry() == false then
                             error(RestartGame, 0)
                         end
@@ -112,18 +126,22 @@ function Shop:sell_gifts()
                     "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png",
                     { model = "normal" }
                 )
-                Auto.sleep(1)
+                Auto.sleep(0.25)
                 gift_sell = true
+                sell_chance = sell_chance - 1
                 break
             end
         end
 
         if gift_sell then
+            if sell_chance < 0 then
+                return "return"
+            end
             return "continue"
         end
 
-        Auto.mouse_click_blank({ times = 3 })
-        Auto.sleep(1)
+        Auto.mouse_click_blank({ times = 1 })
+        Auto.sleep(0.25)
         return "break"
     end
 

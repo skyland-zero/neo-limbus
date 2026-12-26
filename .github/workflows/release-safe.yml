@@ -1,0 +1,44 @@
+name: ReleaseSafe CI
+
+# 每次 push / PR 都用 ReleaseSafe 编译全量目标（含 launcher/updater/installer/release-tool）并跑单测。
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-safe:
+    name: build + test (ReleaseSafe)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Zig 0.17.1
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Cache Zig build
+        uses: actions/cache@v6
+        with:
+          path: |
+            .zig-cache
+            zig-out
+          key: ${{ runner.os }}-zig-0.17.1-${{ hashFiles('build.zig', 'build.zig.zon', '**/*.zig', '**/*.c') }}
+          restore-keys: |
+            ${{ runner.os }}-zig-0.17.1-
+
+      - name: Build (ReleaseSafe)
+        run: zig build -Doptimize=ReleaseSafe install release-tool updater-tool installer-tool launcher-tool
+
+      - name: Unit tests (ReleaseSafe)
+        run: zig build test-humanizer -Doptimize=ReleaseSafe

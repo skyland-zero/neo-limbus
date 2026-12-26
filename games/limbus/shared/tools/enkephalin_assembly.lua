@@ -1,5 +1,5 @@
 -- enkephalin_assembly.lua: headless ProductionRunner for the auto-enkephalin tool.
--- Behavior source: temp/AhabAssistantLimbusCompany/tasks/tools/enkephalin_assembly
+-- Behavior source: AhabAssistantLimbusCompany tasks/tools/enkephalin_assembly
 
 local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto

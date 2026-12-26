@@ -12,7 +12,15 @@ local RestartGame = core.RestartGame
 function Shop:fuse_system_gifts()
     -- 合成体系饰品
     Auto.set_model("clam")
-    log.debug("开始执行体系饰品合成模块")
+    log.info("[shop:fuse_sys] 开始体系公式合成 (sys=" .. tostring(self.system) .. ")")
+    local active_recipes = self:get_active_fusion_recipes(self.current_floor)
+    if #active_recipes > 0 then
+        local names = {}
+        for i = 1, #active_recipes do
+            names[i] = tostring(active_recipes[i].nameZh or active_recipes[i].id or "?")
+        end
+        log.info("[shop:fuse_sys] 当前层目标配方: " .. table.concat(names, ", "))
+    end
 
     -- 获取合成结果
     local system_gifts = {}
@@ -25,12 +33,18 @@ function Shop:fuse_system_gifts()
         end
     end
 
-    self:enter_fuse()
+    if self:enter_fuse() == false then
+        log.warning("[shop:fuse_sys] 进入合成界面失败，跳过体系合成")
+        return false
+    end
 
-    while true do
+    local max_iters = 8
+    local iter = 0
+    while iter < max_iters do
+        iter = iter + 1
         local list_block = Auto.find_element("mirror/shop/gifts_list_block.png", { take_screenshot = true })
         if list_block then
-            Auto.mouse_drag({ list_block[1], list_block[2] }, { drag_time = 1, dy = -500 })
+            Auto.mouse_drag({ list_block[1], list_block[2] }, { drag_time = 0.45, dy = -500 })
         end
         local points = Auto.find_element("mirror/shop/fuse_label.png", {
             find_type = "image_with_multiple_targets",
@@ -38,7 +52,8 @@ function Shop:fuse_system_gifts()
             take_screenshot = true,
         })
         if #points < 2 then
-            Auto.mouse_click_blank({ times = 3 })
+            log.info("[shop:fuse_sys] 可合成标签不足2个(" .. tostring(#points) .. ")，结束体系合成")
+            Auto.mouse_click_blank({ times = 1 })
             return
         end
 
@@ -74,7 +89,7 @@ function Shop:fuse_system_gifts()
                 end
             end
             if #fusion_pos == 0 then
-                Auto.mouse_click_blank({ times = 3 })
+                Auto.mouse_click_blank({ times = 1 })
                 return
             else
                 fusion = true
@@ -95,7 +110,7 @@ function Shop:fuse_system_gifts()
                         Auto.mouse_click({ pos[1], pos[2] })
                         chance = 5
                     else
-                        Auto.mouse_click_blank({ times = 3 })
+                        Auto.mouse_click_blank({ times = 1 })
                         return
                     end
                 else
@@ -118,8 +133,12 @@ function Shop:fuse_system_gifts()
         end
 
         if fusion then
-            local msg = "成功合成" .. tostring(self.system) .. "体系的公式饰品" .. (fusion_gift or "")
-            log.debug(msg)
+            local msg = "[shop:fuse_sys] 成功合成" .. tostring(self.system) .. "体系公式饰品 " .. tostring(fusion_gift or "")
+            log.info(msg)
         end
+    end
+    if iter >= max_iters then
+        log.warning("[shop:fuse_sys] 达到最大合成次数 " .. tostring(max_iters) .. "，强制退出")
+        Auto.mouse_click_blank({ times = 1 })
     end
 end

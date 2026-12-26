@@ -281,9 +281,9 @@ int wni_tap(void *hwnd_v, int x, int y, int times) {
         } else {
             activate_window(hwnd);
             send_mouse_abs(hwnd, x, y, 0, 0);
-            Sleep(30);
+            Sleep(40);
             send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
-            Sleep(50);
+            Sleep(90);
             send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
         }
         Sleep(60);
@@ -630,6 +630,111 @@ int wni_text(void *hwnd_v, const char *utf8) {
     return 1;
 }
 
+int wni_paste_text(void *hwnd_v, const char *utf8) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd) || !utf8 || !utf8[0]) return 0;
+
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
+    if (wlen <= 0 || wlen > 65536) return wni_text(hwnd_v, utf8);
+
+    HGLOBAL hmem = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)wlen * sizeof(WCHAR));
+    if (!hmem) return wni_text(hwnd_v, utf8);
+    WCHAR *dst = (WCHAR *)GlobalLock(hmem);
+    if (!dst) {
+        GlobalFree(hmem);
+        return wni_text(hwnd_v, utf8);
+    }
+    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, dst, wlen);
+    GlobalUnlock(hmem);
+
+    BOOL opened = FALSE;
+    for (int i = 0; i < 5; ++i) {
+        if (OpenClipboard(hwnd)) {
+            opened = TRUE;
+            break;
+        }
+        Sleep(20);
+    }
+    if (!opened) {
+        GlobalFree(hmem);
+        return wni_text(hwnd_v, utf8);
+    }
+
+    WCHAR *saved = NULL;
+    SIZE_T saved_bytes = 0;
+    HANDLE prev = GetClipboardData(CF_UNICODETEXT);
+    if (prev) {
+        SIZE_T sz = GlobalSize(prev);
+        if (sz > 0 && sz <= 65536 * sizeof(WCHAR)) {
+            const void *src = GlobalLock(prev);
+            if (src) {
+                saved = (WCHAR *)HeapAlloc(GetProcessHeap(), 0, sz);
+                if (saved) {
+                    memcpy(saved, src, sz);
+                    saved_bytes = sz;
+                }
+                GlobalUnlock(prev);
+            }
+        }
+    }
+
+    EmptyClipboard();
+    if (!SetClipboardData(CF_UNICODETEXT, hmem)) {
+        CloseClipboard();
+        GlobalFree(hmem);
+        if (saved) HeapFree(GetProcessHeap(), 0, saved);
+        return wni_text(hwnd_v, utf8);
+    }
+    CloseClipboard();
+
+    activate_window(hwnd);
+    wni_ensure_us_layout();
+    Sleep(30);
+
+    INPUT in[4];
+    ZeroMemory(in, sizeof in);
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = VK_CONTROL;
+    in[1].type = INPUT_KEYBOARD;
+    in[1].ki.wVk = 'V';
+    in[2].type = INPUT_KEYBOARD;
+    in[2].ki.wVk = 'V';
+    in[2].ki.dwFlags = KEYEVENTF_KEYUP;
+    in[3].type = INPUT_KEYBOARD;
+    in[3].ki.wVk = VK_CONTROL;
+    in[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    UINT sent = SendInput(4, in, sizeof(INPUT));
+    Sleep(180);
+
+    if (saved) {
+        HGLOBAL hrestore = GlobalAlloc(GMEM_MOVEABLE, saved_bytes);
+        if (hrestore) {
+            void *rdst = GlobalLock(hrestore);
+            if (rdst) {
+                memcpy(rdst, saved, saved_bytes);
+                GlobalUnlock(hrestore);
+                for (int i = 0; i < 3; ++i) {
+                    if (OpenClipboard(hwnd)) {
+                        EmptyClipboard();
+                        if (!SetClipboardData(CF_UNICODETEXT, hrestore)) {
+                            GlobalFree(hrestore);
+                        }
+                        CloseClipboard();
+                        hrestore = NULL;
+                        break;
+                    }
+                    Sleep(20);
+                }
+                if (hrestore) GlobalFree(hrestore);
+            } else {
+                GlobalFree(hrestore);
+            }
+        }
+        HeapFree(GetProcessHeap(), 0, saved);
+    }
+    return sent == 4 ? 1 : 0;
+}
+
 int wni_launch(const char *path_or_url_utf8) {
     WCHAR wbuf[1024];
     if (!to_wide(path_or_url_utf8, wbuf, 1024)) return 0;
@@ -831,6 +936,11 @@ int wni_window_set_win(void *hwnd_v, int win_size, const char *pos_style_utf8,
     }
 
     /* check_win_size: monitor/work area must fit the requested client size. */
+    RECT mrect = {0};
+    int have_mrect = get_monitor_rect(hwnd, 0, &mrect);
+    int mw = have_mrect ? (mrect.right - mrect.left) : 0;
+    int mh = have_mrect ? (mrect.bottom - mrect.top) : 0;
+
     RECT area;
     if (get_monitor_rect(hwnd, background_click ? 0 : 1, &area)) {
         int sw = area.right - area.left;
@@ -838,14 +948,40 @@ int wni_window_set_win(void *hwnd_v, int win_size, const char *pos_style_utf8,
         if (sw < target_cw || sh < target_ch) return 2;
     }
 
+    /* When target size matches the entire monitor (e.g. 1920x1080 child session),
+     * force borderless fullscreen (WS_POPUP | WS_VISIBLE at monitor origin) so the
+     * client area matches target_cw x target_ch pixel-for-pixel instead of toggling
+     * fullscreen off or keeping a caption bar that shrinks client height to 1057px. */
+    if (have_mrect && target_cw == mw && target_ch == mh) {
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            if (IsIconic(hwnd)) {
+                ShowWindow(hwnd, SW_RESTORE);
+                Sleep(200);
+            }
+            LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            LONG_PTR desired = (style & ~(LONG_PTR)(WS_CAPTION | WS_THICKFRAME | WS_SIZEBOX | WS_BORDER | WS_DLGFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU)) | WS_POPUP | WS_VISIBLE;
+            if (style != desired) SetWindowLongPtrW(hwnd, GWL_STYLE, desired);
+            LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            LONG_PTR desired_ex = ex & ~(LONG_PTR)(WS_EX_DLGMODALFRAME | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_WINDOWEDGE);
+            if (ex != desired_ex) SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired_ex);
+            UINT swp = SWP_FRAMECHANGED | (background_click ? SWP_NOACTIVATE : 0);
+            SetWindowPos(hwnd, HWND_TOP, mrect.left, mrect.top, mw, mh, swp);
+            int cw = 0, ch = 0;
+            RECT wr;
+            if (GetWindowRect(hwnd, &wr) && wni_client_size(hwnd, &cw, &ch) &&
+                cw == mw && ch == mh && wr.left == mrect.left && wr.top == mrect.top) {
+                return 1;
+            }
+            Sleep(250);
+        }
+        return 3;
+    }
+
     /* check_win_size: if the window currently covers the whole monitor, toggle
      * fullscreen off with Alt+Enter (retry once), then restore free position. */
-    RECT mrect;
-    if (get_monitor_rect(hwnd, 0, &mrect)) {
+    if (have_mrect) {
         RECT wr;
         if (GetWindowRect(hwnd, &wr)) {
-            int mw = mrect.right - mrect.left;
-            int mh = mrect.bottom - mrect.top;
             if ((wr.right - wr.left) == mw && (wr.bottom - wr.top) == mh) {
                 int saved_x = wr.left, saved_y = wr.top;
                 switch_full_screen_mode(hwnd);
@@ -909,8 +1045,18 @@ int wni_window_reset(void *hwnd_v, int activate) {
     HWND hwnd = (HWND)hwnd_v;
     if (!hwnd || !IsWindow(hwnd)) return 0;
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-    style |= (WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX);
-    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    RECT mrect, cur_wr;
+    int is_borderless_fullscreen = 0;
+    if ((style & WS_POPUP) && get_monitor_rect(hwnd, 0, &mrect) && GetWindowRect(hwnd, &cur_wr)) {
+        if ((cur_wr.right - cur_wr.left) == (mrect.right - mrect.left) &&
+            (cur_wr.bottom - cur_wr.top) == (mrect.bottom - mrect.top)) {
+            is_borderless_fullscreen = 1;
+        }
+    }
+    if (!is_borderless_fullscreen) {
+        style |= (WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    }
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     ex &= ~(LONG_PTR)WS_EX_TOPMOST;
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
@@ -922,6 +1068,12 @@ int wni_window_reset(void *hwnd_v, int activate) {
     UINT flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
     if (!activate) flags |= SWP_NOACTIVATE;
     SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags);
+    if (is_borderless_fullscreen) {
+        UINT pflags = SWP_NOMOVE | SWP_NOSIZE;
+        if (!activate) pflags |= SWP_NOACTIVATE;
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, pflags);
+        return 1;
+    }
     ShowWindow(hwnd, activate ? SW_RESTORE : SW_SHOWNOACTIVATE);
     UINT pflags = SWP_NOMOVE | SWP_NOSIZE;
     if (!activate) pflags |= SWP_NOACTIVATE;

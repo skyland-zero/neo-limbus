@@ -16,6 +16,7 @@ import {
   setAllQueueTasks,
   STAGE_LABEL,
   startQueue,
+  statsSummary,
   stopTask,
   taskStatus,
   taskSummaryLine,
@@ -32,12 +33,47 @@ import {
   StatusBadge,
 } from "./ui";
 
+const MINI_PHASES = [
+  { key: "battleSeconds" as const, label: "战斗", bar: "bg-chart-1" },
+  { key: "eventSeconds" as const, label: "事件", bar: "bg-chart-2" },
+  { key: "shopSeconds" as const, label: "商店", bar: "bg-chart-3" },
+  { key: "findRoadSeconds" as const, label: "寻路", bar: "bg-chart-4" },
+  { key: "otherSeconds" as const, label: "其他", bar: "bg-chart-5" },
+];
+
+const LIVE_PHASE_LABEL: Record<string, string> = {
+  battle: "战斗",
+  event: "事件",
+  shop: "商店",
+  road: "寻路",
+  other: "其他",
+};
+
 export function HomeOverview() {
   const queueTasks = () => tasks.filter((t) => t.queueable);
   const enabledCount = () => queueTasks().filter((t) => queueEnabled()[t.id]).length;
-  const today = () => dailyStats()[0] ?? { date: "-", exp: 0, thread: 0, mirror: 0 };
-  const weekMirror = () => dailyStats().reduce((s, d) => s + d.mirror, 0);
-  const lastMirror = () => mirrorHistory().find((r) => !r.failed) ?? null;
+  const summary = () => statsSummary();
+  const todayMock = () => dailyStats()[0] ?? { date: "-", exp: 0, thread: 0, mirror: 0, enkephalin: 0, passCoins: 0 };
+  const todayExp = () => summary()?.today.exp_count ?? todayMock().exp;
+  const todayThread = () => summary()?.today.thread_count ?? todayMock().thread;
+  const todayEnk = () => summary()?.today.enkephalin_count ?? todayMock().enkephalin ?? 0;
+  const todayMirror = () => summary()?.today.mirror_total ?? todayMock().mirror;
+  const todayCoins = () => summary()?.today.pass_coins ?? todayMock().passCoins ?? 0;
+  const weekMirror = () =>
+    summary()?.week.mirror_total ?? dailyStats().slice(0, 7).reduce((s, d) => s + d.mirror, 0);
+  const lastMirror = () =>
+    mirrorHistory().find((r) => !r.failed && r.status !== "aborted") ?? null;
+  const overallPassRate = () => {
+    const s = summary();
+    if (s) return Math.round(s.mirror.pass_rate);
+    const eligible = mirrorHistory().filter((r) => r.status !== "aborted");
+    if (eligible.length === 0) return 0;
+    const ok = eligible.filter((r) => !r.failed).length;
+    return Math.round((ok / eligible.length) * 100);
+  };
+  const liveStat = () => summary()?.live ?? null;
+  const lastTotal = () => Math.max(1, lastMirror()?.totalSeconds ?? 1);
+  const resetNote = () => summary()?.reset_note ?? "游戏日按 05:00 (UTC+8) 重置";
 
   return (
     <Scroll class="flex-1 min-h-0" contentClass="p-3.5 gap-3.5 pb-6">
@@ -70,27 +106,29 @@ export function HomeOverview() {
         </View>
 
         <View class="flex-row flex-wrap items-stretch gap-3">
-          <View class="flex-1 min-w-[110px] gap-0.5">
+          <View class="flex-1 min-w-[100px] gap-0.5">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">经验本</Text>
             <Text
               class="text-[20px] leading-[26px] font-semibold text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              {`${today().exp}`}
-              <Text class="text-[12px] font-normal text-muted-foreground"> / 1 今日</Text>
+              {`${todayExp()}`}
+              <Text class="text-[11px] font-normal text-muted-foreground">
+                {` 今日 · 换饼 ${todayEnk()}`}
+              </Text>
             </Text>
           </View>
-          <View class="flex-1 min-w-[110px] gap-0.5">
+          <View class="flex-1 min-w-[90px] gap-0.5">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">纽本</Text>
             <Text
               class="text-[20px] leading-[26px] font-semibold text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              {`${today().thread}`}
-              <Text class="text-[12px] font-normal text-muted-foreground"> / 3 今日</Text>
+              {`${todayThread()}`}
+              <Text class="text-[11px] font-normal text-muted-foreground"> / 3 今日</Text>
             </Text>
           </View>
-          <View class="flex-1 min-w-[120px] gap-0.5">
+          <View class="flex-1 min-w-[130px] gap-0.5">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">
               {taskStatus().running ? "当前楼层 / 用时" : `镜牢（本周 ${weekMirror()}）`}
             </Text>
@@ -99,20 +137,72 @@ export function HomeOverview() {
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {taskStatus().running
-                ? `${runMetrics().floor}/${runMetrics().maxFloor}`
-                : `${today().mirror}`}
-              <Text class="text-[12px] font-normal text-muted-foreground">
-                {taskStatus().running ? ` · ${formatElapsed(runMetrics().elapsedSec)}` : " 次今日"}
+                ? `${liveStat()?.floor ?? runMetrics().floor}/${runMetrics().maxFloor}`
+                : `${todayMirror()}`}
+              <Text class="text-[11px] font-normal text-muted-foreground">
+                {taskStatus().running
+                  ? ` · ${formatElapsed(liveStat()?.elapsed_s ?? runMetrics().elapsedSec)}`
+                  : ` 次 · ${todayCoins()} XP`}
               </Text>
             </Text>
           </View>
         </View>
 
+        {/* Live in-flight phase timers when running */}
+        <If when={taskStatus().running && liveStat() !== null}>
+          <View class="px-2.5 py-2 rounded-[7px] bg-[#0067C0]/[0.06] dark:bg-[#3B82F6]/[0.12] flex-row flex-wrap items-center justify-between gap-2">
+            <View class="flex-row items-center gap-1.5">
+              <StatusBadge
+                text={`进行中 · ${LIVE_PHASE_LABEL[liveStat()?.phase ?? "other"] ?? "执行中"}`}
+                tone="info"
+                textClass="text-[10px] leading-[14px]"
+              />
+              <Text class="text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`F${liveStat()?.floor ?? "-"}`}
+              </Text>
+            </View>
+            <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {`战斗 ${formatElapsed(liveStat()?.battle_s ?? 0)} · 商店 ${formatElapsed(liveStat()?.shop_s ?? 0)} · 事件 ${formatElapsed(liveStat()?.event_s ?? 0)} · 寻路 ${formatElapsed(liveStat()?.road_s ?? 0)}`}
+            </Text>
+          </View>
+        </If>
+
+        {/* Compact 5-phase mini share bar for last cleared mirror run */}
+        <If when={lastMirror() !== null}>
+          <Button
+            accessibilityLabel="查看上次镜牢环节耗时明细"
+            onPress={selectStats}
+            class="gap-1.5 py-1.5 px-2.5 rounded-[7px] bg-black/[0.03] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition-colors"
+          >
+            <View class="flex-row flex-wrap items-center justify-between gap-1">
+              <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`上次镜牢 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`}
+              </Text>
+              <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`通关率 ${overallPassRate()}% · ${resetNote()}`}
+              </Text>
+            </View>
+            <View class="w-full h-2 rounded-full overflow-hidden flex-row bg-black/[0.06] dark:bg-white/[0.08]">
+              <Each of={MINI_PHASES} key={(p) => p.key}>
+                {(phase) => {
+                  const pct = () =>
+                    Math.max(0, Math.round(((lastMirror()?.[phase().key] ?? 0) / lastTotal()) * 100));
+                  return (
+                    <If when={pct() > 0}>
+                      <View class={`h-full ${phase().bar}`} style={{ width: `${pct()}%` }} />
+                    </If>
+                  );
+                }}
+              </Each>
+            </View>
+          </Button>
+        </If>
+
         <View class="pt-2.5 border-t border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2">
-          <Text class="text-[12px] leading-[16px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          <Text class="text-[11px] leading-[16px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {lastMirror()
-              ? `上次镜牢 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`
-              : "暂无镜牢记录"}
+              ? `商店 ${formatElapsed(lastMirror()!.shopSeconds)} · 战斗 ${formatElapsed(lastMirror()!.battleSeconds)} · 通行证 ${lastMirror()!.passCoins ?? 0} XP`
+              : `暂无镜牢记录 · ${resetNote()}`}
           </Text>
           <View class="flex-row flex-wrap items-center gap-1.5">
             <ActionButton

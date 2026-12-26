@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "routes": [
+    {
+      "routeId": "default",
+      "nameZh": "默认速刷路线",
+      "nameEn": "Default Route",
+      "summaryZh": "使用基础主题包与饰品选择逻辑，不强制逐层卡包偏好。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [],
+      "targetGifts": [],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 0, 0],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": false,
+        "doNotHeal": false,
+        "onlySystemFuse": false,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "hos_ryoshu_solo_normal_route",
+      "nameZh": "小指良零商店 7 人极速路线",
+      "nameEn": "Ryoshu Zero-Shop 7-Sinner Route",
+      "summaryZh": "星光永动（星际旅行 20 + 蜘蛛巢 70 = 90）；优先地狱鸡/某个世界/宅邸/自动/赌徒/遗忘/句点等短包，避开无慈悲小怪海与落泪/钉与锤/情感屈从/吞噬的慢包，1–5 层全跳商店。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 5, "packs": ["chick", "地狱鸡", "certain", "某个世界", "dregs", "宅邸", "automated", "自动", "gambl", "赌徒", "forgot", "遗忘", "bullet", "句点", "miracle", "区的奇"] }
+      ],
+      "targetGifts": [
+        { "id": "stone_tomb", "nameZh": "石冢", "nameEn": "Stone Tomb", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "skip_shop",
+        "ignoreShop": [1, 1, 1, 1, 1],
+        "doNotBuy": true,
+        "doNotFuse": true,
+        "doNotEnhance": true,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": false,
+        "maxKeywordRefresh": 0,
+        "maxNormalRefresh": 0
+      }
+    },
+    {
+      "routeId": "spiderweb_family_normal_farm_route",
+      "nameZh": "蜘蛛巢全家桶 普牢速刷路线",
+      "nameEn": "House of Spiders Normal Speed Farm Route",
+      "summaryZh": "1F 无慈悲/自动/宅邸 → 2F 地狱鸡 → 3–4F 短路/绝望 → 5F 2/4号线；仅进 1–3 层商店，全换良秀 S3、买路线饰品并合成呼吸四级。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "无法去爱", "automated", "自动", "dregs", "宅邸"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "Hell's Chicken"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["certain", "某个世界", "bones", "骨断", "肉斩骨断", "degraded", "堕落的忧郁", "addict", "沉迷的色欲"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["Hatred", "绝望", "憎恶与绝望", "certain", "某个世界", "bones", "骨断", "degraded", "addict"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["line", "号线", "2号线", "Line 2", "4号线", "Line 4"] }
+      ],
+      "targetGifts": [
+        { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "broken_greatsword", "nameZh": "破碎的巨剑", "nameEn": "Broken Greatsword", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "sundered_memory", "nameZh": "切开的记忆", "nameEn": "Sundered Memory", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false },
+        { "id": "artistic_sense", "nameZh": "美感", "nameEn": "Artistic Sense", "startFloor": 3, "endFloor": 5, "priority": 30, "protected": true, "required": false },
+        { "id": "nebulizer", "nameZh": "雾化吸入器", "nameEn": "Nebulizer", "startFloor": 1, "endFloor": 5, "priority": 40, "protected": false, "required": false },
+        { "id": "four_leaf_clover", "nameZh": "四叶草", "nameEn": "Four-leaf Clover", "startFloor": 1, "endFloor": 5, "priority": 50, "protected": false, "required": false },
+        { "id": "endorphin_kit", "nameZh": "泄露的脑啡肽", "nameEn": "Endorphin Kit", "startFloor": 1, "endFloor": 5, "priority": 60, "protected": false, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 1, "endFloor": 5, "priority": 70, "protected": true, "required": false },
+        { "id": "bloody_gadget", "nameZh": "鲜血装饰", "nameEn": "Bloody Gadget", "startFloor": 1, "endFloor": 5, "priority": 80, "protected": true, "required": false },
+        { "id": "rusty_commemorative_coin", "nameZh": "锈蚀的纪念币", "nameEn": "Rusty Commemorative Coin", "startFloor": 1, "endFloor": 5, "priority": 90, "protected": true, "required": false },
+        { "id": "stone_tomb", "nameZh": "石冢", "nameEn": "Stone Tomb", "startFloor": 1, "endFloor": 2, "priority": 100, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 3 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 1, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 0,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "hos_ryoshu_solo_route",
+      "nameZh": "House of Spiders 良秀伪单通路线（困牢 15F）",
+      "nameEn": "House of Spiders Ryoshu Route (15F)",
+      "summaryZh": "按 1–5 / 6–10 / 11–15 层分段选择主题包并保护核心过程饰品（马勒、月之记忆、中程 K 公司安瓿等）。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["The Unloving", "无法去爱", "无慈悲", "unloving"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["Hell's Chicken", "地狱鸡", "chick"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["Falling Flowers", "落花", "flowers", "A Certain World", "某个世界", "certain"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["Full-Stopped by a Bullet", "由子弹画下的句点", "句点", "bullet"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["The Unchanging", "无改变", "unchanging"] },
+        { "startFloor": 6, "endFloor": 10, "packs": ["Line 2", "2号线", "Line 1", "1号线", "miracle", "第20区的奇迹", "time", "时间杀人", "Text", "教材"] },
+        { "startFloor": 11, "endFloor": 15, "packs": ["codepurple", "紫色编码", "Line 3", "3号线", "Line 5", "5号线", "仲春之夜", "Text", "教材"] }
+      ],
+      "targetGifts": [
+        { "id": "sharp_needle_and_thread", "nameZh": "锐利的针与线", "nameEn": "Sharp Needle & Thread", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": true },
+        { "id": "hoarfrost_footprint", "nameZh": "霜冻足迹", "nameEn": "Hoarfrost Footprint", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false },
+        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 4, "endFloor": 5, "priority": 30, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 4, "endFloor": 5, "priority": 35, "protected": true, "required": false },
+        { "id": "bridle", "nameZh": "马勒", "nameEn": "Bridle", "startFloor": 6, "endFloor": 10, "priority": 40, "protected": true, "required": true },
+        { "id": "piece_of_relationship", "nameZh": "关系的一部分", "nameEn": "Piece of Relationship", "startFloor": 6, "endFloor": 10, "priority": 50, "protected": true, "required": false },
+        { "id": "lunar_memory", "nameZh": "月之记忆", "nameEn": "Lunar Memory", "startFloor": 6, "endFloor": 10, "priority": 60, "protected": true, "required": false },
+        { "id": "mid_range_k_corp_ampule", "nameZh": "中程 K 公司安瓿", "nameEn": "Mid-range K Corp. Ampule", "startFloor": 11, "endFloor": 15, "priority": 70, "protected": true, "required": true }
+      ],
+      "fusionRecipes": [
+        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["闹鬼的鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false },
+        { "resultId": "unmailed_letter", "resultNameZh": "未寄出的信", "materials": ["破旧的雨伞", "破碎的眼镜"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": false },
+        { "resultId": "spicebush_glasses_mailed_letter", "resultNameZh": "香料灌木、眼镜与寄出的信", "materials": ["香料灌木枝", "破碎的眼镜", "未寄出的信"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": true }
+      ],
+      "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 0],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": false,
+        "maxKeywordRefresh": 2,
+        "maxNormalRefresh": 3
+      }
+    },
+    {
+      "routeId": "fullstop_pierce_route",
+      "nameZh": "双句点突刺 速刷路线",
+      "nameEn": "Full-Stop Pierce Fast Route",
+      "summaryZh": "1F 无慈悲 → 2F 地狱鸡 → 3–4F 句点包拿齿轮碎片/暗焰烟斗/格斗术教材 → 5F 短线卡包。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "无法去爱"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 4, "packs": ["bullet", "句点", "由子弹画下的句点", "certain", "某个世界"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "unchanging", "无改变"] }
+      ],
+      "targetGifts": [
+        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "close_combat_textbook", "nameZh": "近身格斗术教材", "nameEn": "Close Combat Textbook", "startFloor": 3, "endFloor": 5, "priority": 15, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 1, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "burn_glimpse_route",
+      "nameZh": "烧伤 · 炎鳞镇魂速刷路线",
+      "nameEn": "Burn Glimpse & Requiem Route",
+      "summaryZh": "1F 无归属者攒费拿烧伤散件 → 2F 地狱鸡强合「炎鳞」→ 3F 避火抗包合「镇魂」→ 4–5F 平推。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "无归属者"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "Hell's Chicken"] },
+        { "startFloor": 3, "endFloor": 4, "packs": ["certain", "某个世界", "addict", "沉迷的色欲", "Hatred", "憎恶与绝望"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "line4", "4号线"] }
+      ],
+      "targetGifts": [
+        { "id": "glimpse_of_flames", "nameZh": "炎鳞", "nameEn": "Glimpse of Flames", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "requiem_burn", "nameZh": "镇魂", "nameEn": "Soothe the Dead", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "dust_to_dust", "nameZh": "尘归尘", "nameEn": "Dust to Dust", "startFloor": 1, "endFloor": 5, "priority": 15, "protected": true, "required": false },
+        { "id": "ashes_to_ashes", "nameZh": "土归土", "nameEn": "Ashes to Ashes", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "soothe_the_dead", "resultNameZh": "镇魂", "materials": ["尘归尘", "土归土"], "startFloor": 2, "endFloor": 5, "keyword": "burn", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 1, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 2,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "bloodfiend_bleed_route",
+      "nameZh": "血魔流血 · 血雾菜刀路线",
+      "nameEn": "Bloodfiend Bloody Mist Route",
+      "summaryZh": "优先拉·曼却领系列卡包与 WRAP 快车复刻包，商店定向合成「血雾」，神父吸血续航不治疗。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["曼却领", "游行", "梦之终焉", "快车", "WARP", "mowe"] }
+      ],
+      "targetGifts": [
+        { "id": "bloody_mist", "nameZh": "血雾", "nameEn": "Bloody Mist", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "smokes_and_wires", "nameZh": "烟霾与铁丝网", "nameEn": "Smokes and Wires", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "white_gossypium", "nameZh": "白棉花", "nameEn": "White Gossypium", "startFloor": 1, "endFloor": 5, "priority": 40, "protected": false, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "生锈的嘴套"], "startFloor": 1, "endFloor": 5, "keyword": "bleed", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 2,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "heishou_poise_rupture_route",
+      "nameZh": "黑兽呼破 · 君主鸿璐双系路线",
+      "nameEn": "Heishou Poise-Rupture Route",
+      "summaryZh": "1F 无慈悲 → 2F 地狱鸡拿干巴柴涩鸡胸肉 → 3F 句点包 → 4–5F 20区奇迹/深夜清扫；主破裂副呼吸。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "无法去爱"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "由子弹画下的句点"] },
+        { "startFloor": 4, "endFloor": 5, "packs": ["miracle", "第20区的奇迹", "sweep", "深夜清扫", "defined", "定义为恶"] }
+      ],
+      "targetGifts": [
+        { "id": "chicken_breast", "nameZh": "干巴柴涩鸡胸肉", "nameEn": "Dry-to-the-Bone Breast", "startFloor": 2, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "thunderbranch", "nameZh": "雷击木", "nameEn": "Thunderbranch", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 12, "protected": true, "required": false },
+        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "rupture_thrill_route",
+      "nameZh": "破裂 · 快感纯 P 速刷路线",
+      "nameEn": "Rupture Thrill Speed Route",
+      "summaryZh": "1F 无归属者多走 ? 抢黑檀胸针 → 2F 地狱鸡 3+3+2 强合快感 → 3F 憎恶 → 4F 2号线。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "无归属者"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["Hatred", "憎恶与绝望"] },
+        { "startFloor": 4, "endFloor": 5, "packs": ["line2", "2号线", "line", "号线"] }
+      ],
+      "targetGifts": [
+        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "ebony_brooch", "nameZh": "黑檀胸针", "nameEn": "Ebony Brooch", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": true },
+        { "id": "chicken_breast", "nameZh": "干巴柴涩鸡胸肉", "nameEn": "Dry-to-the-Bone Breast", "startFloor": 2, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "thunderbranch", "nameZh": "雷击木", "nameEn": "Thunderbranch", "startFloor": 1, "endFloor": 5, "priority": 15, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 1, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 2,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "blade_lineage_poise_route",
+      "nameZh": "呼吸剑契 · 福袋明镜路线",
+      "nameEn": "Blade Lineage Lucky Pouch Route",
+      "summaryZh": "走肉斩骨断 / 经验记忆 / 深夜清扫 / 句点；商店洗三技能并保福袋、明镜止水、本国剑谱与破碎的巨剑。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["bones", "肉斩骨断", "mnestic", "经验记忆", "sweep", "深夜清扫", "bullet", "句点"] }
+      ],
+      "targetGifts": [
+        { "id": "lucky_pouch", "nameZh": "福袋", "nameEn": "Lucky Pouch", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "native_sword_manual", "nameZh": "本国剑谱", "nameEn": "Cultivation / Sword Manual", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "broken_greatsword", "nameZh": "破碎的巨剑", "nameEn": "Broken Greatsword", "startFloor": 3, "endFloor": 5, "priority": 15, "protected": true, "required": false },
+        { "id": "sundered_memory", "nameZh": "切开的记忆", "nameEn": "Sundered Memory", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 3 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "charge_warp_route",
+      "nameZh": "充能 W社 · 第五类永动机路线",
+      "nameEn": "Charge W-Corp Perpetual Motion Route",
+      "summaryZh": "走 WRAP 快车复刻包凑充能组件并合第五类永动机，稳健全自动无断层风险。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "automated", "自动", "chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["WARP", "快车", "mowe", "Hatred", "憎恶与绝望"] }
+      ],
+      "targetGifts": [
+        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": false,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "tremor_downpour_route",
+      "nameZh": "震颤 · 快感暴雨真伤路线",
+      "nameEn": "Tremor Downpour True-Damage Route",
+      "summaryZh": "优先凑暴雨与快感，配合全员守备触发真实伤害清场。",
+      "floorCounts": [5],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["time", "时间杀人", "certain", "某个世界", "line2", "2号线"] }
+      ],
+      "targetGifts": [
+        { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 1, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "sinking_frost_route",
+      "nameZh": "沉沦 · 霜冻足迹压理智路线",
+      "nameEn": "Sinking Hoarfrost Footprint Route",
+      "summaryZh": "1F 无慈悲拿冰封的哀嚎 + 自动工厂拿鬼附鞋 → 合霜冻足迹；后续走绝望包与宅邸。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "automated", "自动", "dregs", "宅邸"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["Hatred", "憎恶与绝望", "宅邸", "dregs"] }
+      ],
+      "targetGifts": [
+        { "id": "hoarfrost_footprint", "nameZh": "霜冻足迹", "nameEn": "Hoarfrost Footprint", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "artistic_sense", "nameZh": "美感", "nameEn": "Artistic Sense", "startFloor": 2, "endFloor": 5, "priority": 15, "protected": true, "required": false },
+        { "id": "manor_music_box", "nameZh": "宅邸模型八音盒", "nameEn": "Music Box", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["闹鬼的鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": false,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "despair_solo_route",
+      "nameZh": "绝望罗单通 · 八音盒星座路线",
+      "nameEn": "Knight of Despair Solo Route",
+      "summaryZh": "1F 无慈悲 → 2F 地狱鸡 → 绝望包拿灰色星座的加护与宅邸模型八音盒防混乱。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["Hatred", "憎恶与绝望", "dregs", "宅邸"] }
+      ],
+      "targetGifts": [
+        { "id": "grey_constellation", "nameZh": "灰色星座的加护", "nameEn": "Blessing of Grey Constellation", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": false },
+        { "id": "manor_music_box", "nameZh": "宅邸模型八音盒", "nameEn": "Music Box", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": false,
+        "onlySystemFuse": false,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    }
+  ]
+}

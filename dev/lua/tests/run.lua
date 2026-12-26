@@ -53,6 +53,133 @@ install_mock_rpc()
 
 -- Reload modules that captured the mock RPC at load time is not needed for util/time tests.
 
+local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
+    local m_core = require("shared.mirror.core")
+    local mirror_req = m_core.Mirror.new({
+        team_number = 1,
+        team_system = 4,
+        strategy_id = "ryoshu_pseudo_solo",
+        sinner_order = { 6, 0, 0, 1, 0, 3, 5, 0, 4, 7, 2, 0 },
+        observe_ego_gift = true,
+        observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+        opening_bonus = { 1, 0, 1, 0, 0, 0, 0, 0, 0, 0 },
+    }, 1)
+    check(mirror_req.require_spiderweb == true and mirror_req.spiderweb_confirmed == false, "Mirror.new requires spiderweb unconfirmed")
+    check(mirror_req.defense_for_solo_state.observer.no_revive == false, "Mirror.new keeps no_revive false until confirmed")
+    local ok_gate, err_gate = pcall(function() mirror_req:ensure_spiderweb_confirmed("team_page") end)
+    check(not ok_gate and tostring(err_gate):find("赤红纠缠的蜘蛛巢", 1, true) ~= nil, "ensure_spiderweb_confirmed blocks unconfirmed battle")
+
+    local confirm_clicked = false
+    local toggle_off_clicks = 0
+    local init_step = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then
+            init_step = init_step + 1
+            return { ok = true, w = 1920, h = 1080 }
+        end
+        if op == "click_element" then
+            if a.target == "mirror/road_to_mir/activate_gift_search_off_assets.png" then
+                toggle_off_clicks = toggle_off_clicks + 1
+                return { clicked = true }
+            end
+            if a.target == "mirror/road_to_mir/select_init_ego_gifts_confirm_assets.png" then
+                confirm_clicked = true
+                return { clicked = true }
+            end
+            return { clicked = false }
+        end
+        if op == "find_element" then
+            if a.target == "mirror/road_to_mir/activate_gift_search_on_assets.png" then return { found = false } end
+            if a.target == "mirror/theme_pack/feature_theme_pack_assets.png" and init_step >= 3 then
+                return { found = true, x = 960, y = 100 }
+            end
+            return { found = false }
+        end
+        return { ok = true }
+    end)
+    mirror_req.observe_bbox = { 0, 0, 1920, 1080 }
+    local ok_init_skip, err_init_skip = pcall(function() prep.select_init_ego_gift(mirror_req) end)
+    check(not confirm_clicked and toggle_off_clicks >= 1, "select_init_ego_gift refuses to confirm while observe OFF")
+    check(not ok_init_skip and tostring(err_init_skip):find("赤红纠缠的蜘蛛巢", 1, true) ~= nil, "select_init_ego_gift aborts if theme pack reached without observe")
+
+    local star_calls = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then
+            if a.target == "mirror/road_to_mir/dreaming_star/coins_assets.png" then
+                return { found = true, x = 1700, y = 74 }
+            end
+            return { found = false }
+        end
+        if op == "ocr_canvas" then
+            star_calls = star_calls + 1
+            return { ok = true, txts = { "41" } }
+        end
+        return { ok = true }
+    end)
+    local ok_star, err_star = pcall(function() prep.enter_mir_with_star(mirror_req) end)
+    check(not ok_star and star_calls >= 1 and tostring(err_star):find("星光不足", 1, true) ~= nil, "enter_mir_with_star aborts when starlight < 70")
+
+    local reject_clicked = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "get_bbox" then return { found = true, bbox = { 1933, 1093, 2520, 1253 } } end
+        if op == "find_element" then
+            if type(a.target) == "string" and a.target:find("burn.png", 1, true) then return { found = true, x = 200, y = 300 } end
+            if type(a.target) == "string" and a.target:find("bleed.png", 1, true) then return { found = true, x = 350, y = 300 } end
+            if type(a.target) == "string" and a.target:find("Level_III.png", 1, true) then return { found = true, x = 400, y = 400 } end
+            return { found = false }
+        end
+        if op == "ocr_canvas" then return { ok = true, txts = { "选择 0/1" } } end
+        if op == "find_language_text" then
+            if a.zh == "拒绝" then
+                reject_clicked = true
+                return { found = true, x = 1200, y = 880, text = "拒绝", lang = "zh" }
+            end
+            return { found = false }
+        end
+        return { ok = true }
+    end)
+    local ok_obs_zero, err_obs_zero = pcall(function() obs_mod.select_observe_ego_gift(mirror_req) end)
+    check(not ok_obs_zero and tostring(err_obs_zero):find("未能选中", 1, true) ~= nil and not mirror_req.spiderweb_confirmed and not reject_clicked, "observe aborts on 0/1 without confirming or rejecting: " .. tostring(err_obs_zero))
+    check(mirror_req.defense_for_solo_state.observer.no_revive == false, "no_revive stays false after failed observe")
+
+    local obs_confirmed_stage = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "get_bbox" then return { found = true, bbox = { 1933, 1093, 2520, 1253 } } end
+        if op == "click_element" then
+            if a.target == "mirror/shop/leave_shop_confirm_assets.png" then
+                obs_confirmed_stage = true
+                return { clicked = true }
+            end
+            return { clicked = false }
+        end
+        if op == "find_element" then
+            if type(a.target) == "string" and (a.target:find("burn.png", 1, true) or a.target:find("bleed.png", 1, true)) then
+                if obs_confirmed_stage then return { found = false } end
+                if a.target:find("burn.png", 1, true) then return { found = true, x = 200, y = 300 } end
+                return { found = true, x = 350, y = 300 }
+            end
+            if type(a.target) == "string" and a.target:find("Level_III.png", 1, true) then
+                return { found = true, x = 400, y = 400 }
+            end
+            return { found = false }
+        end
+        if op == "ocr_canvas" then return { ok = true, txts = { "选择 1/1" } } end
+        if op == "find_language_text" then
+            if a.zh == "选择" then return { found = true, x = 1670, y = 880, text = "选择", lang = "zh" } end
+            return { found = false }
+        end
+        return { ok = true }
+    end)
+    local ok_obs_win, obs_ret = pcall(function() return obs_mod.select_observe_ego_gift(mirror_req) end)
+    check(ok_obs_win and obs_ret == true, "observe succeeds when 1/1 and confirmed ok=" .. tostring(ok_obs_win) .. " ret=" .. tostring(obs_ret))
+    check(mirror_req.spiderweb_confirmed == true and mirror_req.defense_for_solo_state.observer.no_revive == true, "observe enables no_revive only after confirmation")
+    check(mirror_req:ensure_spiderweb_confirmed("fight") == true, "ensure_spiderweb_confirmed passes after confirmation")
+    set_responder(function() return { ok = true } end)
+end
+
 local function run_tests()
     -- util
     local full_ws = string.char(0xE3, 0x80, 0x80) -- U+3000
@@ -681,6 +808,460 @@ local function run_tests()
         end
         check(run_shop_case(nil) == true, "shop aggressive_also_enhance=nil still enhances")
         check(run_shop_case(false) == false, "shop aggressive_also_enhance=false skips enhance")
+    end
+
+    -- 12) uncropped img handle size/width/height/copy/crop must not hit img_mt.crop method
+    do
+        rpc_responder = function(op)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "screen_size" then return { ok = true, w = 1920, h = 1080 } end
+            return { ok = true }
+        end
+        local sc = auto_mod.Auto.screen_img()
+        check_eq(sc.size, { 1920, 1080 }, "uncropped img.size")
+        check(sc.width == 1920 and sc.height == 1080, "uncropped img.width/height")
+        check_eq(sc:copy().size, { 1920, 1080 }, "uncropped img:copy().size")
+        check_eq(sc:convert("L").size, { 1920, 1080 }, "uncropped img:convert().size")
+        check_eq(sc:crop({ 10, 20, 110, 70 }).size, { 100, 50 }, "cropped img:crop().size")
+        rpc_responder = function() return { ok = true } end
+    end
+
+    -- 13) skilled-user speed defaults + shop home skip + disabled power_up_confirm early exit
+    do
+        check(defs.cfg.screenshot_interval == 0.28, "default screenshot_interval=0.28")
+        check(defs.cfg.mouse_action_interval == 0.18, "default mouse_action_interval=0.18")
+        check(defs.cfg.mouse_down_duration == 0.09, "default mouse_down_duration=0.09")
+
+        local blank_clicks = 0
+        local return_clicks = 0
+        local ts = defs.make_team_setting({
+            do_not_heal = true,
+            do_not_sell = true,
+            do_not_buy = true,
+            do_not_fuse = true,
+            do_not_enhance = true,
+        })
+        local s = in_shop.Shop.new(ts)
+        rpc_responder = function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "mouse_click_blank" then blank_clicks = blank_clicks + 1; return { ok = true } end
+            if op == "click_element" and a.target == "mirror/shop/return_assets.png" then
+                return_clicks = return_clicks + 1
+                return { ok = true, clicked = false }
+            end
+            if op == "find_element" and (a.target == "mirror/shop/shop_coins_assets.png" or a.target == "mirror/road_in_mir/legend_assets.png") then
+                return { found = true, x = 50, y = 50 }
+            end
+            return { ok = true }
+        end
+        s:in_shop(1)
+        check(blank_clicks == 0 and return_clicks == 0, "shop skips blank/return when already on shop home")
+
+        local power_checks = 0
+        rpc_responder = function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "find_element" and a.target == "mirror/shop/power_up_confirm_assets.png" then
+                power_checks = power_checks + 1
+                if (tonumber(a.threshold) or 0.8) <= 0.65 then
+                    return { found = true, x = 1200, y = 900 }
+                end
+                return { found = false }
+            end
+            return { ok = true, clicked = false }
+        end
+        local ok_pu = s:ego_gift_to_power_up()
+        check(ok_pu == false and power_checks < 10, "ego_gift_to_power_up exits early on dimmed confirm")
+
+        -- single-digit coin OCR fallback to rec-only when det+rec misses
+        rpc_responder = function(op)
+            if op == "get_bbox" then return { found = true, bbox = { 100, 100, 200, 140 } } end
+            if op == "get_text_from_screenshot" then return { ok = true, items = {} } end
+            if op == "ocr_rec_text" then return { ok = true, text = "1" } end
+            return { ok = true }
+        end
+        check(s:_get_cost(false) == 1, "cost rec-only fallback parses single digit 1")
+
+        -- sell_gifts resets aggressive model back to clam and caps stuck sell_gift_confirm clicks
+        local models_seen = {}
+        local sell_confirm_hits = 0
+        rpc_responder = function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "set_model" then models_seen[#models_seen + 1] = a.model; return { ok = true } end
+            if op == "click_element" and a.target == "mirror/shop/sell_gift_confirm_assets.png" then
+                sell_confirm_hits = sell_confirm_hits + 1
+                check(a.model == "clam", "sell_gift_confirm uses clam model")
+                return { ok = true, clicked = true }
+            end
+            return { ok = true, clicked = false }
+        end
+        auto_mod.Auto.set_model("aggressive")
+        models_seen = {}
+        s:sell_gifts()
+        check(sell_confirm_hits == 6, "sell_gifts breaks after 5 stuck confirm retries, got=" .. tostring(sell_confirm_hits))
+        check(models_seen[1] == "clam", "sell_gifts resets model to clam")
+        rpc_responder = function() return { ok = true } end
+    end
+
+    -- 14) mirror & daily stats instrumentation payload shape, dense floors, defeated reset
+    do
+        local mirror_mod = require("shared.mirror.mirror")
+        local ts = defs.make_team_setting({ team_system = 0, team_number = 2 })
+        local m = mirror_mod.Mirror.new(ts, 2)
+        m.start_time = 1000
+        m.battle_total_time = 180
+        m.battle_count = 3
+        m.event_total_time = 20
+        m.event_times = 2
+        m.shop_total_time = 40
+        m.shop_count = 2
+        m.find_road_total_time = 15
+        m.pass_coins = 45
+        m.floor = 2
+        m.current_floor_start_time = 1100
+        m.current_floor_time_complete = true
+        m.current_floor_pack = "钉与锤"
+        m.current_floor_shop_s = 18
+        m:_log_floor_time(1300, 1)
+        local p_empty = m:_build_stat_payload("cleared", false, 300, 0)
+        check(p_empty.kind == "mirror" and p_empty.status == "cleared", "stat payload kind/status")
+        check(p_empty.complete == false, "stat payload complete=false")
+        check(p_empty.team_number == 2 and p_empty.pass_coins == 45, "stat payload team_number/pass_coins")
+        check(p_empty.other_s == 45, "stat payload other_s=300-255")
+        check(type(p_empty.floors) == "table" and #p_empty.floors == 1 and p_empty.floors[1].pack == "钉与锤", "stat payload dense floors")
+        check(p_empty.floors[1].shop_s == 18 and p_empty.floors[1].total_s == 200, "stat payload floor shop_s/total_s")
+
+        local recorded = {}
+        rpc_responder = function(op, a)
+            if op == "record_stat" then recorded[#recorded + 1] = a; return { ok = true, id = 1 } end
+            if op == "stat_progress" then return { ok = true } end
+            if op == "click_element" and a.target == "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" then
+                return { ok = true, clicked = true }
+            end
+            return { ok = true, clicked = false }
+        end
+        m.current_floor_start_time = 1300
+        m.current_floor_time_complete = true
+        m.floor = 2
+        m:re_start()
+        check(#recorded == 1, "re_start emits defeated stat record")
+        check(recorded[1].status == "defeated" and recorded[1].complete == false and recorded[1].fail_floor == 2, "defeated stat flags")
+        check(recorded[1].floors[2] ~= nil and recorded[1].floors[2].complete == false, "defeated floor marked incomplete")
+        check(m.battle_total_time == 0 and m.shop_count == 0 and m.battle_count == 0 and m.pass_coins == nil, "re_start resets stat accumulators")
+
+        local empty_m = mirror_mod.Mirror.new(ts, 2)
+        local p_no_floors = empty_m:_build_stat_payload("cleared", false, 10, 0)
+        check(p_no_floors.floors == nil, "empty floors omitted from payload")
+        rpc_responder = function() return { ok = true } end
+    end
+
+    -- 15) battle strategies, double-P auto mode, defeat_limit, and observe aliases
+    do
+        local strat_mod = require("shared.battle.strategies")
+        local ids = strat_mod.list_ids()
+        check(#ids == 8, "strategies count == 8, got=" .. tostring(#ids))
+
+        local solo_cfg = strat_mod.resolve({ strategy_id = "ryoshu_pseudo_solo" })
+        check(solo_cfg.defense_for_solo == true and solo_cfg.dynamic_survivor_detection == true and solo_cfg.defeat_limit == 1 and solo_cfg.use_damage_p == false, "resolve ryoshu_pseudo_solo")
+        local solo_no_cv = strat_mod.resolve({ strategy_id = "ryoshu_pseudo_solo", dynamic_survivor_detection = false })
+        check(solo_no_cv.defense_for_solo == true and solo_no_cv.dynamic_survivor_detection == false, "dynamic_survivor_detection can be turned off")
+
+        local dmg_cfg = strat_mod.resolve({ strategy_id = "fast_damage_p" })
+        check(dmg_cfg.use_damage_p == true and dmg_cfg.dynamic_survivor_detection == false and dmg_cfg.defeat_limit == 5, "resolve fast_damage_p disables survivor detection")
+
+        local split_cfg = strat_mod.resolve({ strategy_id = "opening_defense_split" })
+        check(split_cfg.normal_defense_turns == 1 and split_cfg.focused_defense_turns == 2 and split_cfg.defeat_limit == 1, "resolve opening_defense_split")
+        check(strat_mod.should_split_defend(1, false, 1, 2) == true, "split defend normal T1")
+        check(strat_mod.should_split_defend(2, false, 1, 2) == false, "split defend normal T2 off")
+        check(strat_mod.should_split_defend(2, true, 1, 2) == true, "split defend focused T2 on")
+        check(strat_mod.should_split_defend(3, true, 1, 2) == false, "split defend focused T3 off")
+
+        local ts_override = {}
+        strat_mod.apply_to_team_setting(ts_override, "fast_damage_p", { use_damage_p = false, defeat_limit = 1 })
+        check(ts_override.use_damage_p == false and ts_override.defeat_limit == 1, "apply_to_team_setting explicit false override")
+
+        local battle_mod = require("shared.battle.battle")
+        battle_mod.battle.fail_times = 1
+        check(battle_mod.battle:reached_defeat_limit(nil, 1) == true, "defeat_limit=1 triggers on 1 fail")
+        check(battle_mod.battle:reached_defeat_limit(nil, 5) == false, "defeat_limit=5 ignores 1 fail")
+        battle_mod.battle.fail_times = 0
+
+        local op_mod = require("shared.battle.battle_parts.operation")
+        rpc_calls = {}
+        op_mod._press_auto_p(false)
+        local p_single = 0
+        for _, c in ipairs(rpc_calls) do
+            if c.op == "key_press" and c.args.key == "p" then p_single = p_single + 1 end
+        end
+        check(p_single == 1, "press_auto_p(false) presses p once, got=" .. tostring(p_single))
+
+        rpc_calls = {}
+        op_mod._press_auto_p(true)
+        local p_double = 0
+        for _, c in ipairs(rpc_calls) do
+            if c.op == "key_press" and c.args.key == "p" then p_double = p_double + 1 end
+        end
+        check(p_double == 2, "press_auto_p(true) presses p twice, got=" .. tostring(p_double))
+
+        local obs_mod = require("shared.mirror.observe")
+        local c1, e1 = obs_mod.resolve_observe_gift_coord("spiderweb_entangled_in_red")
+        check(c1 == "general_3_4_8" and e1 == nil, "observe alias spiderweb_entangled_in_red")
+        local c2, e2 = obs_mod.resolve_observe_gift_coord("赤红纠缠的蜘蛛巢")
+        check(c2 == "general_3_4_8" and e2 == nil, "observe alias zh spiderweb")
+        local c3, e3 = obs_mod.resolve_observe_gift_coord("stone_tomb")
+        check(c3 == nil and e3 == "pending_calibration", "observe unverified stone_tomb skips")
+        local c4, e4 = obs_mod.resolve_observe_gift_coord("general_3_4_8")
+        check(c4 == "general_3_4_8" and e4 == nil, "observe raw coord passthrough")
+        local c5, e5 = obs_mod.resolve_observe_gift_coord("no_such_gift")
+        check(c5 == nil and e5 == "unknown_alias", "observe unknown alias")
+
+        -- pseudo_solo dynamic survivor counting & defense budgeting
+        local ps = require("shared.battle.pseudo_solo")
+        check(ps.count_selected_sinners({ 0, 1, 2, 0, 3, 0, 0, 4, 0, 5, 6, 7 }) == 7, "count_selected_sinners 7")
+        check(ps.has_spiderweb_observe_gift(true, { "spiderweb_entangled_in_red" }) == true, "has_spiderweb true")
+        check(ps.has_spiderweb_observe_gift(false, { "spiderweb_entangled_in_red" }) == false, "has_spiderweb disabled")
+        check(ps.has_spiderweb_observe_gift(true, { "stone_tomb" }) == false, "has_spiderweb other gift")
+
+        local p1, k1 = ps.parse_team_page_text("2 / 4", 7)
+        check(p1 == 2 and k1 == "slash", "parse_team_page_text '2 / 4'")
+        local p2, k2 = ps.parse_team_page_text("1/3", 7)
+        check(p2 == 1 and k2 == "slash", "parse_team_page_text '1/3'")
+        local p3, k3 = ps.parse_team_page_text("7", 7)
+        check(p3 == 7 and k3 == "bare", "parse_team_page_text '7'")
+        local p4, k4 = ps.parse_team_page_text("3in", 7)
+        check(p4 == nil and k4 == "no_match", "parse_team_page_text rejects '3in'")
+        local p5, k5 = ps.parse_team_page_text("backup 2/4", 7)
+        check(p5 == nil and k5 == "deployment_hint", "parse_team_page_text rejects backup")
+        local p6, k6 = ps.parse_team_page_text("10/9", 12)
+        check(p6 == nil and k6 == "invalid_fraction", "parse_team_page_text rejects 10/9")
+        local p7, k7 = ps.parse_team_page_text("123/4", 12)
+        check(p7 == nil and k7 == "invalid_fraction", "parse_team_page_text rejects 123/4")
+
+        local ledger = ps.SurvivorLedger.new(1, { "team_page_asset", "team_page_ocr" })
+        local l1 = ledger:record(5, "team_page_ocr")
+        check(l1.accepted and l1.changed and l1.confirmed == 5, "ledger confirms initial 5")
+        local l2 = ledger:record(6, "team_page_ocr")
+        check(not l2.accepted and l2.reason == "impossible_increase" and l2.confirmed == 5, "ledger rejects increase 6")
+        local l3 = ledger:record(2, "battle_portrait")
+        check(l3.confirmed == 5 and l3.reason == "decrease_needs_authoritative_source", "ledger ignores non-auth decrease")
+        local l4 = ledger:record(2, "team_page_asset")
+        check(l4.accepted and l4.changed and l4.confirmed == 2, "ledger accepts auth decrease 2")
+
+        -- Method 1: team-page authoritative state
+        local orig_ocr_items = {}
+        rpc_responder = function(op, a)
+            if op == "find_element" then
+                if type(a.target) == "string" and a.target:find("sinner_live_assets", 1, true) then
+                    return { found = false }
+                end
+                return { found = false }
+            end
+            if op == "get_bbox" then return { ok = true, bbox = { 2300, 1000, 2480, 1120 } } end
+            if op == "get_text_from_screenshot" then return { ok = true, items = orig_ocr_items } end
+            return { ok = true }
+        end
+        local base1 = battle_mod.DefenseForSoloState.new(5)
+        local obs1 = ps.BattleRosterObserver.new(7, true)
+        local dyn1 = ps.PseudoSoloDefenseState.new(base1, obs1)
+        orig_ocr_items = { "4 / 7" }
+        check(dyn1:observe_team_page(2) == true, "dyn1 observe_team_page floor 2")
+        check(dyn1:live_count() == 4 and dyn1.remaining_turns == 3, "dyn1 budget X-1=3")
+        dyn1:begin_battle()
+        check(dyn1:should_defend() == true and dyn1.remaining_turns == 3, "dyn1 should_defend true")
+        dyn1:consume_turn()
+        check(dyn1.remaining_turns == 2, "dyn1 consume_turn -> 2")
+        orig_ocr_items = { "6 / 7" }
+        check(dyn1:observe_team_page(3) == false and dyn1:live_count() == 4, "dyn1 ledger ignores jump 4->6")
+        orig_ocr_items = { "1 / 7" }
+        check(dyn1:observe_team_page(4) == true and dyn1:live_count() == 1 and dyn1.remaining_turns == 0, "dyn1 stops at 1 survivor")
+        check(dyn1:should_defend() == false, "dyn1 no defense when 1 left")
+        dyn1:reset_for_run()
+        check(dyn1:live_count() == nil and dyn1.remaining_turns == 5, "dyn1 reset_for_run clears ledger")
+
+        -- Method 2: BattleRosterObserver 2-sample center-tolerance stability lock
+        local sample_seq = {
+            { live_count = 3, width = 1920, centers = { 500, 700, 900 } },
+            { live_count = 2, width = 1920, centers = { 500, 900 } },
+            { live_count = 2, width = 1920, centers = { 505, 895 } },
+        }
+        local sample_idx = 0
+        rpc_responder = function(op, a)
+            if op == "count_battle_live_portraits" then
+                sample_idx = sample_idx + 1
+                local s = sample_seq[sample_idx] or sample_seq[#sample_seq]
+                return { ok = true, live_count = s.live_count, color = "blue", reason = "ok", width = s.width, height = 1080, blue_ratio = 0.0, centers = s.centers }
+            end
+            return { ok = true }
+        end
+        local base2 = battle_mod.DefenseForSoloState.new(5)
+        local obs2 = ps.BattleRosterObserver.new(7, false)
+        local dyn2 = ps.PseudoSoloDefenseState.new(base2, obs2)
+        dyn2:begin_battle()
+        check(dyn2:should_defend() == true and dyn2.battle_live_count == 2 and dyn2.remaining_turns == 1, "dyn2 locks 2 survivors after 2 stable samples -> 1 defense turn")
+        check(sample_idx == 3, "dyn2 stopped sampling on match #3, got=" .. tostring(sample_idx))
+
+        -- Center mismatch (>1% of 1920 = 19.2px) prevents premature lock
+        sample_seq = {
+            { live_count = 2, width = 1920, centers = { 500, 900 } },
+            { live_count = 2, width = 1920, centers = { 500, 960 } },
+        }
+        sample_idx = 0
+        rpc_responder = function(op, a)
+            if op == "count_battle_live_portraits" then
+                sample_idx = sample_idx + 1
+                local s = sample_seq[((sample_idx - 1) % #sample_seq) + 1]
+                return { ok = true, live_count = s.live_count, color = "blue", reason = "ok", width = s.width, height = 1080, blue_ratio = 0.0, centers = s.centers }
+            end
+            return { ok = true }
+        end
+        obs2:begin_battle()
+        check(obs2:read_battle_live_count() == nil, "obs2 rejects unstable center jitter")
+
+        -- Dynamic operation.lua defers cleanly when anchors are missing
+        local fake_now = 100.0
+        local orig_now = auto_mod.Auto.now_s
+        auto_mod.Auto.now_s = function() return fake_now end
+        rpc_responder = function(op, a)
+            if op == "screenshot" then
+                fake_now = fake_now + 1.2
+                return { ok = true, w = 1920, h = 1080 }
+            end
+            if op == "find_element" then return { found = false } end
+            return { ok = true }
+        end
+        rpc_calls = {}
+        local fake_battle = setmetatable({ use_damage_p = false, defense_all_time = false, mouse_click_rate = false }, { __index = battle_mod.Battle })
+        local lim_ok, deferred = op_mod.battle_operation(fake_battle, {
+            first_turn = true,
+            turn_index = 1,
+            defense_for_solo_state = dyn1,
+            defense_for_solo_used_this_turn = false,
+            anchor_wait_s = 1.0,
+        })
+        auto_mod.Auto.now_s = orig_now
+        local pressed_p = false
+        for _, c in ipairs(rpc_calls) do
+            if c.op == "key_press" and c.args.key == "p" then pressed_p = true end
+        end
+        check(lim_ok == false and deferred == true and not pressed_p, "operation defers without pressing P when anchors missing")
+
+        -- P0/P1/P2: per-turn anchor slot classification + monotonic solo lock + ocr_canvas t35
+        local ocr_canvas_calls = 0
+        rpc_responder = function(op, a)
+            if op == "ocr_canvas" then
+                ocr_canvas_calls = ocr_canvas_calls + 1
+                if a.threshold == 35 then return { ok = true, txts = { "3 / 7" } } end
+                return { ok = true, txts = {} }
+            end
+            if op == "get_bbox" then return { ok = true, bbox = { 2300, 1000, 2480, 1120 } } end
+            return { ok = true }
+        end
+        local base3 = battle_mod.DefenseForSoloState.new(5)
+        local obs3 = ps.BattleRosterObserver.new(7, true)
+        local dyn3 = ps.PseudoSoloDefenseState.new(base3, obs3)
+        check(dyn3:observe_team_page(1) == true and dyn3:live_count() == 3 and ocr_canvas_calls >= 1, "team page uses ocr_canvas t35")
+
+        local slot_geo = { centers = { 668, 790, 911, 1033, 1154 }, center_y = 995.5, source = "gear" }
+        local slot_res_seq = {
+            { live_count = 2, slot_count = 5, extra_count = 3, unknown_count = 0, reason = "ok",
+              slots = {
+                  { kind = "alive", hp_org = 523, sp_wh = 158 },
+                  { kind = "empty_extra", hp_org = 52, sp_wh = 0 },
+                  { kind = "empty_extra", hp_org = 50, sp_wh = 0 },
+                  { kind = "alive", hp_org = 375, sp_wh = 156 },
+                  { kind = "empty_extra", hp_org = 0, sp_wh = 0 },
+              } },
+            { live_count = 2, slot_count = 5, extra_count = 3, unknown_count = 0, reason = "ok", slots = {} },
+        }
+        local slot_call = 0
+        rpc_responder = function(op, a)
+            if op == "classify_battle_slots" then
+                slot_call = slot_call + 1
+                return slot_res_seq[((slot_call - 1) % #slot_res_seq) + 1]
+            end
+            return { ok = true }
+        end
+        dyn3:begin_battle()
+        check(dyn3:should_defend(slot_geo) == true and dyn3.battle_live_count == 2 and dyn3.remaining_turns == 1, "slot classifier defends when 2 alive")
+        check(dyn3.last_decision_source == "battle_slots(gear)", "slot decision source recorded")
+
+        -- Transition to 1 survivor with 4 dark empty extra slots -> stops immediately AND locks run cache
+        slot_res_seq = {
+            { live_count = 1, slot_count = 5, extra_count = 4, unknown_count = 0, reason = "ok", slots = {} },
+        }
+        slot_call = 0
+        check(dyn3:should_defend(slot_geo) == false and dyn3.battle_live_count == 1 and dyn3.stop_confirmed == true, "slot classifier stops immediately at 1 survivor")
+        check(obs3:run_live_count() == 1, "no_revive run cache locked at 1 after confirmed solo slots")
+        -- Even next battle skips defending immediately from cache
+        dyn3:begin_battle()
+        slot_call = 0
+        check(dyn3:should_defend(slot_geo) == false and slot_call == 0, "locked solo skips slot RPC on next battle")
+
+        -- Slot summary formatting sanity
+        local sum_txt = ps.format_slot_summary({
+            live_count = 2, slot_count = 2, extra_count = 0, unknown_count = 0, reason = "ok",
+            slots = { { kind = "alive", hp_org = 400, sp_wh = 150 }, { kind = "empty_extra", hp_org = 10, sp_wh = 0 } },
+        })
+        check(string.find(sum_txt, "A:400/150", 1, true) ~= nil and string.find(sum_txt, "E:10/0", 1, true) ~= nil, "format_slot_summary includes slot tags")
+
+        local patched_zh = stp._apply_pack_overrides({ weights = { ["地狱鸡"] = 1, ["落泪"] = 0, ["钉与锤"] = 0 }, entries = {} }, stp.FAST_NORMAL_PACK_OVERRIDES_ZH)
+        check(patched_zh.weights["地狱鸡"] == 3 and patched_zh.weights["落泪"] == -4 and patched_zh.weights["无慈悲"] == -5, "fast normal pack overrides applied")
+        check(patched_zh.entries[1][1] == "地狱鸡" and patched_zh.entries[1][2] == 3, "fast normal pack entries sorted desc")
+
+        -- get_floor title OCR fast path
+        local gf = require("shared.mirror.get_floor")
+        check(gf.parse_floor_title("选择1层主题卡包") == 1, "parse_floor_title zh 1")
+        check(gf.parse_floor_title("選擇12層主題卡包") == 12, "parse_floor_title cht 12")
+        check(gf.parse_floor_title("Choose Floor 3 Theme Pack") == 3, "parse_floor_title en 3")
+        check(gf.parse_floor_title("16层") == nil, "parse_floor_title rejects >15")
+        rpc_calls = {}
+        rpc_responder = function(op, a)
+            if op == "ocr_canvas" then return { ok = true, txts = { "选择4层主题卡包" } } end
+            return { ok = true }
+        end
+        local gf_hit = gf.get_floor(3, "mirror/theme_pack/theme_pack_setting_assets.png")
+        local clicked_setting = false
+        for _, c in ipairs(rpc_calls) do
+            if c.op == "mouse_click" or c.op == "mouse_action_with_pos" then clicked_setting = true end
+        end
+        check(gf_hit == 4 and not clicked_setting, "get_floor theme pack uses title OCR with zero clicks")
+
+        -- Full route/shop/skill/starlight coverage tests
+        local rd = require("shared.mirror.routes_data")
+        local r15_prot = rd.get_protected_gifts("hos_ryoshu_solo_route", 12)
+        check(#r15_prot >= 1 and r15_prot[1].id == "mid_range_k_corp_ampule", "routes_data 15F protected gift")
+        local rburn_rec = rd.get_active_fusion_recipes("burn_glimpse_route", 2)
+        check(#rburn_rec >= 1, "routes_data burn_glimpse_route fusion recipe active")
+        local ov_zh_b, ov_en_b = stp._build_route_pack_overrides("burn_glimpse_route", 2)
+        check(ov_zh_b ~= nil and (ov_zh_b["地狱鸡"] or 0) >= 2, "route pack overrides work for burn_glimpse_route F2")
+        local ov_zh_r, _ = stp._build_route_pack_overrides("hos_ryoshu_solo_normal_route", 1)
+        check(ov_zh_r ~= nil and ov_zh_r["地狱鸡"] == 3 and ov_zh_r["无慈悲"] == -5, "ryoshu route keeps slow penalties")
+
+        local shop_core = require("shared.mirror.in_shop.core")
+        require("shared.mirror.in_shop.skill")
+        local shop_default = shop_core.Shop.new({ team_system = 4, shop_strategy = 2 })
+        check(shop_default.allow_starlight_fuse == false and shop_default.fuse_aggressive_switch == true, "aggressive fuse does not burn starlight by default")
+        local shop_allow = shop_core.Shop.new({ team_system = 4, shop_strategy = 2, shop_allow_starlight_fuse = true })
+        check(shop_allow.allow_starlight_fuse == true, "allow_starlight_fuse opt-in works")
+
+        local plan = shop_core.Shop._parse_skill_plan("1/1/4")
+        check(plan ~= nil and plan.s1 == 1 and plan.s2 == 1 and plan.s3 == 4, "parse_skill_plan 1/1/4")
+        local m1 = shop_core.Shop._pick_modes_for_plan(plan, { s1 = 3, s2 = 2, s3 = 1 })
+        check(m1[1] == 1 and m1[2] == 0, "pick_modes_for_plan wants S1->S3 and S2->S3")
+        local m_done = shop_core.Shop._pick_modes_for_plan(plan, { s1 = 1, s2 = 1, s3 = 4 })
+        check(#m_done == 0, "pick_modes_for_plan stops when 1/1/4 satisfied")
+
+        local prep = require("shared.mirror.prepare")
+        local t0, b0, o0, down0 = prep.resolve_starlight_tier(50, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t0 == "zero" and o0 == false and down0 == true and b0[3] == 0, "starlight_auto_tier zero downgrades solo")
+        local t1, b1, o1, down1 = prep.resolve_starlight_tier(75, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t1 == "observe_only" and o1 == true and down1 == false and b1[3] == 0, "starlight_auto_tier observe_only")
+        local t2, b2, o2, _ = prep.resolve_starlight_tier(100, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t2 == "sustainable" and o2 == true and b2[3] == 1 and b2[8] == 0, "starlight_auto_tier sustainable")
+        local t3, b3, o3, _ = prep.resolve_starlight_tier(150, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t3 == "boosted" and o3 == true and b3[3] == 1 and b3[8] == 1, "starlight_auto_tier boosted unlocks slot 8")
+
+        -- Mandatory spiderweb acquisition & hard-gate tests
+        test_spiderweb_gate(check, prep, obs_mod, function(fn) rpc_responder = fn end)
     end
 
     return failed

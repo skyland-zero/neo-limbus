@@ -19,6 +19,7 @@ const opencv_shim = @import("../vision/opencv_shim.zig");
 const context_mod = @import("context.zig");
 const perf_monitor_mod = @import("perf_monitor.zig");
 const perf_store_mod = @import("perf_store.zig");
+const stats_store_mod = @import("stats_store.zig");
 const scheduler_mod = @import("scheduler.zig");
 const ui_settings_mod = @import("ui_settings.zig");
 const humanizer_mod = @import("../input/humanizer.zig");
@@ -202,6 +203,8 @@ pub const Engine = struct {
     perf_monitor: perf_monitor_mod.Monitor,
     /// 监控历史落盘（采样线程独占 I/O；任务线程不碰磁盘）。
     perf_store: perf_store_mod.Store,
+    /// 刷取统计落盘（与性能监控分离：<data_dir>/stats/runs.jsonl）。
+    stats_store: stats_store_mod.Store,
 
     /// 引擎级定时排程器（scheduler.json 持久化；工作线程按到期时间启动任务）。
     scheduler: scheduler_mod.Scheduler,
@@ -240,6 +243,9 @@ pub const Engine = struct {
         const perf_dir_path = app_paths.dataPathAlloc(io, allocator, "logs/perf") catch null;
         const perf_store = perf_store_mod.Store.init(allocator, io, perf_dir_path orelse perf_store_mod.default_dir);
         if (perf_dir_path) |p| allocator.free(p);
+        const stats_dir_path = app_paths.dataPathAlloc(io, allocator, "stats") catch null;
+        const stats_store = stats_store_mod.Store.init(allocator, io, stats_dir_path orelse stats_store_mod.default_dir);
+        if (stats_dir_path) |p| allocator.free(p);
         var hum_cfg = humanizer_mod.Config.fromEnv(allocator);
         if (!humanizer_mod.Config.hasEnvEnabled(allocator) or !humanizer_mod.Config.hasEnvPreset(allocator)) {
             if (ui_settings.readJson(allocator)) |raw| {
@@ -272,6 +278,7 @@ pub const Engine = struct {
             .templates = templates,
             .perf_monitor = perf_monitor_mod.Monitor.init(allocator, io),
             .perf_store = perf_store,
+            .stats_store = stats_store,
             .scheduler = scheduler,
             .ui_settings = ui_settings,
             .humanizer = hum,
@@ -428,6 +435,7 @@ pub const Engine = struct {
         self.ui_settings.deinit();
         self.perf_monitor.deinit();
         self.perf_store.deinit();
+        self.stats_store.deinit();
         self.shutdownPreview();
         // 先通知游戏扩展停止/回收后台 worker（如 HUD 探测线程），再等待通用门控空闲。
         if (self.lifecycle) |lc| {
@@ -1242,6 +1250,22 @@ pub const Engine = struct {
         return self.perf_store.historyJson(alloc, run_id, since, limit);
     }
 
+    pub fn statsSummaryJson(self: *Engine, alloc: std.mem.Allocator) ![]u8 {
+        return self.stats_store.summaryJson(alloc);
+    }
+
+    pub fn statsRunsJson(self: *Engine, alloc: std.mem.Allocator, limit: usize, mode: []const u8, team_num: i32) ![]u8 {
+        return self.stats_store.runsJson(alloc, limit, mode, team_num);
+    }
+
+    pub fn statsExportCsv(self: *Engine, alloc: std.mem.Allocator) ![]u8 {
+        return self.stats_store.exportCsv(alloc);
+    }
+
+    pub fn clearStats(self: *Engine) !void {
+        return self.stats_store.clear();
+    }
+
     /// 当前/最近任务执行批次 id（供 MCP run_id 与通知日志卡片复用）。
     pub fn currentTaskRunId(self: *Engine) u64 {
         self.mutex.lockUncancelable(self.io);
@@ -1918,8 +1942,9 @@ pub const Engine = struct {
         try w.print(",\"current\":{s}}}", .{if (current) "true" else "false"});
     }
 
-    /// GET /api/devices：MuMu 实例条目在前（高速通道）、ADB 设备在后。
-    /// 任一路枚举失败时只要另一路有结果就正常返回。
+    /// GET /api/devices：若注册了宿主设备（如 PC 子会话 win:session），置于首位；
+    /// 随后列出 MuMu 实例（mumu:<index>）与 ADB 设备。
+    /// 任一路枚举失败时只要其它路有结果就正常返回。
     /// MuMuManager 版本 < 6.3.2.0 的实例仍展示，但在 name 上标注高速通道不可用。
     pub fn devicesJson(self: *Engine, alloc: std.mem.Allocator) ![]u8 {
         var mumu_paths: ?device_mumu.Paths = null;
@@ -1953,12 +1978,11 @@ pub const Engine = struct {
             break :blk ok;
         } else false;
 
-        var has_running_mumu = false;
-        for (mumu_insts) |inst| {
-            if (inst.running) {
-                has_running_mumu = true;
-                break;
-            }
+        const has_pc_session = self.custom_device != null;
+        var has_any_mumu = false;
+        for (mumu_insts) |_| {
+            has_any_mumu = true;
+            break;
         }
 
         var adb_list: []device_adb.RawDevice = &.{};
@@ -1967,7 +1991,7 @@ pub const Engine = struct {
             adb_list = list;
             adb_ok = true;
         } else |err| {
-            if (!has_running_mumu) {
+            if (!has_pc_session and !has_any_mumu) {
                 var buf: [96]u8 = undefined;
                 const msg = std.fmt.bufPrint(&buf, "adb devices 失败: {s}", .{@errorName(err)}) catch "adb devices 失败";
                 self.setLastErrorCopy(msg);
@@ -1983,8 +2007,12 @@ pub const Engine = struct {
         const w = &aw.writer;
         try w.writeAll("[");
         var first = true;
+        if (has_pc_session) {
+            first = false;
+            const current = self.device.len > 0 and std.mem.eql(u8, "win:session", self.device);
+            try writeDeviceEntry(w, "win:session", "PC 子会话", "ready", "win", false, current);
+        }
         for (mumu_insts) |inst| {
-            if (!inst.running) continue;
             if (!first) try w.writeAll(",");
             first = false;
             var serial_buf: [32]u8 = undefined;
@@ -1993,8 +2021,9 @@ pub const Engine = struct {
             const base_name: []const u8 = if (inst.name.len > 0) inst.name else "MuMu 设备";
             const suffix: []const u8 = if (extras_ok) "" else " ·高速通道不可用";
             const nm = std.fmt.bufPrint(&name_buf, "{s} #{d}{s}", .{ base_name, inst.index, suffix }) catch base_name;
+            const state_str: []const u8 = if (inst.running) "device" else "stopped";
             const current = self.device.len > 0 and std.mem.eql(u8, serial_str, self.device);
-            try writeDeviceEntry(w, serial_str, nm, "device", "mumu", true, current);
+            try writeDeviceEntry(w, serial_str, nm, state_str, "mumu", true, current);
         }
         for (adb_list) |d| {
             if (!first) try w.writeAll(",");
@@ -2038,49 +2067,51 @@ pub const Engine = struct {
         }
 
         var serial: []u8 = undefined;
-        if (self.custom_device != null) {
-            serial = self.allocator.dupe(u8, if (serial_req.len > 0) serial_req else "win:session") catch return error.OutOfMemory;
-        } else if (serial_req.len == 0) {
-            // 自动选：优先运行中的 MuMu 实例，其次第一个就绪 ADB 设备。
-            var picked_mumu: ?[]u8 = null;
-            if (device_mumu.findMuMuPaths(self.allocator, self.io)) |maybe| {
-                if (maybe) |found| {
-                    var paths = found;
-                    defer paths.deinit(self.allocator);
-                    if (device_mumu.listInstances(self.allocator, self.io, &paths)) |insts| {
-                        defer device_mumu.freeInstances(self.allocator, insts);
-                        for (insts) |inst| {
-                            if (inst.running) {
-                                picked_mumu = std.fmt.allocPrint(self.allocator, "mumu:{d}", .{inst.index}) catch null;
-                                break;
-                            }
-                        }
-                    } else |_| {}
-                }
-            } else |_| {}
-
-            if (picked_mumu) |pm| {
-                serial = pm;
+        if (serial_req.len == 0) {
+            // 自动选：优先 PC 子会话（若已注册），其次运行中的 MuMu 实例，最后就绪 ADB 设备。
+            if (self.custom_device != null) {
+                serial = self.allocator.dupe(u8, "win:session") catch return error.OutOfMemory;
             } else {
-                const list = device_adb.listDevices(self.allocator, self.io, self.adb_path) catch |err| {
-                    var buf: [96]u8 = undefined;
-                    const msg = std.fmt.bufPrint(&buf, "adb devices 失败: {s}", .{@errorName(err)}) catch "adb devices 失败";
-                    self.setLastErrorCopy(msg);
-                    return err;
-                };
-                defer device_adb.freeRawDevices(self.allocator, list);
-                var picked: ?[]const u8 = null;
-                for (list) |d| {
-                    if (std.mem.eql(u8, d.state, "device")) {
-                        picked = d.serial;
-                        break;
+                var picked_mumu: ?[]u8 = null;
+                if (device_mumu.findMuMuPaths(self.allocator, self.io)) |maybe| {
+                    if (maybe) |found| {
+                        var paths = found;
+                        defer paths.deinit(self.allocator);
+                        if (device_mumu.listInstances(self.allocator, self.io, &paths)) |insts| {
+                            defer device_mumu.freeInstances(self.allocator, insts);
+                            for (insts) |inst| {
+                                if (inst.running) {
+                                    picked_mumu = std.fmt.allocPrint(self.allocator, "mumu:{d}", .{inst.index}) catch null;
+                                    break;
+                                }
+                            }
+                        } else |_| {}
                     }
+                } else |_| {}
+
+                if (picked_mumu) |pm| {
+                    serial = pm;
+                } else {
+                    const list = device_adb.listDevices(self.allocator, self.io, self.adb_path) catch |err| {
+                        var buf: [96]u8 = undefined;
+                        const msg = std.fmt.bufPrint(&buf, "adb devices 失败: {s}", .{@errorName(err)}) catch "adb devices 失败";
+                        self.setLastErrorCopy(msg);
+                        return err;
+                    };
+                    defer device_adb.freeRawDevices(self.allocator, list);
+                    var picked: ?[]const u8 = null;
+                    for (list) |d| {
+                        if (std.mem.eql(u8, d.state, "device")) {
+                            picked = d.serial;
+                            break;
+                        }
+                    }
+                    const p = picked orelse {
+                        self.setLastErrorCopy("没有可用设备（adb 为空且 MuMu 无运行实例，或设备未授权）");
+                        return error.DeviceUnavailable;
+                    };
+                    serial = self.allocator.dupe(u8, p) catch return error.OutOfMemory;
                 }
-                const p = picked orelse {
-                    self.setLastErrorCopy("没有可用设备（adb 为空且 MuMu 无运行实例，或设备未授权）");
-                    return error.DeviceUnavailable;
-                };
-                serial = self.allocator.dupe(u8, p) catch return error.OutOfMemory;
             }
         } else {
             serial = self.allocator.dupe(u8, serial_req) catch return error.OutOfMemory;
@@ -2092,8 +2123,11 @@ pub const Engine = struct {
         var adb_dev_opt: ?*device_adb.AdbDevice = null;
         var mumu_dev_opt: ?*device_mumu.MuMuDevice = null;
         var dev_obj: device.Device = undefined;
-        if (self.custom_device) |cd| {
-            dev_obj = cd;
+        if (std.mem.eql(u8, serial, "win:session")) {
+            dev_obj = self.custom_device orelse {
+                self.setLastErrorCopy("当前宿主未注册 PC 子会话设备");
+                return error.DeviceUnavailable;
+            };
         } else if (std.mem.startsWith(u8, serial, "mumu:")) {
             const idx = device_mumu.parseInstanceSerial(serial) orelse {
                 self.setLastErrorCopy("MuMu 序列号无效（应为 mumu:<实例序号>）");
@@ -2108,6 +2142,18 @@ pub const Engine = struct {
                 self.setLastErrorCopy("MuMuManager 版本过低（高速通道需 >= 6.3.2.0），请改选 ADB 设备（127.0.0.1:<端口>）");
                 return error.DeviceUnavailable;
             }
+            if (device_mumu.listInstances(self.allocator, self.io, &paths)) |insts| {
+                defer device_mumu.freeInstances(self.allocator, insts);
+                for (insts) |inst| {
+                    if (inst.index == idx and !inst.running) {
+                        var buf: [160]u8 = undefined;
+                        if (std.fmt.bufPrint(&buf, "MuMu 实例 #{d} 未启动，请先启动模拟器后再连接", .{idx})) |m| {
+                            self.setLastErrorCopy(m);
+                        } else |_| {}
+                        return error.DeviceUnavailable;
+                    }
+                }
+            } else |_| {}
             const mdev = device_mumu.MuMuDevice.init(self.allocator, self.io, &paths, idx) catch |err| {
                 var buf: [160]u8 = undefined;
                 if (std.fmt.bufPrint(&buf, "连接 MuMu 实例 {d} 失败: {s}", .{ idx, @errorName(err) })) |m| self.setLastErrorCopy(m) else |_| {}
@@ -2182,6 +2228,7 @@ pub const Engine = struct {
         _ = self.bg_blocked.store(false, .release);
         std.debug.print("[info] 已连接设备 {s} ({d}x{d})\n", .{ serial, img.width, img.height });
         if (self.lifecycle) |lc| {
+            if (lc.on_device_selected) |f| f(lc.ptr, serial);
             if (lc.on_connected) |f| f(lc.ptr);
         }
         self.publishLatestFrame();
@@ -2668,7 +2715,7 @@ pub fn formatRfc3339(buf: []u8, epoch_secs: i64) []const u8 {
 
 test "时间格式化" {
     var buf: [32]u8 = undefined;
-    // 2026-07-15 00:00:00 UTC 的 epoch 秒，用生日当天做锚点防手滑。
+    // 2026-07-15 08:00:00 UTC 的固定测试时间戳。
     try std.testing.expectEqualStrings("2026-07-15T08:00:00Z", formatRfc3339(&buf, 1784102400));
     try std.testing.expectEqualStrings("1970-01-01T00:00:00Z", formatRfc3339(&buf, 0));
 }

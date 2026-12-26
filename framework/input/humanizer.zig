@@ -70,6 +70,7 @@ pub const Preset = enum {
 pub const Config = struct {
     enabled: bool = true,
     preset: Preset = .fast,
+    click_hold_override_ms: ?f64 = null,
 
     pub fn fromEnv(allocator: std.mem.Allocator) Config {
         var cfg: Config = .{};
@@ -319,7 +320,7 @@ pub const Humanizer = struct {
             .arc_bias = uniformFrom(prng, -0.18, 0.18),
             .arc_amp = uniformFrom(prng, 0.06, 0.16),
             .overshoot_rate = uniformFrom(prng, 0.08, 0.25),
-            .click_hold_mean_ms = uniformFrom(prng, 38.0, 68.0),
+            .click_hold_mean_ms = uniformFrom(prng, 80.0, 125.0),
             .click_hold_sigma = uniformFrom(prng, 0.16, 0.26),
             .click_drift_amp = uniformFrom(prng, 0.3, 1.8),
             .click_drift_angle = uniformFrom(prng, 0.0, two_pi),
@@ -582,13 +583,14 @@ pub const Humanizer = struct {
         var cur = clampIntoBox(@floatFromInt(tx), @floatFromInt(ty), tx, ty, box_w, box_h, win_w, win_h);
         for (0..n) |i| {
             const pre_us: u32 = if (!is_touch and i == 0)
-                @intFromFloat(@round(self.nextLogNormal(22_000.0, 0.25, 12_000.0, 36_000.0)))
+                @intFromFloat(@round(self.nextLogNormal(35_000.0, 0.25, 22_000.0, 55_000.0)))
             else
                 0;
 
-            const hold_med_us = self.persona.click_hold_mean_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.65);
-            const hold_min_us: f64 = if (is_touch) 35_000.0 else 28_000.0;
-            const hold_max_us: f64 = if (is_touch) 120_000.0 else 115_000.0;
+            const base_hold_ms = self.config.click_hold_override_ms orelse self.persona.click_hold_mean_ms;
+            const hold_med_us = base_hold_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.65);
+            const hold_min_us: f64 = 70_000.0;
+            const hold_max_us: f64 = @max(175_000.0, hold_med_us * 1.4);
             const hold_us: u32 = @intFromFloat(@round(self.nextLogNormal(hold_med_us, self.persona.click_hold_sigma, hold_min_us, hold_max_us)));
 
             // Micro-drift during press: 35% 0px, 50% ~1px, 15% ~2px biased by persona drift vector.
@@ -1067,6 +1069,12 @@ pub const SharedHumanizer = struct {
         self.inner.config.preset = preset;
     }
 
+    pub fn setClickHoldOverrideMs(self: *SharedHumanizer, ms: ?f64) void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.inner.config.click_hold_override_ms = if (ms) |v| clampF64(v, 70.0, 250.0) else null;
+    }
+
     pub fn reroll(self: *SharedHumanizer) void {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
@@ -1237,7 +1245,7 @@ test "100 distinct seeds produce spread-out valid personas" {
         try testing.expect(p.arc_bias >= -0.18 and p.arc_bias <= 0.18);
         try testing.expect(p.arc_amp >= 0.06 and p.arc_amp <= 0.16);
         try testing.expect(p.overshoot_rate >= 0.08 and p.overshoot_rate <= 0.25);
-        try testing.expect(p.click_hold_mean_ms >= 38.0 and p.click_hold_mean_ms <= 68.0);
+        try testing.expect(p.click_hold_mean_ms >= 80.0 and p.click_hold_mean_ms <= 125.0);
         try testing.expect(p.tremor_freq_hz >= 7.5 and p.tremor_freq_hz <= 12.5);
         try testing.expect(p.sample_hz >= 110.0 and p.sample_hz <= 220.0);
         if (p.speed_factor < min_speed) min_speed = p.speed_factor;
@@ -1332,14 +1340,14 @@ test "planMove overshoot passes target and corrects back cleanly" {
     try testing.expect(found_overshoot);
 }
 
-test "planClick enforces touch anti-hang floor >= 35ms" {
+test "planClick enforces anti-drop hold floor >= 70ms" {
     const testing = std.testing;
     var h = Humanizer.initWithSeed(99, .{});
-    h.persona.click_hold_mean_ms = 38.0;
+    h.persona.click_hold_mean_ms = 80.0;
     for (0..200) |_| {
         const cp = h.planClick(true, 3, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (cp.slice()) |a| {
-            try testing.expect(a.hold_us >= 35_000);
+            try testing.expect(a.hold_us >= 70_000);
             try testing.expectEqual(@as(u32, 0), a.pre_us);
             try testing.expect(@abs(a.up_x - 500) <= 30);
             try testing.expect(@abs(a.up_y - 500) <= 16);

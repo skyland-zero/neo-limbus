@@ -10,8 +10,10 @@ local K = require("shared.mirror.mirror_const")
 local retry_mod = require("shared.system.retry")
 local back_init_menu_mod = require("shared.system.back_init_menu")
 local battle_mod = require("shared.battle.battle")
+local pseudo_solo = require("shared.battle.pseudo_solo")
 local in_shop_mod = require("shared.mirror.in_shop")
 local search_road_mod = require("shared.mirror.search_road")
+local strategies = require("shared.battle.strategies")
 
 local M = {}
 
@@ -82,13 +84,45 @@ M.Mirror = Mirror
 
 function Mirror.new(team_setting, team_num)
     local ts = util.deep_copy(team_setting)
+    local strat = strategies.resolve(ts)
     local hard_mode = cfg.hard_mirror
     if hard_mode == nil then hard_mode = false end
     local defense_for_solo_state = nil
-    if is_enabled(ts.defense_for_solo) then
-        local DefenseForSoloState = battle_mod.DefenseForSoloState
-        defense_for_solo_state = DefenseForSoloState.new(ts.defense_for_solo_turns)
+    if is_enabled(strat.defense_for_solo) then
+        local base = battle_mod.DefenseForSoloState.new(strat.solo_fallback_turns)
+        local selected_count = pseudo_solo.count_selected_sinners(ts.sinner_order)
+        if is_enabled(strat.dynamic_survivor_detection) and selected_count >= 2 then
+            local want_spiderweb = pseudo_solo.has_spiderweb_observe_gift(ts.observe_ego_gift, ts.observe_ego_gift_selected)
+            -- Only enable no_revive after observe.lua confirms spiderweb was actually acquired.
+            defense_for_solo_state = pseudo_solo.PseudoSoloDefenseState.new(
+                base,
+                pseudo_solo.BattleRosterObserver.new(selected_count, false)
+            )
+            log.info(string.format(
+                "启用伪单通动态守备: selected=%d require_spiderweb=%s no_revive=false(等待实拿确认) fallback=%d",
+                selected_count, tostring(want_spiderweb), tonumber(strat.solo_fallback_turns) or 0
+            ))
+        else
+            defense_for_solo_state = base
+            log.info(string.format(
+                "伪单通关闭存活人数识别，使用固定守备回合=%d",
+                tonumber(strat.solo_fallback_turns) or 0
+            ))
+        end
     end
+
+    local route_id = ts.route_id
+    if (route_id == nil or route_id == "") and type(ts.mirror) == "table" then
+        route_id = ts.mirror.routeId
+    end
+    if (route_id == nil or route_id == "") and strat.defense_for_solo and not hard_mode then
+        route_id = "hos_ryoshu_solo_normal_route"
+    end
+
+    local require_spiderweb = pseudo_solo.has_spiderweb_observe_gift(
+        ts.observe_ego_gift,
+        ts.observe_ego_gift_selected
+    )
 
     return setmetatable({
         team_order = team_num,
@@ -96,10 +130,19 @@ function Mirror.new(team_setting, team_num)
         team_number = ts.team_number,
         shop = in_shop_mod.Shop.new(ts),
         system = K.all_systems[ts.team_system + 1],
-        avoid_skill_3 = ts.avoid_skill_3,
-        prioritize_skill_3 = ts.prioritize_skill_3,
+        strategy_id = strat.id,
+        route_id = route_id,
+        use_damage_p = strat.use_damage_p,
+        avoid_skill_3 = strat.avoid_skill_3,
+        prioritize_skill_3 = strat.prioritize_skill_3,
+        defense_all_time = strat.defense_all_time,
+        normal_defense_turns = strat.normal_defense_turns,
+        focused_defense_turns = strat.focused_defense_turns,
+        defeat_limit = strat.defeat_limit,
         opening_bonus = ts.opening_bonus,
         use_starlight = ts.use_starlight,
+        starlight_auto_tier = ts.starlight_auto_tier,
+        fallback_strategy_id = ts.fallback_strategy_id,
         reward_cards = ts.reward_cards,
         reward_cards_select = ts.reward_cards_select,
         opening_items = ts.opening_items,
@@ -112,9 +155,12 @@ function Mirror.new(team_setting, team_num)
         second_system_setting = ts.second_system_setting,
         observe_ego_gift = ts.observe_ego_gift,
         observe_ego_gift_selected = ts.observe_ego_gift_selected,
-        defense_first_round = ts.defense_first_round,
-        defense_for_solo = ts.defense_for_solo,
-        defense_for_solo_turns = ts.defense_for_solo_turns,
+        require_spiderweb = require_spiderweb,
+        spiderweb_confirmed = false,
+        entered_prepare = false,
+        defense_first_round = strat.defense_first_round,
+        defense_for_solo = strat.defense_for_solo,
+        defense_for_solo_turns = strat.solo_fallback_turns,
         defense_for_solo_state = defense_for_solo_state,
         solo_formation_attempts = 0,
         start_time = Auto.wall_s(),
@@ -127,7 +173,14 @@ function Mirror.new(team_setting, team_num)
         shop_total_time = 0,
         event_total_time = 0,
         event_times = 0,
+        battle_count = 0,
+        shop_count = 0,
         floor = 0,
+        floors_cleared = 0,
+        floor_records = {},
+        current_floor_pack = "",
+        current_floor_shop_s = 0,
+        last_stat_push_s = 0,
         theme_pack_timing_start_count = 0,
         current_floor_start_time = nil,
         current_floor_time_complete = false,
@@ -149,24 +202,127 @@ function Mirror:_log_floor_time(end_time, floor)
     if self.current_floor_start_time == nil then
         return
     end
+    local dur = math.max(0, end_time - self.current_floor_start_time)
     local msg = floor > 0 and ("第" .. tostring(floor) .. "层") or "楼层未知"
     if not self.current_floor_time_complete then
         msg = msg .. "，计时不完整"
     end
-    to_log_with_time(msg, end_time - self.current_floor_start_time)
+    to_log_with_time(msg, dur)
+    if type(floor) == "number" and floor >= 1 and floor <= 5 then
+        if type(self.floor_records) ~= "table" then self.floor_records = {} end
+        self.floor_records[floor] = {
+            floor = floor,
+            pack = tostring(self.current_floor_pack or ""),
+            total_s = dur,
+            shop_s = tonumber(self.current_floor_shop_s) or 0,
+            complete = self.current_floor_time_complete == true,
+        }
+        if floor > (tonumber(self.floors_cleared) or 0) then
+            self.floors_cleared = floor
+        end
+    end
+end
+
+function Mirror:_build_stat_payload(status, complete, elapsed_s, fail_floor)
+    local total = tonumber(elapsed_s) or math.max(0, Auto.wall_s() - (tonumber(self.start_time) or 0))
+    local battle_s = tonumber(self.battle_total_time) or 0
+    local event_s = tonumber(self.event_total_time) or 0
+    local shop_s = tonumber(self.shop_total_time) or 0
+    local road_s = tonumber(self.find_road_total_time) or 0
+    local other_s = math.max(0, total - battle_s - event_s - shop_s - road_s)
+    local floors = {}
+    if type(self.floor_records) == "table" then
+        for f = 1, 5 do
+            local rec = self.floor_records[f]
+            if rec ~= nil then floors[#floors + 1] = rec end
+        end
+    end
+    local mode = self.hard_reward_eligible and "hard" or "normal"
+    local payload = {
+        kind = "mirror",
+        mode = mode,
+        status = status or "cleared",
+        complete = complete == true,
+        team = tostring(self.system or ""),
+        team_number = tonumber(self.team_order) or tonumber(self.team_number) or 0,
+        duration_s = total,
+        battle_s = battle_s,
+        event_s = event_s,
+        shop_s = shop_s,
+        road_s = road_s,
+        other_s = other_s,
+        battle_count = tonumber(self.battle_count) or 0,
+        event_count = tonumber(self.event_times) or 0,
+        shop_count = tonumber(self.shop_count) or 0,
+        pass_coins = tonumber(self.pass_coins) or 0,
+        floors_cleared = tonumber(self.floors_cleared) or 0,
+        fail_floor = tonumber(fail_floor) or 0,
+        screenshot_interval_ms = math.floor((tonumber(cfg.screenshot_interval) or 0.28) * 1000 + 0.5),
+        mouse_action_interval_ms = math.floor((tonumber(cfg.mouse_action_interval) or 0.18) * 1000 + 0.5),
+    }
+    -- Omit empty floors so Lua JSON encoders that serialize {} as an object never break Zig array parsing.
+    if #floors > 0 then payload.floors = floors end
+    return payload
+end
+
+function Mirror:_push_live_stat(phase, force)
+    if type(Auto.stat_progress) ~= "function" then return end
+    local now = Auto.wall_s()
+    if not force and (now - (tonumber(self.last_stat_push_s) or 0)) < 2 then return end
+    self.last_stat_push_s = now
+    Auto.stat_progress({
+        phase = tostring(phase or "other"),
+        mode = self.hard_reward_eligible and "hard" or "normal",
+        team = tostring(self.system or ""),
+        team_number = tonumber(self.team_order) or tonumber(self.team_number) or 0,
+        floor = tonumber(self.floor) or 0,
+        elapsed_s = math.max(0, now - (tonumber(self.start_time) or now)),
+        battle_s = tonumber(self.battle_total_time) or 0,
+        event_s = tonumber(self.event_total_time) or 0,
+        shop_s = tonumber(self.shop_total_time) or 0,
+        road_s = tonumber(self.find_road_total_time) or 0,
+        battle_count = tonumber(self.battle_count) or 0,
+        event_count = tonumber(self.event_times) or 0,
+        shop_count = tonumber(self.shop_count) or 0,
+    })
+end
+
+function Mirror:ensure_spiderweb_confirmed(stage_label)
+    if not self.require_spiderweb or self.spiderweb_confirmed then
+        return true
+    end
+    if type(Auto.save_debug_crop) == "function" then
+        local h = tonumber(cfg.set_win_size) or 1080
+        local w = math.floor(h * 16 / 9)
+        pcall(Auto.save_debug_crop, "spiderweb_missing_" .. tostring(stage_label or "gate"), { 0, 0, w, h })
+    end
+    local msg = string.format(
+        "[%s] 未确认获取必需观测饰品「赤红纠缠的蜘蛛巢」，已中止任务，禁止继续战斗",
+        tostring(stage_label or "spiderweb_gate")
+    )
+    log.error(msg)
+    error(cannotOperateGameError(msg), 0)
 end
 
 function Mirror:_fight()
+    self:ensure_spiderweb_confirmed("fight")
     self.solo_formation_attempts = 0
     local _, elapsed = self:_time_call(function()
         return get_battle():fight({
             avoid_skill_3 = self.avoid_skill_3,
             prioritize_skill_3 = self.prioritize_skill_3,
+            use_damage_p = self.use_damage_p,
+            defense_all_time = self.defense_all_time,
             defense_first_round = self.defense_first_round,
+            normal_defense_turns = self.normal_defense_turns,
+            focused_defense_turns = self.focused_defense_turns,
+            defeat_limit = self.defeat_limit,
             defense_for_solo_state = self.defense_for_solo_state,
         })
     end)
     self.battle_total_time = self.battle_total_time + elapsed
+    self.battle_count = (tonumber(self.battle_count) or 0) + 1
+    self:_push_live_stat("battle", true)
 end
 
 function Mirror:_enter_hard_mode_if_needed()

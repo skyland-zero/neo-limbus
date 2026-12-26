@@ -177,9 +177,7 @@ local function search_road_from_road_map(hard_mode)
     local min_weight, path = route_graph:find_min_weight_route()
     if path ~= nil and #path > 0 then
         local directions, road_class_list = route_graph:get_path_directions(path)
-        log.debug("最小权重: " .. tostring(min_weight))
-        log.debug("路径方向: " .. format_str_list(directions))
-        log.debug("行走路径: " .. format_str_list(road_class_list))
+        log.info("寻路规划: 最小权重=" .. tostring(min_weight) .. " 方向=" .. format_str_list(directions) .. " 路径=" .. format_str_list(road_class_list))
         return directions, road_class_list
     end
 

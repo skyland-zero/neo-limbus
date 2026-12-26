@@ -1,5 +1,5 @@
 -- screenshot_tool.lua: capture and save one game screenshot for the tool UI.
--- Behavior source: temp/AhabAssistantLimbusCompany/tasks/tools/screenshot
+-- Behavior source: AhabAssistantLimbusCompany tasks/tools/screenshot
 
 local auto_mod = require("shared.runtime.limbus_auto")
 local Auto = auto_mod.Auto

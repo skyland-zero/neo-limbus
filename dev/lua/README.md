@@ -1,7 +1,7 @@
 # Limbus Lua 任务模块约定
 
 运行时：Lua 5.1 / LuaJIT 沙箱（无 `os`/`io`/`ffi`/`goto`/`bit`，**禁止修改全局标准库**如 `table.unpack`）。
-**唯一行为基准：`temp/AhabAssistantLimbusCompany/tasks/` 上游原项目代码（UTF-8）。**
+**行为基准：上游 `AhabAssistantLimbusCompany` 的 `tasks/` 实现（UTF-8）。**
 全部任务逻辑以原生、符合 Lua 最佳实践的写法实现；不要引入 Python 语义模拟层或转译残留。
 
 ## 核心规范

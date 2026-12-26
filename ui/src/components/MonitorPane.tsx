@@ -24,16 +24,17 @@ import {
   STAGE_LABEL,
   startTask,
   taskStatus,
+  togglePreviewPaused,
   viewMode,
 } from "../store";
 import type { CredStatePayload, PreviewStatePayload, PreviewViewPayload } from "../types";
 import { ActionButton, GROUP_CARD_CLASS, MiniSwitch, StatusBadge } from "./ui";
 
 const Preview = nativeComponent<
-  {},
+  { previewActive?: boolean },
   { state: PreviewStatePayload; view: PreviewViewPayload; creds: CredStatePayload }
 >("neo-limbus.preview", {
-  props: [],
+  props: ["previewActive"],
   events: ["state", "view", "creds"],
 });
 
@@ -73,7 +74,7 @@ export function MonitorPane(props: {
               label={previewPaused() ? "恢复刷新" : "暂停刷新"}
               size="xs"
               variant="ghost"
-              onPress={() => previewPaused.update((v) => !v)}
+              onPress={togglePreviewPaused}
             />
           </View>
         </View>
@@ -86,6 +87,7 @@ export function MonitorPane(props: {
             <If when={dataMode() === "real"}>
               <Preview
                 ref={(node) => bindPreviewRef(node)}
+                previewActive={!previewPaused()}
                 onState={onPreviewState}
                 onView={onPreviewView}
                 onCreds={onPreviewCreds}

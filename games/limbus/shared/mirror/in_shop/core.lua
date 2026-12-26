@@ -2,6 +2,7 @@
 
 local util = require("shared.runtime.limbus_util")
 local K = require("shared.mirror.mirror_const")
+local routes_data = require("shared.mirror.routes_data")
 
 local M = {}
 
@@ -46,12 +47,20 @@ function Shop.new(team_setting)
     local shop_strategy = team_setting.shop_strategy
     local second_select = team_setting.second_system_select or 0
 
+    local route_id = team_setting.route_id
+    if (route_id == nil or route_id == "") and type(team_setting.mirror) == "table" then
+        route_id = team_setting.mirror.routeId
+    end
+
     return setmetatable({
         system = system,
+        route_id = route_id,
+        current_floor = 1,
         sinner_team = team_setting.sinner_order,
         shop_sell_list = shop_sell_list,
         fuse_switch = not (shop_strategy == 0 or shop_strategy == false),
         fuse_aggressive_switch = (shop_strategy == 2),
+        allow_starlight_fuse = is_enabled(team_setting.shop_allow_starlight_fuse),
         do_not_heal = team_setting.do_not_heal,
         do_not_buy = team_setting.do_not_buy,
         do_not_fuse = team_setting.do_not_fuse,
@@ -68,10 +77,13 @@ function Shop.new(team_setting)
         second_system = team_setting.second_system,
         second_system_select = K.all_systems[second_select + 1],
         second_system_setting = team_setting.second_system_setting,
-        second_system_action = team_setting.second_system_action,
+        second_system_start_floor = tonumber(team_setting.second_system_start_floor) or 0,
+        second_system_action = team_setting.second_system_action or { 0, 0, 0, 0 },
         skill_replacement = team_setting.skill_replacement,
         skill_replacement_select = team_setting.skill_replacement_select,
         skill_replacement_mode = team_setting.skill_replacement_mode,
+        skill_replacement_plan = team_setting.skill_replacement_plan,
+        skill_deck = { s1 = 3, s2 = 2, s3 = 1 },
         max_keyword_refresh = team_setting.max_keyword_refresh,
         max_normal_refresh = team_setting.max_normal_refresh,
         ignore_shop = team_setting.ignore_shop,
@@ -85,6 +97,24 @@ function Shop.new(team_setting)
         enhance_gifts_list = {},
         first_gift_enhance = false,
     }, Shop)
+end
+
+function Shop:get_protected_gift_names(floor)
+    local list = routes_data.get_protected_gifts(self.route_id, floor or self.current_floor)
+    local zh, en = {}, {}
+    for _, g in ipairs(list) do
+        if type(g.nameZh) == "string" and g.nameZh ~= "" then zh[#zh + 1] = g.nameZh end
+        if type(g.nameEn) == "string" and g.nameEn ~= "" then en[#en + 1] = g.nameEn end
+    end
+    return { zh = zh, en = en, raw = list }
+end
+
+function Shop:get_active_fusion_recipes(floor)
+    return routes_data.get_active_fusion_recipes(self.route_id, floor or self.current_floor)
+end
+
+function Shop:get_active_target_gifts(floor)
+    return routes_data.get_target_gifts(self.route_id, floor or self.current_floor)
 end
 
 return M

@@ -112,6 +112,7 @@ pub extern fn wni_key_down(hwnd: ?*anyopaque, vk: c_int) c_int;
 pub extern fn wni_key_up(hwnd: ?*anyopaque, vk: c_int) c_int;
 pub extern fn wni_ensure_us_layout() void;
 pub extern fn wni_text(hwnd: ?*anyopaque, utf8: [*:0]const u8) c_int;
+pub extern fn wni_paste_text(hwnd: ?*anyopaque, utf8: [*:0]const u8) c_int;
 pub extern fn wni_launch(path_or_url_utf8: [*:0]const u8) c_int;
 pub extern fn wni_kill_process(exe_name_utf8: [*:0]const u8) c_int;
 pub extern fn wni_http_local(port: c_int, method: [*:0]const u8, path: [*:0]const u8, body_utf8: [*:0]const u8, out_body: [*]u8, out_cap: c_int) c_int;

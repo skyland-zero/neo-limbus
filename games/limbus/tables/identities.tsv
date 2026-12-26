@@ -1,0 +1,201 @@
+id	sinner_id	id_mod	rarity	season	name_zh	title_zh	name_en	affinities	keywords	types	tags	image
+10101	1	1	1	0	李箱	LCB 罪人	LCB Sinner	envy,gloom,sloth	sinking	guard,pierce,slash	Base Identity,LCB,Limbus Company	identities/10101.webp
+10102	1	2	2	0	李箱	Seven协会 南部6科	Seven Assoc. South Section 6	gloom,gluttony,sloth	rupture	blunt,guard,pierce	Fixer,Seven Association	identities/10102.webp
+10103	1	3	3	0	李箱	剑契组 杀手	Blade Lineage Salsu	envy,pride,wrath	poise	counter,slash	Blade Lineage,East,Syndicate	identities/10103.webp
+10104	1	4	3	2	李箱	绽放E.G.O:: 山茶花	Effloresced E.G.O::Spicebush	gluttony,pride,sloth	sinking	blunt,evade,pierce	East,Technology Liberation Alliance	identities/10104.webp
+10105	1	5	2	2	李箱	臼齿事务所 收尾人	Molar Office Fixer	lust,sloth,wrath	tremor	blunt,guard,pierce	Fixer,Molar Office	identities/10105.webp
+10106	1	6	3	0	李箱	W公司 3级 清扫人员	W Corp. L3 Cleanup Agent	gloom,gluttony,sloth	charge,rupture	evade,pierce,slash	W Corp.	identities/10106.webp
+10107	1	7	2	3	李箱	裴廓德号 大副	The Pequod First Mate	envy,gluttony,pride	bleed,poise	evade,pierce	The Pequod	identities/10107.webp
+10108	1	8	2	0	李箱	Dieci协会 南部4科	Dieci Assoc. South Section 4	gluttony,lust,sloth	sinking	blunt,guard,pierce	Dieci Association,Fixer	identities/10108.webp
+10109	1	9	3	0	李箱	环指 点彩派 学徒	The Ring Pointillist Student	gloom,lust,sloth	bleed	guard,pierce	School of Pointillism,Student,The Fingers,The Ring	identities/10109.webp
+10110	1	10	3	9104	李箱	脑叶公司E.G.O:: 庄严哀悼	Lobotomy E.G.O:: Solemn Lament	gloom,pride,sloth	sinking	guard,pierce	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10110.webp
+10111	1	11	2	5	李箱	LCE E.G.O:: 提灯	LCE E.G.O:: Lantern	envy,gluttony,sloth	rupture	blunt,counter,pierce	E.G.O Gear,LCE,Limbus Company	identities/10111.webp
+10112	1	12	3	0	李箱	六协会 南部3科	Liu Assoc. South Section 3	envy,sloth,wrath	burn	counter,slash	Fixer,Liu Association	identities/10112.webp
+10113	1	13	3	6	李箱	N公司E.G.O:: 凶弹	N Corp. E.G.O:: Fell Bullet	lust,pride,wrath	bleed,poise	blunt,counter,pierce	E.G.O Gear,N Corp.	identities/10113.webp
+10114	1	14	3	6	李箱	黑兽 - 午 魁首	Heishou Pack - Wu Branch Adept	envy,gluttony,sloth	rupture,tremor	guard,slash	East,H Corp.,Heishou Pack,Heishou Pack - Wu Branch,Heishou Pack Adept,Jia Family,Those Who Attend	identities/10114.webp
+10115	1	15	3	7	李箱	蜘蛛巢 食指 父辈	The House of Spiders: The Index Nursefather	gloom,gluttony,pride,wrath	poise,sinking	blunt,evade,pierce,slash	The Fingers,The House of Spiders,The Index,The Oracle's Proxy	identities/10115.webp
+10116	1	16	3	7	李箱	LCE E.G.O:: 次元撕裂者	LCE E.G.O:: Dimension Shredder	envy,gluttony,pride	charge,rupture	evade,slash	E.G.O Gear,LCE,Limbus Company	identities/10116.webp
+10117	1	17	3	8	李箱	高级定制:: 黑派 B3F 干燥室	Haute Couture:: Le Noir B3F Drying Room	gloom,gluttony,sloth	charge,tremor	blunt,guard	Le Noir,Sisyphe	identities/10117.webp
+10201	2	1	1	0	浮士德	LCB 罪人	LCB Sinner	gluttony,pride,sloth		blunt,evade,pierce	Base Identity,LCB,Limbus Company	identities/10201.webp
+10202	2	2	2	0	浮士德	W公司 2级 清扫人员	W Corp. L2 Cleanup Agent	envy,gloom,wrath	charge	blunt,guard	W Corp.	identities/10202.webp
+10203	2	3	2	1	浮士德	脑叶公司 幸存者	Lobotomy Corp. Remnant	envy,gloom,lust	poise,rupture	evade,pierce,slash	Fixer,L Corp.,Lobotomy Corp. Branch	identities/10203.webp
+10204	2	4	3	1	浮士德	执柄者	The One Who Grips	envy,lust,pride	bleed	blunt,evade,pierce	N Corp.,N Corp. Fanatic	identities/10204.webp
+10205	2	5	2	0	浮士德	Zwei协会 南部4科	Zwei Assoc. South Section 4	envy,gloom,lust		guard,pierce,slash	Fixer,Zwei Association	identities/10205.webp
+10206	2	6	3	0	浮士德	Seven协会 南部4科	Seven Assoc. South Section 4	envy,gloom,gluttony,lust	rupture	guard,slash	Fixer,Seven Association	identities/10206.webp
+10207	2	7	3	9101	浮士德	脑叶公司E.G.O:: 悔恨	Lobotomy E.G.O::Regret	gloom,pride,sloth,wrath	tremor	blunt,counter	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10207.webp
+10208	2	8	3	3	浮士德	剑契组 杀手	Blade Lineage Salsu	gloom,pride,sloth	bleed,poise	guard,pierce,slash	Blade Lineage,East,Syndicate	identities/10208.webp
+10209	2	9	2	4	浮士德	呼啸山庄 管家	Wuthering Heights Butler	gloom,lust,wrath	sinking	blunt,guard,slash	Butler,Fixer,Those Who Attend,Wuthering Heights	identities/10209.webp
+10210	2	10	3	4	浮士德	多裂纹事务所 代表	MultiCrack Office Rep	envy,gloom,lust	charge	blunt,guard,slash	Fixer,Mechanical Amalgam,MultiCrack Office	identities/10210.webp
+10211	2	11	3	5	浮士德	LCE E.G.O:: 红艳煞	LCE E.G.O:: Ardor Blossom Star	pride,sloth,wrath	burn	blunt,evade	E.G.O Gear,LCE,Limbus Company	identities/10211.webp
+10212	2	12	3	6	浮士德	黑兽 - 卯 魁首	Heishou Pack - Mao Branch Adept	gluttony,pride,sloth	rupture	counter,guard,slash	East,H Corp.,Heishou Pack,Heishou Pack - Mao Branch,Heishou Pack Adept,Those Who Attend	identities/10212.webp
+10213	2	13	3	0	浮士德	し协会 东部3科	Shi Assoc. East Section 3	lust,pride,wrath	bleed,poise	evade,guard,pierce,slash	East,Fixer,Shi Association	identities/10213.webp
+10214	2	14	3	7	浮士德	食指 苦行者: 【纸条】	The Index Proselyte: 【Paper Slip】	gloom,pride,sloth	poise,sinking	counter,slash	The Fingers,The Index	identities/10214.webp
+10215	2	15	3	7	浮士德	蜘蛛巢 环指 子辈	The House of Spiders: The Ring Apprentice	envy,gluttony,lust	bleed,charge	counter,evade,guard,slash	Mechanical Amalgam,School of Corporism,The Fingers,The House of Spiders,The Ring	identities/10215.webp
+10216	2	16	3	9109	浮士德	黎明事务所 收尾人	Dawn Office Fixer	gluttony,pride,sloth,wrath	burn,tremor	counter,slash	Dawn Office,Fixer	identities/10216.webp
+10301	3	1	1	0	堂吉诃德	LCB 罪人	LCB Sinner	envy,gluttony,lust	bleed	evade,pierce	Base Identity,LCB,Limbus Company	identities/10301.webp
+10302	3	2	3	0	堂吉诃德	W公司 3级 清扫人员	W Corp. L3 Cleanup Agent	envy,gloom,sloth	charge,rupture	evade,pierce,slash	W Corp.	identities/10302.webp
+10303	3	3	2	0	堂吉诃德	し协会 南部5科科长	Shi Assoc. South Section 5 Director	envy,lust,wrath	poise	evade,slash	Fixer,Shi Association	identities/10303.webp
+10304	3	4	2	1	堂吉诃德	N公司 中锤	N Corp. Mittelhammer	gluttony,lust,wrath	bleed,tremor	blunt,guard,pierce	N Corp.,N Corp. Fanatic	identities/10304.webp
+10305	3	5	3	0	堂吉诃德	Cinq协会 南部5科科长	Cinq Assoc. South Section 5 Director	gloom,lust,pride		evade,pierce	Cinq Association,Fixer	identities/10305.webp
+10306	3	6	3	3	堂吉诃德	中指 幼妹	The Middle Little Sister	envy,pride,wrath	bleed	blunt,counter	The Fingers,The Middle	identities/10306.webp
+10307	3	7	2	9102	堂吉诃德	脑叶公司E.G.O:: 提灯	Lobotomy E.G.O::Lantern	gloom,gluttony,lust	rupture	guard,pierce,slash	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10307.webp
+10308	3	8	2	3	堂吉诃德	剑契组 杀手	Blade Lineage Salsu	envy,pride,sloth	poise	evade,pierce,slash	Blade Lineage,East,Syndicate	identities/10308.webp
+10309	3	9	3	0	堂吉诃德	T公司 3级 征收人员	T Corp. Class 3 Collection Staff	gluttony,pride,sloth	tremor	blunt,guard,slash	T Corp.	identities/10309.webp
+10310	3	10	3	5	堂吉诃德	拉·曼却领 总督	The Manager of La Manchaland	lust,sloth,wrath	bleed	counter,pierce	<color=#7d7d7d><s>Those Who Attend</s></color>,Bloodfiend,La Manchaland,Second Kindred	identities/10310.webp
+10311	3	11	3	0	堂吉诃德	Cinq协会 东部3科	Cinq Assoc. East Section 3	gluttony,pride,wrath	burn,poise	evade,pierce	Cinq Association,East,Fixer	identities/10311.webp
+10312	3	12	3	9106	堂吉诃德	脑叶公司E.G.O:: 以爱与憎之名	Lobotomy E.G.O:: In the Name of Love and Hate	envy,wrath	charge,rupture,sinking	blunt,guard	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10312.webp
+10313	3	13	3	6	堂吉诃德	黑兽 - 未	Heishou Pack - Wei Branch	gloom,gluttony,lust	rupture,sinking	blunt,counter	East,H Corp.,Heishou Pack,Heishou Pack - Wei Branch,Those Who Attend	identities/10313.webp
+10314	3	14	3	7	堂吉诃德	食指 代行者 绽放E.G.O:: 代行	The Index Proxy - Effloresced E.G.O:: Procuration	gloom,lust,pride	poise,sinking	blunt,counter,slash	The Fingers,The House of Spiders,The Index	identities/10314.webp
+10315	3	15	3	8	堂吉诃德	高级定制:: 黑派 品牌经理	Haute Couture:: Le Noir Brand Manager	envy,pride,sloth	charge,tremor	blunt,counter	Le Noir,Sisyphe	identities/10315.webp
+10316	3	16	3	9110	堂吉诃德	楔子事务所 收尾人	Wedge Office Fixer	gluttony,pride,sloth	poise,tremor	evade,pierce	Fixer,Wedge Office	identities/10316.webp
+10401	4	1	1	0	良秀	LCB 罪人	LCB Sinner	gluttony,lust,pride	poise	evade,slash	Base Identity,LCB,Limbus Company	identities/10401.webp
+10402	4	2	2	0	良秀	Seven协会 南部6科	Seven Assoc. South Section 6	gluttony,pride,sloth	rupture	blunt,counter,slash	Fixer,Seven Association	identities/10402.webp
+10403	4	3	3	0	良秀	黑云会 若众	Kurokumo Clan Wakashu	gluttony,lust,pride	bleed	guard,pierce	Kurokumo Clan,Syndicate	identities/10403.webp
+10404	4	4	3	1	良秀	良·派 厨师长	R.B. Chef de Cuisine	envy,lust,wrath	bleed	evade,pierce,slash	R.B.,Syndicate,The Backstreets	identities/10404.webp
+10405	4	5	3	0	良秀	W公司 3级 清扫人员	W Corp. L3 Cleanup Agent	envy,lust,pride	charge	evade,slash	W Corp.	identities/10405.webp
+10406	4	6	2	3	良秀	LCCB 系长	LCCB Assistant Manager	gluttony,lust,pride	poise,rupture,tremor	blunt,guard,pierce	LCC,Limbus Company	identities/10406.webp
+10407	4	7	2	0	良秀	六协会 南部4科	Liu Assoc. South Section 4	gluttony,lust,wrath	burn	guard,pierce,slash	Fixer,Liu Association	identities/10407.webp
+10408	4	8	3	4	良秀	埃德加家族 首席管家	Edgar Family Chief Butler	lust,pride,wrath	poise	evade,slash	Butler,Edgar Family,Fixer,Those Who Attend	identities/10408.webp
+10409	4	9	2	4	良秀	20区 圣愚	District 20 Yurodivy	gluttony,lust,sloth	tremor	blunt,guard,pierce	Syndicate,Yurodiviye	identities/10409.webp
+10410	4	10	3	9104	良秀	脑叶公司E.G.O:: 赤瞳·忏悔	Lobotomy E.G.O:: Red Eyes & Penitence	envy,gloom,lust	bleed,charge	blunt,counter	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10410.webp
+10411	4	11	3	5	良秀	黑兽 - 卯	Heishou Pack - Mao Branch	gluttony,lust,pride	rupture	counter,slash	East,H Corp.,Heishou Pack,Heishou Pack - Mao Branch,Those Who Attend	identities/10411.webp
+10412	4	12	3	6	良秀	N公司E.G.O:: 轻蔑，敬畏	N Corp. E.G.O:: Contempt, Awe	envy,lust,pride,sloth,wrath	bleed,tremor	guard,pierce	E.G.O Gear,N Corp.	identities/10412.webp
+10413	4	13	3	6	良秀	鸿园的 流浪武者	Drifting Blade of Hongyuan	gloom,gluttony,pride	poise,rupture	guard,pierce	East,H Corp.,Those Who Attend	identities/10413.webp
+10414	4	14	3	9108	良秀	脑叶公司E.G.O:: 余香·孤独	Lobotomy E.G.O:: Faint Aroma & Solitude	envy,gloom,sloth	sinking,tremor	evade,pierce	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10414.webp
+10415	4	15	3	7	良秀	蜘蛛巢之刃	Blade of the House of Spiders	lust,pride,wrath	bleed,burn,poise	evade,slash	Dihui Star,The Fingers,The House of Spiders,The Pinky	identities/10415.webp
+10416	4	16	3	8	良秀	高级定制:: 黑派制鞋馆	Haute Couture:: Le Noir Footwear Hall	envy,pride,sloth	charge,tremor	blunt,counter	Le Noir,Sisyphe	identities/10416.webp
+10501	5	1	1	0	默尔索	LCB 罪人	LCB Sinner	gloom,pride,sloth	tremor	blunt,guard	Base Identity,LCB,Limbus Company	identities/10501.webp
+10502	5	2	2	0	默尔索	六协会 南部6科	Liu Assoc. South Section 6	lust,sloth,wrath	burn	blunt,guard,pierce	Fixer,Liu Association	identities/10502.webp
+10503	5	3	3	0	默尔索	W公司 2级 清扫人员	W Corp. L2 Cleanup Agent	envy,gloom,pride	charge,rupture	guard,slash	W Corp.	identities/10503.webp
+10504	5	4	3	1	默尔索	N公司 大锤	N Corp. Großhammer	pride,sloth,wrath	bleed	blunt,counter,pierce	N Corp.,N Corp. Fanatic	identities/10504.webp
+10505	5	5	2	2	默尔索	玫瑰扳手工坊 收尾人	Rosespanner Workshop Fixer	gloom,pride,sloth	charge,tremor	blunt,guard	Fixer,Rosespanner Workshop	identities/10505.webp
+10506	5	6	3	0	默尔索	R公司 第四集团军 犀牛队	R Corp. 4th Pack Rhino	envy,gloom,lust	bleed,charge	blunt,guard,slash	R Corp.	identities/10506.webp
+10507	5	7	2	3	默尔索	中指 幼弟	The Middle Little Brother	envy,sloth,wrath	bleed	blunt,counter	The Fingers,The Middle	identities/10507.webp
+10508	5	8	3	3	默尔索	剑契组 头领	Blade Lineage Mentor	envy,pride,wrath	poise	counter,slash	Blade Lineage,East,Syndicate	identities/10508.webp
+10509	5	9	2	4	默尔索	死兔帮 老大	Dead Rabbits Boss	gluttony,lust,wrath	rupture	blunt,counter,pierce	Syndicate,The Dead Rabbits	identities/10509.webp
+10510	5	10	3	0	默尔索	Dieci协会 南部4科科长	Dieci Assoc. South Section 4 Director	gloom,gluttony,sloth	sinking	blunt,guard,pierce	Dieci Association,Fixer	identities/10510.webp
+10511	5	11	3	5	默尔索	Cinq协会 西部3科	Cinq Assoc. West Section 3	gloom,gluttony,pride	poise,rupture	evade,pierce	Cinq Association,Fixer	identities/10511.webp
+10512	5	12	3	6	默尔索	拇指 东部 指挥官IIII	The Thumb East Capo IIII	lust,sloth,wrath	burn,tremor	blunt,counter,slash	Capo IIII,East,The Fingers,The Thumb	identities/10512.webp
+10513	5	13	3	6	默尔索	拉·曼却领 王子	The Prince of La Manchaland	envy,lust,pride	bleed,rupture	counter,slash	<color=#7d7d7d><s>Those Who Attend</s></color>,Bloodfiend,La Manchaland,Third Kindred	identities/10513.webp
+10514	5	14	3	9108	默尔索	脑叶公司E.G.O:: 黄蜂【变调】	Lobotomy E.G.O:: Hornet 【Alteration】	lust,wrath	bleed,burn	evade,pierce	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10514.webp
+10515	5	15	3	7	默尔索	环指 野兽派 学徒	The Ring Fauvist Student	lust,pride,wrath	bleed,sinking	blunt,counter	School of Fauvism,Student,The Fingers,The Ring	identities/10515.webp
+10516	5	16	3	8	默尔索	黑兽 - 巳 魁首	Heishou Pack - Si Branch Adept	envy,gluttony,pride	poise,rupture	guard,slash	East,H Corp.,Heishou Pack,Heishou Pack - Si Branch,Heishou Pack Adept,Those Who Attend	identities/10516.webp
+10601	6	1	1	0	鸿璐	LCB 罪人	LCB Sinner	lust,pride,sloth	rupture,sinking	blunt,evade,slash	Base Identity,LCB,Limbus Company	identities/10601.webp
+10602	6	2	2	0	鸿璐	黑云会 若众	Kurokumo Clan Wakashu	lust,pride,sloth	bleed	guard,slash	Kurokumo Clan,Syndicate	identities/10602.webp
+10603	6	3	3	1	鸿璐	豆豆帮 帮主	Tingtang Gang Gangleader	envy,gluttony,lust	bleed	evade,pierce,slash	Syndicate,The Backstreets,Tingtang Gang	identities/10603.webp
+10604	6	4	2	0	鸿璐	六协会 南部5科	Liu Assoc. South Section 5	gloom,lust,wrath	burn	blunt,guard	Fixer,Liu Association	identities/10604.webp
+10605	6	5	3	2	鸿璐	K公司 3级 摘除人员	K Corp. Class 3 Excision Staff	gluttony,pride,sloth	rupture	blunt,guard,slash	K Corp.	identities/10605.webp
+10606	6	6	2	0	鸿璐	W公司 2级 清扫人员	W Corp. L2 Cleanup Agent	gluttony,pride,wrath	charge,rupture	guard,pierce,slash	W Corp.	identities/10606.webp
+10607	6	7	2	9101	鸿璐	吊钩事务所 收尾人	Hook Office Fixer	lust,pride,wrath	bleed	evade,pierce	Fixer,Hook Office,The Backstreets	identities/10607.webp
+10608	6	8	3	0	鸿璐	Dieci协会 南部4科	Dieci Assoc. South Section 4	gloom,sloth,wrath	sinking	blunt,evade,slash	Dieci Association,Fixer	identities/10608.webp
+10609	6	9	3	4	鸿璐	20区 圣愚	District 20 Yurodivy	gloom,gluttony,sloth	tremor	blunt,guard,pierce	Syndicate,Yurodiviye	identities/10609.webp
+10610	6	10	2	5	鸿璐	猎牙事务所 收尾人	Fanghunt Office Fixer	gluttony,pride,wrath	rupture	blunt,guard	Fanghunt Office,Fixer	identities/10610.webp
+10611	6	11	3	9105	鸿璐	句点事务所 代表	Full-Stop Office Rep	gloom,pride,sloth	poise	counter,evade,pierce,slash	Fixer,Full-Stop Office	identities/10611.webp
+10612	6	12	3	0	鸿璐	R公司 第四集团军 驯鹿队	R Corp. 4th Pack Reindeer	envy,gluttony,wrath	charge,sinking	blunt,guard	R Corp.	identities/10612.webp
+10613	6	13	3	6	鸿璐	鸿园的君主	The Lord of Hongyuan	gloom,gluttony,pride	poise,rupture	counter,guard,slash	<color=#7d7d7d><s>Jia Family</s></color>,East,H Corp.,Those Who Govern	identities/10613.webp
+10614	6	14	3	7	鸿璐	蜘蛛巢 环指 父辈	The House of Spiders: The Ring Nursefather	envy,lust,pride	bleed,charge	counter,evade,pierce,slash	<color=#7d7d7d><s>Maestro</s></color>,Mechanical Amalgam,School of Corporism,The Fingers,The House of Spiders,The Ring	identities/10614.webp
+10615	6	15	3	7	鸿璐	S公司 推奴人	S Corp. Ch'unokkun	gluttony,lust,pride	bleed,poise	counter,slash	East,Fixer,S Corp.	identities/10615.webp
+10616	6	16	3	0	鸿璐	Cinq协会 东部3科	Cinq Assoc. East Section 3	gloom,pride,wrath	burn,poise	evade,pierce	Cinq Association,East,Fixer	identities/10616.webp
+10617	6	17	3	8	鸿璐	高级定制:: 黑派 3F 广播室	Haute Couture:: Le Noir 3F Public Address Room	envy,gloom,sloth	charge,tremor	blunt,counter,guard	Le Noir,Sisyphe	identities/10617.webp
+10701	7	1	1	0	希斯克利夫	LCB 罪人	LCB Sinner	envy,lust,wrath	tremor	blunt,counter	Base Identity,LCB,Limbus Company	identities/10701.webp
+10702	7	2	2	0	希斯克利夫	し协会 南部5科	Shi Assoc. South Section 5	envy,lust,wrath	poise	counter,pierce,slash	Fixer,Shi Association	identities/10702.webp
+10703	7	3	3	0	希斯克利夫	R公司 第四集团军 兔子队	R Corp. 4th Pack Rabbit	envy,gluttony,wrath	bleed,charge,rupture	evade,pierce	R Corp.	identities/10703.webp
+10704	7	4	2	1	希斯克利夫	N公司 小锤	N Corp. Kleinhammer	envy,gloom,lust	bleed	blunt,guard,pierce	N Corp.,N Corp. Fanatic	identities/10704.webp
+10705	7	5	3	2	希斯克利夫	脑叶公司E.G.O:: 狐雨	Lobotomy E.G.O:: Sunshower	envy,gloom,sloth,wrath	rupture,sinking	blunt,counter,pierce	E.G.O Gear,Technology Liberation Alliance	identities/10705.webp
+10706	7	6	2	0	希斯克利夫	Seven协会 南部4科	Seven Assoc. South Section 4	envy,gluttony,wrath	rupture	guard,pierce,slash	Fixer,Seven Association	identities/10706.webp
+10707	7	7	3	3	希斯克利夫	裴廓德号 鱼叉手	The Pequod Harpooneer	envy,pride,wrath	bleed,poise	counter,pierce	The Pequod	identities/10707.webp
+10708	7	8	3	0	希斯克利夫	Öufi协会 南部3科	Öufi Assoc. South Section 3	envy,gloom,pride	tremor	guard,pierce,slash	Fixer,Öufi Association	identities/10708.webp
+10709	7	9	2	4	希斯克利夫	多裂纹事务所 收尾人	MultiCrack Office Fixer	envy,gloom,wrath	charge	blunt,guard,slash	Fixer,Mechanical Amalgam,MultiCrack Office	identities/10709.webp
+10710	7	10	3	4	希斯克利夫	狂猎	Wild Hunt	envy,gloom,lust,wrath	sinking	blunt,counter,slash	The Wild Hunt,Wuthering Heights	identities/10710.webp
+10711	7	11	3	9105	希斯克利夫	句点事务所 收尾人	Full-Stop Office Fixer	envy,gloom,pride	poise	evade,guard,pierce	Fixer,Full-Stop Office	identities/10711.webp
+10712	7	12	3	5	希斯克利夫	黑云会 若众	Kurokumo Clan Wakashu	lust,pride,wrath	bleed	counter,slash	Kurokumo Clan,Syndicate	identities/10712.webp
+10713	7	13	3	6	希斯克利夫	W公司 4级 清扫人员 - CCA	W Corp. L4 Cleanup Agent - CCA	envy,gloom,gluttony	charge,rupture	blunt,guard	W Corp.	identities/10713.webp
+10714	7	14	3	6	希斯克利夫	黑兽 - 酉 魁首	Heishou Pack - You Branch Adept	envy,gluttony,wrath	burn,rupture	counter,slash	East,H Corp.,Heishou Pack,Heishou Pack - You Branch,Heishou Pack Adept,Those Who Attend	identities/10714.webp
+10715	7	15	3	7	希斯克利夫	中指 幼兄	The Middle Big Brother	envy,wrath	bleed,burn	blunt,counter	The Fingers,The Middle	identities/10715.webp
+10716	7	16	3	7	希斯克利夫	蜘蛛巢 拇指 子辈	The House of Spiders: The Thumb Apprentice	gloom,lust,sloth,wrath	burn,tremor	counter,guard,slash	The Fingers,The House of Spiders,The Thumb	identities/10716.webp
+10717	7	17	3	8	希斯克利夫	高级定制:: 红派 裁缝之王	Haute Couture:: Le Rouge King of Needleworks	envy,lust,wrath	bleed,charge	counter,pierce	Le Rouge,Sisyphe	identities/10717.webp
+10801	8	1	1	0	以实玛利	LCB 罪人	LCB Sinner	gloom,gluttony,wrath	tremor	blunt,guard	Base Identity,LCB,Limbus Company	identities/10801.webp
+10802	8	2	3	0	以实玛利	R公司 第四集团军 驯鹿队	R Corp. 4th Pack Reindeer	envy,gloom,wrath	charge,sinking	blunt,evade	R Corp.	identities/10802.webp
+10803	8	3	2	0	以实玛利	し协会 南部5科	Shi Assoc. South Section 5	envy,lust,wrath	poise	counter,pierce,slash	Fixer,Shi Association	identities/10803.webp
+10804	8	4	2	1	以实玛利	LCCB 系长	LCCB Assistant Manager	gloom,gluttony,pride	rupture,tremor	blunt,guard	LCC,Limbus Company	identities/10804.webp
+10805	8	5	2	2	以实玛利	脑叶公司E.G.O:: 荡漾	Lobotomy E.G.O::Sloshing	gloom,gluttony,wrath	rupture,tremor	blunt,guard	E.G.O Gear,Technology Liberation Alliance	identities/10805.webp
+10806	8	6	3	0	以实玛利	六协会 南部4科	Liu Assoc. South Section 4	envy,lust,wrath	burn	blunt,counter	Fixer,Liu Association	identities/10806.webp
+10807	8	7	3	2	以实玛利	臼齿修船厂 收尾人	Molar Boatworks Fixer	gloom,pride,sloth	sinking,tremor	evade,pierce	Fixer,Molar Office	identities/10807.webp
+10808	8	8	3	3	以实玛利	裴廓德号 船长	The Pequod Captain	envy,pride,wrath	bleed,burn,poise	guard,pierce	Pequod Captain,The Pequod	identities/10808.webp
+10809	8	9	2	4	以实玛利	埃德加家族 管家	Edgar Family Butler	gloom,gluttony,sloth	poise,sinking	blunt,evade,slash	Butler,Edgar Family,Fixer,Those Who Attend	identities/10809.webp
+10810	8	10	3	0	以实玛利	Zwei协会 西部3科	Zwei Assoc. West Section 3	envy,gluttony,pride	tremor	blunt,guard	Fixer,Zwei Association	identities/10810.webp
+10811	8	11	3	5	以实玛利	黑云会 副组长	Kurokumo Clan Captain	envy,lust,pride	bleed	evade,slash	Kurokumo Clan,Syndicate	identities/10811.webp
+10812	8	12	3	6	以实玛利	家主候选人	Family Hierarch Candidate	envy,gloom,gluttony	poise,rupture	blunt,evade,slash	East,Family Hierarch Candidate,H Corp.,Jia Family,Those Who Govern	identities/10812.webp
+10813	8	13	3	9107	以实玛利	定事务所 代表	Jeong's Office Rep	envy,gloom,pride,sloth,wrath	sinking,tremor	counter,slash	Associate Office - Öufi,Fixer,Jeong's Office	identities/10813.webp
+10814	8	14	3	7	以实玛利	蜘蛛巢 中指 子辈	The House of Spiders: The Middle Apprentice	envy,lust,wrath	bleed,burn	blunt,counter	The Fingers,The House of Spiders,The Middle	identities/10814.webp
+10815	8	15	3	7	以实玛利	LCD 现场推理小队	LCD OSIR Team	gloom,pride,wrath	bleed,poise	guard,slash	Blade Lineage,East,LCD,Limbus Company,Syndicate	identities/10815.webp
+10816	8	16	3	8	以实玛利	高级定制:: 红派精品店	Haute Couture:: Boutique du Rouge	envy,lust,wrath	bleed,charge	counter,guard,pierce	Le Rouge,Sisyphe	identities/10816.webp
+10817	8	17	3	8	以实玛利	Haute Couture:: Le Noir B2F Dyehouse	Haute Couture:: Le Noir B2F Dyehouse	lust,sloth,wrath	charge,tremor	blunt,counter	Le Noir,Sisyphe	identities/10817.webp
+10901	9	1	1	0	罗佳	LCB 罪人	LCB Sinner	gluttony,pride,wrath	bleed	counter,slash	Base Identity,LCB,Limbus Company	identities/10901.webp
+10902	9	2	3	0	罗佳	黑云会 若众	Kurokumo Clan Wakashu	gloom,lust,pride	bleed,poise	counter,slash	Kurokumo Clan,Syndicate	identities/10902.webp
+10903	9	3	2	1	罗佳	LCCB 系长	LCCB Assistant Manager	envy,gluttony,pride		blunt,guard	LCC,Limbus Company	identities/10903.webp
+10904	9	4	2	1	罗佳	N公司 中锤	N Corp. Mittelhammer	lust,pride,wrath	bleed	blunt,counter,pierce	N Corp.,N Corp. Fanatic	identities/10904.webp
+10905	9	5	3	2	罗佳	玫瑰扳手工坊 代表	Rosespanner Workshop Rep	envy,gloom,pride,sloth	charge,tremor	blunt,guard,pierce	Fixer,Rosespanner Workshop	identities/10905.webp
+10906	9	6	2	0	罗佳	Zwei协会 南部5科	Zwei Assoc. South Section 5	gloom,sloth,wrath	poise	blunt,guard	Fixer,Zwei Association	identities/10906.webp
+10907	9	7	3	0	罗佳	Dieci协会 南部4科	Dieci Assoc. South Section 4	envy,gloom,sloth	sinking	blunt,guard	Dieci Association,Fixer	identities/10907.webp
+10908	9	8	3	0	罗佳	六协会 南部4科科长	Liu Assoc. South Section 4 Director	lust,pride,wrath	burn	blunt,counter,pierce	Fixer,Liu Association	identities/10908.webp
+10909	9	9	2	0	罗佳	T公司 2级 征收人员	T Corp. Class 2 Collection Staff	envy,sloth,wrath	tremor	blunt,guard	T Corp.	identities/10909.webp
+10910	9	10	3	0	罗佳	Девять协会 北部3科	Devyat' Assoc. North Section 3	gluttony,lust,wrath	rupture	counter,slash	Devyat' Association,Fixer	identities/10910.webp
+10911	9	11	3	5	罗佳	拉·曼却领 公主	The Princess of La Manchaland	envy,lust,pride	bleed,rupture	counter,pierce	Bloodfiend,La Manchaland,Second Kindred,Those Who Attend	identities/10911.webp
+10912	9	12	3	6	罗佳	黑兽 - 巳	Heishou Pack - Si Branch	envy,gloom,gluttony	poise,rupture	guard,pierce,slash	East,H Corp.,Heishou Pack,Heishou Pack - Si Branch,Those Who Attend	identities/10912.webp
+10913	9	13	3	9106	罗佳	脑叶公司E.G.O:: 泪锋之剑	Lobotomy E.G.O:: The Sword Sharpened with Tears	envy,gloom,pride	charge,sinking	counter,guard,pierce	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/10913.webp
+10914	9	14	3	0	罗佳	R公司 第四集团军 驯鹿队	R Corp. 4th Pack Reindeer	envy,gloom,wrath	charge,sinking	blunt,guard	R Corp.	identities/10914.webp
+10915	9	15	3	7	罗佳	环指 野兽派 讲解员	The Ring Fauvist Docent	envy,gloom,lust	bleed,sinking	blunt,counter	Docent,School of Fauvism,The Fingers,The Ring	identities/10915.webp
+10916	9	16	3	7	罗佳	蜘蛛巢 拇指 父辈	The House of Spiders: The Thumb Nursefather	gloom,lust,pride,sloth,wrath	burn,tremor	counter,evade,slash	<color=#7d7d7d><s>Le Sette Famiglie</s></color>,<color=#7d7d7d><s>Sottocapo</s></color>,Smoke War,The Fingers,The House of Spiders,The Thumb,War Hero	identities/10916.webp
+10917	9	17	3	8	罗佳	高级定制:: 改衣室	Haute Couture:: Alteration Shop	envy,pride,sloth	charge,tremor	counter,slash	Sisyphe	identities/10917.webp
+11001	10	1	1	0	辛克莱	LCB 罪人	LCB Sinner	envy,pride,wrath	rupture	counter,slash	Base Identity,LCB,Limbus Company	identities/11001.webp
+11002	10	2	3	0	辛克莱	剑契组 杀手	Blade Lineage Salsu	gluttony,pride,wrath	bleed,poise	counter,pierce,slash	Blade Lineage,East,Syndicate	identities/11002.webp
+11003	10	3	2	0	辛克莱	Zwei协会 南部6科	Zwei Assoc. South Section 6	gloom,sloth,wrath	tremor	blunt,guard	Fixer,Zwei Association	identities/11003.webp
+11004	10	4	2	1	辛克莱	流浪乐队 老大	Los Mariachis Jefe	envy,gloom,sloth	poise,sinking	blunt,evade	Los Mariachis,Syndicate,The Backstreets	identities/11004.webp
+11005	10	5	3	1	辛克莱	准执柄者	The One Who Shall Grip	gloom,lust,pride,wrath	bleed,burn	blunt,guard	N Corp.,N Corp. Fanatic	identities/11005.webp
+11006	10	6	2	2	辛克莱	脑叶公司E.G.O:: 朱符	Lobotomy E.G.O::Red Sheet	gluttony,lust,pride	rupture	blunt,guard,pierce	E.G.O Gear,Technology Liberation Alliance	identities/11006.webp
+11007	10	7	2	2	辛克莱	臼齿修船厂 收尾人	Molar Boatworks Fixer	envy,gloom,gluttony	tremor	blunt,guard,pierce	Fixer,Molar Office	identities/11007.webp
+11008	10	8	3	0	辛克莱	Cinq协会 南部4科科长	Cinq Assoc. South Section 4 Director	gluttony,lust,pride	poise	evade,pierce	Cinq Association,Fixer	identities/11008.webp
+11009	10	9	3	9103	辛克莱	黎明事务所 收尾人	Dawn Office Fixer	envy,gloom,lust,wrath	burn	guard,pierce,slash	Dawn Office,Fixer	identities/11009.webp
+11010	10	10	2	5	辛克莱	Zwei协会 西部3科	Zwei Assoc. West Section 3	gloom,lust,sloth	tremor	blunt,guard,slash	Fixer,Zwei Association	identities/11010.webp
+11011	10	11	3	0	辛克莱	Девять协会 北部3科	Devyat' Assoc. North Section 3	gluttony,lust,wrath	rupture	blunt,counter	Devyat' Association,Fixer	identities/11011.webp
+11012	10	12	3	0	辛克莱	中指 幼弟	The Middle Little Brother	envy,gluttony	bleed	blunt,counter	The Fingers,The Middle	identities/11012.webp
+11013	10	13	3	6	辛克莱	拇指 东部 士兵II	The Thumb East Soldato II	lust,pride,sloth,wrath	burn,tremor	guard,pierce,slash	East,Soldato II,The Fingers,The Thumb	identities/11013.webp
+11014	10	14	3	6	辛克莱	黑兽 - 酉	Heishou Pack - You Branch	gluttony,lust,wrath	burn,rupture	counter,slash	East,H Corp.,Heishou Pack,Heishou Pack - You Branch,Those Who Attend	identities/11014.webp
+11015	10	15	3	7	辛克莱	蜘蛛巢 小指 子辈	The House of Spiders: The Pinky Apprentice	gloom,pride,wrath	bleed,poise	evade,guard,slash	The House of Spiders,Those Who Attend	identities/11015.webp
+11016	10	16	3	8	辛克莱	高级定制:: 红派 赤红之神	Haute Couture:: The Crimson God of Le Rouge	gluttony,lust,pride,wrath	bleed,charge	counter,evade,guard,pierce	Le Rouge,Sisyphe	identities/11016.webp
+11017	10	17	3	9110	辛克莱	楔子事务所 收尾人	Wedge Office Fixer	gluttony,pride,sloth	poise,tremor	evade,pierce	Fixer,Wedge Office	identities/11017.webp
+11018	10	18	3	8	辛克莱	醉手夜客	Night Drifter of the Drunken Palm	gluttony,lust,pride	poise,rupture	evade,slash	<color=#7d7d7d><s>Ten Blades of the East</s></color>,East,H Corp.,Teacher	identities/11018.webp
+11101	11	1	1	0	奥提斯	LCB 罪人	LCB Sinner	gloom,pride,sloth	rupture	evade,pierce,slash	Base Identity,LCB,Limbus Company	identities/11101.webp
+11102	11	2	2	0	奥提斯	剑契组 杀手	Blade Lineage Salsu	lust,pride,wrath	poise	evade,pierce,slash	Blade Lineage,East,Syndicate	identities/11102.webp
+11103	11	3	2	1	奥提斯	G公司 部长	G Corp. Head Manager	gloom,gluttony,sloth	sinking	blunt,guard,pierce	G Corp.	identities/11103.webp
+11104	11	4	3	0	奥提斯	Seven协会 南部6科科长	Seven Assoc. South Section 6 Director	gluttony,lust,sloth	rupture	blunt,guard,slash	Fixer,Seven Association	identities/11104.webp
+11105	11	5	3	2	奥提斯	臼齿事务所 收尾人	Molar Office Fixer	lust,sloth,wrath	tremor	blunt,guard,slash	Fixer,Molar Office	identities/11105.webp
+11106	11	6	2	0	奥提斯	Cinq协会 南部4科	Cinq Assoc. South Section 4	gloom,lust,pride	poise	evade,pierce	Cinq Association,Fixer	identities/11106.webp
+11107	11	7	3	9102	奥提斯	脑叶公司E.G.O:: 魔弹	Lobotomy E.G.O::Magic Bullet	pride,wrath	burn	blunt,guard,pierce	E.G.O Gear,L Corp.,Lobotomy Corp. Headquarters	identities/11107.webp
+11108	11	8	3	4	奥提斯	呼啸山庄 首席管家	Wuthering Heights Chief Butler	gloom,lust,pride	sinking	blunt,evade	Butler,Fixer,Those Who Attend,Wuthering Heights	identities/11108.webp
+11109	11	9	2	0	奥提斯	环指 点彩派 学徒	The Ring Pointillist Student	gluttony,lust,wrath	bleed	guard,pierce	School of Pointillism,Student,The Fingers,The Ring	identities/11109.webp
+11110	11	10	3	0	奥提斯	W公司 3级 清扫组长	W Corp. L3 Cleanup Captain	envy,gloom,pride	charge,rupture	blunt,guard,slash	W Corp.	identities/11110.webp
+11111	11	11	3	5	奥提斯	拉·曼却领 理发师	The Barber of La Manchaland	gluttony,lust,wrath	bleed	counter,slash	Bloodfiend,La Manchaland,Third Kindred,Those Who Attend	identities/11111.webp
+11112	11	12	3	5	奥提斯	黑兽 - 卯	Heishou Pack - Mao Branch	gloom,gluttony,sloth	rupture	counter,slash	East,H Corp.,Heishou Pack,Heishou Pack - Mao Branch,Those Who Attend	identities/11112.webp
+11113	11	13	3	6	奥提斯	T公司 3级 强制征收人员	T Corp. Class 3 VDCU Staff	lust,pride,sloth	tremor	blunt,guard	T Corp.	identities/11113.webp
+11114	11	14	3	7	奥提斯	LCA 瓦吉特 先锋三队 队长	LCA Udjat Vanguard Team 3 Leader	gloom,pride,sloth	sinking,tremor	guard,pierce,slash	LCA,Limbus Company	identities/11114.webp
+11115	11	15	3	7	奥提斯	蜘蛛巢 中指 父辈	The House of Spiders: The Middle Nursefather	envy,lust	bleed,burn	blunt,counter	<color=#7d7d7d><s>Great Sister</s></color>,The Fingers,The House of Spiders,The Middle	identities/11115.webp
+11116	11	16	3	9110	奥提斯	楔子事务所 代表	Wedge Office Rep	envy,lust,pride,sloth	poise,tremor	counter,evade,pierce	Fixer,Wedge Office	identities/11116.webp
+11201	12	1	1	0	格里高尔	LCB 罪人	LCB Sinner	gloom,gluttony,sloth	rupture	guard,pierce,slash	Base Identity,LCB,Limbus Company	identities/11201.webp
+11202	12	2	2	0	格里高尔	六协会 南部6科	Liu Assoc. South Section 6	lust,sloth,wrath	burn	blunt,guard	Fixer,Liu Association	identities/11202.webp
+11203	12	3	3	1	格里高尔	G公司 科长代理	G Corp. Manager Corporal	gluttony,lust,sloth	rupture	guard,pierce,slash	G Corp.	identities/11203.webp
+11204	12	4	2	1	格里高尔	良·派 帮厨	R.B. Sous-chef	envy,gluttony,lust	bleed	blunt,guard,slash	R.B.,Syndicate,The Backstreets	identities/11204.webp
+11205	12	5	2	2	格里高尔	玫瑰扳手工坊 收尾人	Rosespanner Workshop Fixer	envy,gloom,gluttony	charge,rupture,tremor	guard,pierce,slash	Fixer,Rosespanner Workshop	identities/11205.webp
+11206	12	6	3	0	格里高尔	Zwei协会 南部4科	Zwei Assoc. South Section 4	gloom,gluttony,sloth		guard,slash	Fixer,Zwei Association	identities/11206.webp
+11207	12	7	3	3	格里高尔	双钩海盗团 大副	Twinhook Pirates First Mate	gloom,pride,sloth	bleed,poise	evade,pierce	Syndicate,Twinhook Pirates	identities/11207.webp
+11208	12	8	2	3	格里高尔	黑云会 副组长	Kurokumo Clan Captain	gloom,lust,sloth	bleed	blunt,guard,slash	Kurokumo Clan,Syndicate	identities/11208.webp
+11209	12	9	3	4	格里高尔	埃德加家族 继承人	Edgar Family Heir	envy,gloom,lust	sinking	evade,slash	Edgar Family	identities/11209.webp
+11210	12	10	3	5	格里高尔	拉·曼却领 神父	The Priest of La Manchaland	gluttony,lust,pride	bleed,rupture	blunt,guard	Bloodfiend,La Manchaland,Third Kindred,Those Who Attend	identities/11210.webp
+11211	12	11	3	5	格里高尔	炎拳事务所 幸存者	Firefist Office Survivor	gloom,lust,wrath	burn	blunt,counter	Firefist Office,Fixer	identities/11211.webp
+11212	12	12	3	6	格里高尔	黑兽 - 巳	Heishou Pack - Si Branch	envy,gluttony,pride	poise,rupture	guard,pierce,slash	East,H Corp.,Heishou Pack,Heishou Pack - Si Branch,Those Who Attend	identities/11212.webp
+11213	12	13	3	9107	格里高尔	夜锥组 队长	Night Awls Capitano	lust,pride,sloth	bleed,tremor	guard,pierce	Night Awls,Syndicate	identities/11213.webp
+11214	12	14	3	7	格里高尔	脑叶公司E.G.O:: 目灯	Lobotomy E.G.O::Lamp	gloom,pride,wrath	burn,sinking	guard,pierce	E.G.O Gear,LCE,Limbus Company	identities/11214.webp
+11215	12	15	3	7	格里高尔	LCE E.G.O:: AEDD	LCE E.G.O:: AEDD	envy,gloom,gluttony	charge,rupture	guard,slash	E.G.O Gear,LCE,Limbus Company	identities/11215.webp
+11216	12	16	3	9109	格里高尔	黎明事务所 代表	Dawn Office Rep	pride,sloth,wrath	burn,tremor	counter,slash	Dawn Office,Fixer	identities/11216.webp
+11217	12	17	3	8	格里高尔	高级定制:: 红派 B2F 线团之巢	Haute Couture:: Le Rouge B2F Skein Nest	envy,gluttony,lust,pride	bleed,charge	guard,pierce	Le Rouge,Sisyphe	identities/11217.webp

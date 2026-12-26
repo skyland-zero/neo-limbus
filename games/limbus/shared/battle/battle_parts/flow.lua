@@ -37,6 +37,10 @@ local function fight(self, opts)
     local combat_count = req.combat_count or 1
     local defense_for_solo_state = req.defense_for_solo_state
     local prioritize_skill_3 = req.prioritize_skill_3 == true
+    local use_damage_p = req.use_damage_p == true or self.use_damage_p == true
+    local normal_defense_turns = tonumber(req.normal_defense_turns) or 0
+    local focused_defense_turns = tonumber(req.focused_defense_turns) or 0
+    local defeat_limit = tonumber(req.defeat_limit)
 
     local chance = self.INIT_CHANCE
     local waiting = self:_update_wait_time()
@@ -55,19 +59,30 @@ local function fight(self, opts)
     end
 
     local first_turn = true
+    local turn_index = 1
+    local acted_this_turn = false
     local defense_for_solo_used_this_turn = false
     local start_time = Auto.wall_s()
 
     local function perform_battle_operation()
-        local limited_defense_succeeded = self:_battle_operation({
+        local limited_defense_succeeded, deferred = self:_battle_operation({
             first_turn = first_turn,
+            turn_index = turn_index,
             defense_first_round = defense_first_round,
+            normal_defense_turns = normal_defense_turns,
+            focused_defense_turns = focused_defense_turns,
             avoid_skill_3 = avoid_skill_3,
             prioritize_skill_3 = prioritize_skill_3,
+            use_damage_p = use_damage_p,
             defense_for_solo_state = defense_for_solo_state,
             defense_for_solo_used_this_turn = defense_for_solo_used_this_turn,
         })
+        if deferred then
+            return false
+        end
+        acted_this_turn = true
         defense_for_solo_used_this_turn = defense_for_solo_used_this_turn or limited_defense_succeeded
+        return true
     end
 
     -- One polling pass: returns "continue", "break", or { done = true, value = v }.
@@ -109,6 +124,10 @@ local function fight(self, opts)
         if Auto.find_element("battle/pause_assets.png") then
             Auto.sleep(2 * waiting)
             chance = self.INIT_CHANCE
+            if acted_this_turn then
+                turn_index = turn_index + 1
+                acted_this_turn = false
+            end
             first_turn = false
             defense_for_solo_used_this_turn = false
             return "continue"
@@ -139,7 +158,7 @@ local function fight(self, opts)
             start_time = Auto.wall_s()
             self.fail_times = self.fail_times + 1
             defense_for_solo_used_this_turn = false
-            if self:reached_defeat_limit(defense_for_solo_state) then
+            if self:reached_defeat_limit(defense_for_solo_state, defeat_limit) then
                 return false, true
             end
             return "continue"
@@ -194,23 +213,26 @@ local function fight(self, opts)
 
         if fail_count >= 10 or self.identify_keyword_turn == false then
             if string.find(common.ocr_turn_assets_text(), "turn", 1, true) then
-                perform_battle_operation()
-                chance = self.INIT_CHANCE
-                waiting = self:_update_wait_time(waiting, false, total_count)
-                self.identify_keyword_turn = false
+                if perform_battle_operation() then
+                    chance = self.INIT_CHANCE
+                    waiting = self:_update_wait_time(waiting, false, total_count)
+                    self.identify_keyword_turn = false
+                end
                 return "continue"
             end
         elseif fail_count >= 5 then
             if Auto.click_element("battle/turn_assets.png") or Auto.find_element("battle/win_rate_assets.png") then
-                perform_battle_operation()
-                chance = self.INIT_CHANCE
-                waiting = self:_update_wait_time(waiting, false, total_count)
+                if perform_battle_operation() then
+                    chance = self.INIT_CHANCE
+                    waiting = self:_update_wait_time(waiting, false, total_count)
+                end
                 return "continue"
             end
         elseif Auto.find_element("battle/more_information_assets.png") or Auto.find_element("battle/win_rate_assets.png") then
-            perform_battle_operation()
-            chance = self.INIT_CHANCE
-            waiting = self:_update_wait_time(waiting, false, total_count)
+            if perform_battle_operation() then
+                chance = self.INIT_CHANCE
+                waiting = self:_update_wait_time(waiting, false, total_count)
+            end
             return "continue"
         end
 
@@ -221,9 +243,10 @@ local function fight(self, opts)
                 or Auto.find_element("battle/win_rate_assets.png")
                 or Auto.find_element("battle/win_rate_card.png", { threshold = 0.75 })
             then
-                perform_battle_operation()
-                chance = self.INIT_CHANCE
-                waiting = self:_update_wait_time(waiting, false, total_count)
+                if perform_battle_operation() then
+                    chance = self.INIT_CHANCE
+                    waiting = self:_update_wait_time(waiting, false, total_count)
+                end
                 return "continue"
             end
         end
@@ -231,21 +254,23 @@ local function fight(self, opts)
         if chance == 1 then
             if not infinite_battle then Auto.mouse_to_blank() end
             if Auto.find_language_text("胜率", "rate") then
-                perform_battle_operation()
-                chance = self.INIT_CHANCE
-                waiting = self:_update_wait_time(waiting, false, total_count)
-                Auto.sleep(1)
-                if not Auto.find_element("battle/pause_assets.png") then
-                    self.mouse_click_rate = true
+                if perform_battle_operation() then
+                    chance = self.INIT_CHANCE
+                    waiting = self:_update_wait_time(waiting, false, total_count)
+                    Auto.sleep(1)
+                    if not Auto.find_element("battle/pause_assets.png") then
+                        self.mouse_click_rate = true
+                    end
                 end
                 return "continue"
             end
         end
 
         if self.mouse_click_rate and Auto.find_element("battle/win_rate_card.png", { threshold = 0.75 }) then
-            perform_battle_operation()
-            chance = self.INIT_CHANCE
-            waiting = self:_update_wait_time(waiting, false, total_count)
+            if perform_battle_operation() then
+                chance = self.INIT_CHANCE
+                waiting = self:_update_wait_time(waiting, false, total_count)
+            end
         end
 
         if choice_event_handling
@@ -350,6 +375,9 @@ local function fight(self, opts)
     end
 
     self.fail_times = 0
+    if type(defense_for_solo_state) == "table" and type(defense_for_solo_state.begin_battle) == "function" then
+        defense_for_solo_state:begin_battle()
+    end
     while self.running do
         local res, should_return = poll_once()
         if should_return then

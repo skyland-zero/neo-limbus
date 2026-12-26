@@ -8,6 +8,7 @@ import {
   clearSavedCred,
   credPassword,
   credUsername,
+  deviceTargetMode,
   exitError,
   exitRequested,
   hasSavedCred,
@@ -17,6 +18,7 @@ import {
   pendingQuit,
   pushToast,
   rememberCred,
+  safeQuit,
   savedUser,
   showCreds,
   stopAndLogoffOnExit,
@@ -60,7 +62,7 @@ export function CredsDialog() {
               testID="cred-username-input"
               accessibilityLabel="用户名"
               value={credUsername()}
-              placeholder={"MicrosoftAccount\\you@outlook.com 或 计算机名\\aalc"}
+              placeholder={"MicrosoftAccount\\you@outlook.com 或 计算机名\\用户名"}
               onChange={(v) => credUsername.set(v)}
             />
           </View>
@@ -154,7 +156,9 @@ export function ExitDialog() {
             退出 Neo Limbus？
           </Text>
           <Text class="text-[12px] leading-[17px] text-muted-foreground">
-            保持挂机会最小化窗口并保留远程子会话运行；停止并注销会结束游戏和子会话（真实模式需要管理员权限）。
+            {deviceTargetMode() === "pc"
+              ? "保持挂机会最小化窗口并保留远程子会话运行；停止并注销会结束游戏和子会话（真实模式需要管理员权限）。"
+              : "退出后将停止当前任务（模拟器本身不会被关闭）。"}
           </Text>
         </View>
 
@@ -168,18 +172,29 @@ export function ExitDialog() {
 
         <View class="flex-row items-center justify-end gap-2 flex-wrap pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
           <ActionButton label="取消" variant="secondary" disabled={pendingQuit()} onPress={close} />
-          <ActionButton
-            label={pendingQuit() ? "正在注销…" : "停止并注销子会话"}
-            variant="destructive"
-            disabled={pendingQuit()}
-            onPress={stopAndLogoffOnExit}
-          />
-          <ActionButton
-            label="保持挂机（最小化）"
-            variant="primary"
-            disabled={pendingQuit()}
-            onPress={keepRunningOnExit}
-          />
+          <If
+            when={deviceTargetMode() === "pc"}
+            else={
+              <ActionButton
+                label="退出"
+                variant="primary"
+                onPress={safeQuit}
+              />
+            }
+          >
+            <ActionButton
+              label={pendingQuit() ? "正在注销…" : "停止并注销子会话"}
+              variant="destructive"
+              disabled={pendingQuit()}
+              onPress={stopAndLogoffOnExit}
+            />
+            <ActionButton
+              label="保持挂机（最小化）"
+              variant="primary"
+              disabled={pendingQuit()}
+              onPress={keepRunningOnExit}
+            />
+          </If>
         </View>
       </View>
     </CenteredDialog>

@@ -12,7 +12,7 @@
   图片素材来自作者维护的 [AALCImageResources](https://github.com/KIYI671/AALCImageResources) 与游戏截图。
 - 因上述 AGPL 代码与素材，本仓库整体按 AGPL-3.0 发布，并公开本仓库源码。
 
-只读参考克隆（`<workspace>\*`）不随本仓库分发，也不修改其内容。
+上游只读参考克隆不随本仓库分发。
 
 ## Limbus Company 游戏素材
 

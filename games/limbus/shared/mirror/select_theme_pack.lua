@@ -8,6 +8,7 @@ local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
 local theme_list = cfg_mod.theme_list
 local back_init_menu_mod = require("shared.system.back_init_menu")
+local routes_data = require("shared.mirror.routes_data")
 
 local M = {}
 
@@ -125,7 +126,97 @@ local function lookup_weight(pack_list, key)
     return pack_list[key]
 end
 
-local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_theme_pack_weight)
+local FAST_NORMAL_PACK_OVERRIDES_ZH = {
+    ["地狱鸡"] = 3,
+    ["某个世界"] = 2,
+    ["宅邸"] = 2,
+    ["自动"] = 2,
+    ["赌徒"] = 2,
+    ["遗忘"] = 2,
+    ["句点"] = 2,
+    ["区的奇"] = 2,
+    ["当斩"] = 1,
+    ["钉与锤"] = -4,
+    ["情感屈从"] = -4,
+    ["吞噬的"] = -4,
+    ["落泪"] = -4,
+    ["无慈悲"] = -5,
+    ["无法去爱"] = -5,
+}
+
+local FAST_NORMAL_PACK_OVERRIDES_EN = {
+    chick = 3,
+    certain = 2,
+    dregs = 2,
+    automated = 2,
+    gambl = 2,
+    forgot = 2,
+    bullet = 2,
+    miracle = 2,
+    cleaved = 1,
+    nagel = -4,
+    nag = -4,
+    subserv = -4,
+    devoured = -4,
+    dev = -4,
+    tearful = -4,
+    unloving = -5,
+}
+
+local function apply_pack_overrides(pack_list, overrides)
+    if type(pack_list) ~= "table" or type(overrides) ~= "table" then return pack_list end
+    local copy = { weights = {}, entries = {} }
+    local src_w = type(pack_list.weights) == "table" and pack_list.weights or pack_list
+    for k, v in pairs(src_w) do
+        copy.weights[k] = v
+    end
+    for k, v in pairs(overrides) do
+        copy.weights[k] = v
+    end
+    -- Keep entries sorted highest-weight first so substring matching prefers fast packs over generic keys.
+    local keys = {}
+    for k in pairs(copy.weights) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b)
+        local wa = tonumber(copy.weights[a]) or 0
+        local wb = tonumber(copy.weights[b]) or 0
+        if wa ~= wb then return wa > wb end
+        return tostring(a) < tostring(b)
+    end)
+    for i = 1, #keys do
+        local k = keys[i]
+        copy.entries[i] = { k, copy.weights[k] }
+    end
+    return copy
+end
+
+local function is_ascii_key(s)
+    return type(s) == "string" and string.match(s, "^[%w%s_%.'-]+$") ~= nil
+end
+
+local function build_route_pack_overrides(route_id, floor)
+    local packs = routes_data.get_floor_packs(route_id, floor)
+    if #packs == 0 then return nil, nil end
+    local ov_zh, ov_en = {}, {}
+    for idx, p in ipairs(packs) do
+        local w = idx <= 2 and 3 or 2
+        if is_ascii_key(p) then
+            ov_en[p] = w
+        else
+            ov_zh[p] = w
+        end
+    end
+    if route_id == "hos_ryoshu_solo_normal_route" then
+        for k, v in pairs(FAST_NORMAL_PACK_OVERRIDES_ZH) do
+            if ov_zh[k] == nil or v < 0 then ov_zh[k] = v end
+        end
+        for k, v in pairs(FAST_NORMAL_PACK_OVERRIDES_EN) do
+            if ov_en[k] == nil or v < 0 then ov_en[k] = v end
+        end
+    end
+    return ov_zh, ov_en
+end
+
+local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_theme_pack_weight, route_id)
     local loop_count = 30
     Auto.set_model("clam")
     local scale = cfg.set_win_size / 1080
@@ -141,6 +232,17 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
         theme_pack_list_zh = theme_list.get_effective_theme_pack_list(hard_mode, "zh_cn", team_num, use_custom_theme_pack_weight)
         theme_pack_list_en = theme_list.get_effective_theme_pack_list(hard_mode, "en", team_num, use_custom_theme_pack_weight)
     end
+    local min_preferred = util.to_int(theme_list.preferred_thresholds)
+    local ov_zh, ov_en = build_route_pack_overrides(route_id, floor)
+    if ov_zh ~= nil then
+        theme_pack_list_zh = apply_pack_overrides(theme_pack_list_zh, ov_zh)
+        theme_pack_list_en = apply_pack_overrides(theme_pack_list_en, ov_en)
+        min_preferred = math.max(min_preferred, 1)
+    elseif not hard_mode and route_id == "hos_ryoshu_solo_normal_route" then
+        theme_pack_list_zh = apply_pack_overrides(theme_pack_list_zh, FAST_NORMAL_PACK_OVERRIDES_ZH)
+        theme_pack_list_en = apply_pack_overrides(theme_pack_list_en, FAST_NORMAL_PACK_OVERRIDES_EN)
+        min_preferred = math.max(min_preferred, 1)
+    end
 
     local unknown_raw = lookup_weight(theme_pack_list_zh, "未知")
     if unknown_raw == nil then unknown_raw = lookup_weight(theme_pack_list_en, "unknown") end
@@ -154,6 +256,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
     local all_theme_pack = nil
     local weight_list = {}
     local pack_name = {}
+    local chosen_pack = nil
     local DONE = {}
 
     local function step()
@@ -175,6 +278,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                         back_init_menu_mod.back_init_menu()
                     else
                         log.info("此次主题包选择了最左边的（活动）卡包")
+                        chosen_pack = "活动卡包"
                     end
                     finished = true
                     return
@@ -212,15 +316,19 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                 end
 
                 local max_weight = list_max(weight_list)
-                log.debug("当前主题包权重列表：" .. format_weight_pairs(pack_name, weight_list))
-                if max_weight >= util.to_int(theme_list.preferred_thresholds) then
+                log.info(string.format(
+                    "第%s层候选卡包权重(%s): %s",
+                    tostring(floor), tostring(route_id or "default"), format_weight_pairs(pack_name, weight_list)
+                ))
+                if max_weight >= min_preferred then
                     local max_index = list_index(weight_list, max_weight)
                     local pack = all_theme_pack[max_index]
                     log.debug("选择卡包: " .. format_point(pack))
                     if not drag_select_pack(pack) then
                         back_init_menu_mod.back_init_menu()
                     else
-                        log.info("此次选择卡包关键词：" .. tostring(pack_name[max_index]))
+                        chosen_pack = tostring(pack_name[max_index])
+                        log.info("此次选择卡包关键词：" .. chosen_pack)
                     end
                     finished = true
                     return
@@ -254,8 +362,9 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                     back_init_menu_mod.back_init_menu()
                     return
                 end
+                chosen_pack = tostring(pack_name[max_index])
                 log.debug("无匹配最低阈值的主题包，选择最高权重主题包")
-                log.info("无匹配最低阈值的主题包，选择最高权重主题包\n此次选择卡包关键词：" .. tostring(pack_name[max_index]))
+                log.info("无匹配最低阈值的主题包，选择最高权重主题包\n此次选择卡包关键词：" .. chosen_pack)
             end)
             if not ok_b then
                 if util.is_cancel(err_b) then error(err_b, 0) end
@@ -277,16 +386,18 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
     end
 
     while step() ~= DONE do end
+    return chosen_pack
 end
 
-local function select_theme_pack(hard_mode, floor, team_num, use_custom_theme_pack_weight)
+local function select_theme_pack(hard_mode, floor, team_num, use_custom_theme_pack_weight, route_id)
     log.info("开始执行 选择镜牢主题包")
     local start_time = Auto.wall_s()
     local result = select_theme_pack_impl(
         hard_mode == true,
         floor,
         team_num,
-        use_custom_theme_pack_weight == true
+        use_custom_theme_pack_weight == true,
+        route_id
     )
     local msg = "结束执行 选择镜牢主题包"
     log.info(msg)
@@ -295,6 +406,10 @@ local function select_theme_pack(hard_mode, floor, team_num, use_custom_theme_pa
 end
 
 M._drag_select_pack = drag_select_pack
+M._apply_pack_overrides = apply_pack_overrides
+M._build_route_pack_overrides = build_route_pack_overrides
+M.FAST_NORMAL_PACK_OVERRIDES_ZH = FAST_NORMAL_PACK_OVERRIDES_ZH
+M.FAST_NORMAL_PACK_OVERRIDES_EN = FAST_NORMAL_PACK_OVERRIDES_EN
 M.get_theme_pack_difficulty = get_theme_pack_difficulty
 M.switch_theme_pack_difficulty = switch_theme_pack_difficulty
 M.select_theme_pack = select_theme_pack

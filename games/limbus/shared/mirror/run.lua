@@ -120,6 +120,7 @@ local function run(self)
 
         -- 选择楼层主题包的情况
         if Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png") then
+            self:ensure_spiderweb_confirmed("theme_pack")
             local new_floor = (not theme_pack_active) or preparing
             local previous_floor = nil
             if new_floor then
@@ -133,11 +134,12 @@ local function run(self)
                     select_theme_pack_mod.switch_theme_pack_difficulty(self.hard_mode)
                 end
             end
-            select_theme_pack_mod.select_theme_pack(
+            local chosen_pack = select_theme_pack_mod.select_theme_pack(
                 self.hard_mode,
                 self.floor,
                 self.team_order,
-                self.use_custom_theme_pack_weight
+                self.use_custom_theme_pack_weight,
+                self.route_id
             )
             if self.re_formation_each_floor then
                 self.first_battle = true
@@ -148,10 +150,15 @@ local function run(self)
                 self:_log_floor_time(now, previous_floor)
                 self.current_floor_start_time = now
                 self.current_floor_time_complete = true
+                self.current_floor_pack = chosen_pack or ""
+                self.current_floor_shop_s = 0
                 self.theme_pack_timing_start_count = self.theme_pack_timing_start_count + 1
                 theme_pack_active = true
                 preparing = false
                 main_loop_count = main_loop_count + 50
+                if self._push_live_stat then self:_push_live_stat("road", true) end
+            elseif chosen_pack and chosen_pack ~= "" then
+                self.current_floor_pack = chosen_pack
             end
             return "continue"
         end
@@ -203,6 +210,7 @@ local function run(self)
                     return self:search_road()
                 end)
                 self.find_road_total_time = self.find_road_total_time + elapsed
+                if self._push_live_stat then self:_push_live_stat("road", false) end
             end
             return "continue"
         end
@@ -215,6 +223,7 @@ local function run(self)
         -- 选择镜牢队伍
         if Auto.find_element("mirror/road_to_mir/select_team_stars_assets.png") then
             preparing = true
+            self.entered_prepare = true
             self.current_floor_start_time = nil
             self:select_mirror_team()
             return "continue"
@@ -266,6 +275,10 @@ local function run(self)
                     preparing = true
                 end
             end
+            if self.defense_for_solo_state and type(self.defense_for_solo_state.observe_team_page) == "function" then
+                self.defense_for_solo_state:observe_team_page(self.floor)
+            end
+            self:ensure_spiderweb_confirmed("team_page")
             if Auto.click_element("battle/chaim_to_battle_assets.png")
                 or Auto.click_element("battle/normal_to_battle_assets.png") then
                 battle:wait_battle_start(function()
@@ -311,6 +324,7 @@ local function run(self)
         -- 镜牢星光
         if Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { model = "normal" }) then
             preparing = true
+            self.entered_prepare = true
             self.current_floor_start_time = nil
             self:enter_mir_with_star()
             return "continue"
@@ -352,6 +366,9 @@ local function run(self)
                 return self:in_shop()
             end)
             self.shop_total_time = self.shop_total_time + elapsed
+            self.shop_count = (tonumber(self.shop_count) or 0) + 1
+            self.current_floor_shop_s = (tonumber(self.current_floor_shop_s) or 0) + elapsed
+            if self._push_live_stat then self:_push_live_stat("shop", true) end
             return "continue"
         end
 
@@ -365,9 +382,17 @@ local function run(self)
             return "continue"
         end
 
+        -- 在主界面或弹窗前，若“补充脑啡肽”弹窗挡住了按钮则先取消
+        if Auto.click_element("enkephalin/enkephalin_cancel_assets.png") then
+            log.info("检测到补充脑啡肽弹窗，已点击取消")
+            Auto.sleep(0.4)
+            return "continue"
+        end
+
         -- 在主界面时，开始进入镜牢
         if Auto.click_element("home/drive_assets.png")
             or Auto.find_element("home/window_assets.png") then
+            log.info("主界面命中 Drive/Window，开始 road_to_mir")
             Auto.sleep(0.5)
             if self:road_to_mir() and self.bequest_from_the_previous_game then
                 return "break"
@@ -386,6 +411,7 @@ local function run(self)
         if Auto.find_element("mirror/road_to_mir/activate_gift_search_on_assets.png")
             or Auto.find_element("mirror/road_to_mir/activate_gift_search_off_assets.png") then
             preparing = true
+            self.entered_prepare = true
             self.current_floor_start_time = nil
             self:select_init_ego_gift()
             return "continue"
@@ -394,6 +420,7 @@ local function run(self)
         if Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
             or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox }) then
             preparing = true
+            self.entered_prepare = true
             self.current_floor_start_time = nil
             self:select_observe_ego_gift()
             return "continue"
@@ -423,7 +450,7 @@ local function run(self)
         call_retry()
         main_loop_count = main_loop_count - 1
         if main_loop_count % 10 == 0 then
-            log.debug("镜牢道中识别次数剩余" .. tostring(main_loop_count) .. "次")
+            log.info("镜牢道中识别次数剩余" .. tostring(main_loop_count) .. "次")
         end
         if main_loop_count < 75 then
             Auto.set_model("normal")

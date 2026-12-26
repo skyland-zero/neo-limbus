@@ -211,9 +211,12 @@ function M.log(level, msg, extra)
     call("log", { msg = s, level = level or "info" })
 end
 
+local function noop() end
+local log_debug_enabled = rawget(_G, "__LIMBUS_DEBUG_LOGS") ~= false
+
 local log_obj = {
     info = function(msg, ...) M.log("info", msg, ...) end,
-    debug = function(msg, ...) M.log("debug", msg, ...) end,
+    debug = log_debug_enabled and function(msg, ...) M.log("debug", msg, ...) end or noop,
     warning = function(msg, ...) M.log("warn", msg, ...) end,
     warn = function(msg, ...) M.log("warn", msg, ...) end,
     error = function(msg, ...) M.log("error", msg, ...) end,

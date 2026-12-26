@@ -30,6 +30,18 @@ local function start_game()
     return true
 end
 
+local function ensure_window()
+    Auto.init_input()
+    local hwnd = Auto.init_handle()
+    if is_enabled(hwnd) and is_enabled(cfg.set_windows) then
+        if not Auto.set_win() then
+            Auto.sleep(0.5)
+            Auto.set_win()
+        end
+    end
+    return hwnd
+end
+
 local function init_game()
     log.debug("初始化游戏")
     if is_enabled(cfg.simulator) then
@@ -47,7 +59,10 @@ local function init_game()
         Auto.sleep(10)
     end
     if is_enabled(cfg.set_windows) then
-        Auto.set_win()
+        for _ = 1, 5 do
+            if Auto.set_win() then break end
+            Auto.sleep(1)
+        end
     end
 end
 
@@ -113,6 +128,7 @@ local function kill_game()
 end
 
 M.start_game = start_game
+M.ensure_window = ensure_window
 M.init_game = init_game
 M.ensure_simulator_game_started = ensure_simulator_game_started
 M._game_processes = game_processes

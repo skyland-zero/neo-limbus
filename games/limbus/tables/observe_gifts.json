@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "gifts": [
+    {
+      "key": "spiderweb_entangled_in_red",
+      "nameZh": "赤红纠缠的蜘蛛巢",
+      "nameEn": "Spiderweb Entangled in Red",
+      "giftId": "9273",
+      "coordinate": "general_3_4_8",
+      "system": "general",
+      "verified": true,
+      "aliases": ["赤红纠缠的蜘蛛巢", "赤紅糾纏的蜘蛛巢", "红线团", "蜘蛛丝", "spiderweb entangled in red", "general_gift_3_32.png"]
+    },
+    {
+      "key": "stone_tomb",
+      "nameZh": "石冢",
+      "nameEn": "Stone Tomb",
+      "giftId": "9051",
+      "coordinate": "",
+      "system": "poise",
+      "verified": false,
+      "aliases": ["石冢", "石塚", "stone tomb"]
+    },
+    {
+      "key": "ebony_brooch",
+      "nameZh": "黑檀胸针",
+      "nameEn": "Ebony Brooch",
+      "giftId": "9403",
+      "coordinate": "",
+      "system": "rupture",
+      "verified": false,
+      "aliases": ["黑檀胸针", "ebony brooch"]
+    },
+    {
+      "key": "grey_constellation",
+      "nameZh": "灰色星座的加护",
+      "nameEn": "Blessing of Grey Constellation",
+      "giftId": "9805",
+      "coordinate": "",
+      "system": "general",
+      "verified": false,
+      "aliases": ["灰色星座的加护", "灰暗星座的加护"]
+    },
+    {
+      "key": "manor_music_box",
+      "nameZh": "宅邸模型八音盒",
+      "nameEn": "Music Box",
+      "giftId": "9432",
+      "coordinate": "",
+      "system": "sinking",
+      "verified": false,
+      "aliases": ["宅邸模型八音盒", "山庄宅邸八音盒", "八音盒"]
+    },
+    {
+      "key": "dust_to_dust",
+      "nameZh": "尘归尘",
+      "nameEn": "Dust to Dust",
+      "giftId": "9003",
+      "coordinate": "",
+      "system": "burn",
+      "verified": false,
+      "aliases": ["尘归尘", "dust to dust"]
+    },
+    {
+      "key": "ashes_to_ashes",
+      "nameZh": "土归土",
+      "nameEn": "Ashes to Ashes",
+      "giftId": "9053",
+      "coordinate": "",
+      "system": "burn",
+      "verified": false,
+      "aliases": ["土归土", "ashes to ashes"]
+    },
+    {
+      "key": "smokes_and_wires",
+      "nameZh": "烟霾与铁丝网",
+      "nameEn": "Smokes and Wires",
+      "giftId": "9042",
+      "coordinate": "",
+      "system": "bleed",
+      "verified": false,
+      "aliases": ["烟霾与铁丝网", "铁丝网", "smokes and wires"]
+    },
+    {
+      "key": "thunderbranch",
+      "nameZh": "雷击木",
+      "nameEn": "Thunderbranch",
+      "giftId": "9023",
+      "coordinate": "",
+      "system": "rupture",
+      "verified": false,
+      "aliases": ["雷击木", "thunderbranch"]
+    },
+    {
+      "key": "clear_mirror_calm_water",
+      "nameZh": "明镜止水",
+      "nameEn": "Clear Mirror, Calm Water",
+      "giftId": "9070",
+      "coordinate": "",
+      "system": "poise",
+      "verified": false,
+      "aliases": ["明镜止水", "明鏡止水", "clear mirror calm water"]
+    },
+    {
+      "key": "bloody_mist",
+      "nameZh": "血雾",
+      "nameEn": "Bloody Mist",
+      "giftId": "9090",
+      "coordinate": "",
+      "system": "bleed",
+      "verified": false,
+      "aliases": ["血雾", "bloody mist"]
+    },
+    {
+      "key": "glimpse_of_flames",
+      "nameZh": "炎鳞",
+      "nameEn": "Glimpse of Flames",
+      "giftId": "9045",
+      "coordinate": "",
+      "system": "burn",
+      "verified": false,
+      "aliases": ["炎鳞", "火焰一瞥", "glimpse of flames"]
+    }
+  ]
+}

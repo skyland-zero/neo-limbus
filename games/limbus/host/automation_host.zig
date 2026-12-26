@@ -17,6 +17,7 @@ pub const AutomationHost = struct {
     io: std.Io,
     engine: *automation.engine.Engine,
     limbus_rt: *limbus.GameRuntime,
+    updater: ?*automation.updater_service.Service = null,
     port: u16 = 60815,
     server: ?std.Io.net.Server = null,
 
@@ -42,6 +43,8 @@ pub const AutomationHost = struct {
         self.limbus_rt = rt;
         var host = automation.GameHost.init(eng);
         limbus.installWithRuntime(&host, rt);
+
+        self.updater = automation.updater_service.Service.init(allocator, io) catch null;
 
         var chosen: u16 = port;
         var i: u16 = 0;
@@ -95,6 +98,11 @@ pub const AutomationHost = struct {
     }
 };
 
+const http_extensions = [_]automation.http_extension.Extension{
+    automation.updater_http_routes.extension,
+    limbus.http_routes.extension,
+};
+
 fn httpAcceptLoop(self: *AutomationHost) void {
     while (true) {
         var srv = self.server orelse return;
@@ -106,7 +114,12 @@ fn httpAcceptLoop(self: *AutomationHost) void {
         ctx.* = .{
             .io = self.io,
             .stream = stream,
-            .cfg = .{ .engine = self.engine, .token = "" },
+            .cfg = .{
+                .engine = self.engine,
+                .token = "",
+                .updater = self.updater,
+                .extensions = &http_extensions,
+            },
         };
         const th = std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, automation.http_server.handleConnection, .{ctx}) catch {
             self.allocator.destroy(ctx);

@@ -136,7 +136,7 @@ function Shop:fuse_useless_gifts()
                     log.debug("饰品舍弃列表已经没有第" .. tostring(sequence) .. "项了")
                 else
                     Auto.mouse_click({ gift_position[1], gift_position[2] })
-                    Auto.sleep(0.75)
+                    Auto.sleep(0.18)
                 end
             end
             select_gifts = true
@@ -172,7 +172,7 @@ function Shop:fuse_useless_gifts()
                             end
                             fuse = true
                             Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png")
-                            Auto.sleep(1)
+                            Auto.sleep(0.3)
                             Auto.click_element(
                                 "mirror/road_in_mir/ego_gift_get_confirm_assets.png",
                                 { take_screenshot = true }
@@ -181,7 +181,7 @@ function Shop:fuse_useless_gifts()
                         else
                             if Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png") then
                                 fuse = true
-                                Auto.sleep(1)
+                                Auto.sleep(0.3)
                                 Auto.click_element(
                                     "mirror/road_in_mir/ego_gift_get_confirm_assets.png",
                                     { take_screenshot = true }
@@ -210,11 +210,11 @@ function Shop:fuse_useless_gifts()
         local list_block = Auto.find_element("mirror/shop/gifts_list_block.png")
         if list_block ~= nil and block then
             block = false
-            Auto.mouse_drag({ list_block[1], list_block[2] }, { drag_time = 1, dy = 500 })
+            Auto.mouse_drag({ list_block[1], list_block[2] }, { drag_time = 0.45, dy = 500 })
             return "continue"
         end
 
-        Auto.mouse_click_blank({ times = 3 })
+        Auto.mouse_click_blank({ times = 1 })
         return "break"
     end
 

@@ -139,6 +139,7 @@ pub const StatusProvider = struct {
 pub const Lifecycle = struct {
     ptr: *anyopaque,
     on_connected: ?*const fn (ptr: *anyopaque) void = null,
+    on_device_selected: ?*const fn (ptr: *anyopaque, serial: []const u8) void = null,
     on_task_finished: ?*const fn (ptr: *anyopaque) void = null,
     on_shutdown: ?*const fn (ptr: *anyopaque) void = null,
     /// 可选：游戏侧过滤或格式化进度通知文案。返回 null 表示抑制通知；否则返回写入 buf 的切片。

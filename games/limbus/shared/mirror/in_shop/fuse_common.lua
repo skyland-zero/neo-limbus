@@ -8,10 +8,10 @@ local Shop = core.Shop
 local is_enabled = core.is_enabled
 
 function Shop:enter_fuse()
-    local loop_count = 15
+    local loop_count = 20
     Auto.set_model("clam")
     Auto.mouse_to_blank()
-    log.debug("开始执行饰品合成前置模块")
+    log.info("[shop:fuse] 进入合成界面 (sys=" .. tostring(self.system) .. ")")
     while true do
         if Auto.take_screenshot() ~= nil then
             local use_second = self.fuse_IV
@@ -23,16 +23,19 @@ function Shop:enter_fuse()
             if Auto.click_element("mirror/shop/keyword/keyword_" .. keyword .. ".png") then
                 while Auto.take_screenshot() == nil do end
                 if Auto.click_element("mirror/shop/fuse_gift_confirm_assets.png", { model = "normal" }) then
-                    Auto.sleep(0.5)
+                    Auto.sleep(0.22)
                     break
                 end
             end
             if not Auto.click_element("mirror/shop/fuse_to_select_keyword_assets.png") then
                 loop_count = loop_count - 1
-                if loop_count < 10 then Auto.set_model("normal") end
-                if loop_count < 5 then Auto.set_model("aggressive") end
+                if loop_count < 14 then Auto.set_model("normal") end
+                if loop_count < 7 then Auto.set_model("aggressive") end
                 if loop_count < 0 then
-                    log.error("无法合成ego饰品")
+                    log.error("[shop:fuse] 进入合成界面超时，放弃合成")
+                    if type(Auto.save_debug_crop) == "function" then
+                        Auto.save_debug_crop("shop_fuse_enter_fail", nil)
+                    end
                     return false
                 end
                 Auto.click_element("mirror/shop/fuse_gift_assets.png")
@@ -54,7 +57,7 @@ function Shop:fuse_gift()
         log.debug("开始执行第一次激进合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts_aggressive()
-        Auto.mouse_click_blank({ times = 3 })
+        Auto.mouse_click_blank({ times = 1 })
     end
     if not self.fuse_switch then
         maybe_final_enhance()
@@ -65,14 +68,14 @@ function Shop:fuse_gift()
         log.debug("开始执行普通合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts()
-        Auto.mouse_click_blank({ times = 3 })
+        Auto.mouse_click_blank({ times = 1 })
     end
 
     if self.fuse_aggressive_switch and not self.fuse_IV and not is_enabled(self.only_system_fuse) then
         log.debug("开始执行第二次激进合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts_aggressive()
-        Auto.mouse_click_blank({ times = 3 })
+        Auto.mouse_click_blank({ times = 1 })
     end
     if not self.fuse_switch then
         maybe_final_enhance()
@@ -81,7 +84,7 @@ function Shop:fuse_gift()
 
     if not is_enabled(self.only_aggressive_fuse) and not is_enabled(self.do_not_system_fuse) then
         self:fuse_system_gifts()
-        Auto.mouse_click_blank({ times = 3 })
+        Auto.mouse_click_blank({ times = 1 })
     end
 end
 

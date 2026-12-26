@@ -263,8 +263,39 @@ local function defense_this_round_creature(retry_times)
     return res
 end
 
+local function get_battle_slot_geometry(is_creature_battle)
+    local scale = common.scale()
+    if is_creature_battle then
+        local left = Auto.find_element("battle/skill_table_left.png", { threshold = 0.75 })
+        local right = Auto.find_element("battle/skill_table_right.png", { threshold = 0.75 })
+        if left == nil or right == nil then return nil end
+        local span = right[1] - left[1] - 200 * scale
+        if span < 0 then return nil end
+        local count = util.to_int(span / (145 * scale)) + 1
+        if count < 1 or count > 12 then return nil end
+        local slots = {}
+        calculate_skills_position(slots, left, count, nil, 120, 0)
+        local centers = {}
+        for i = 1, #slots do centers[i] = slots[i][1] end
+        return { centers = centers, center_y = left[2], source = "skill_table" }
+    end
+    local gear_left = Auto.find_element("battle/gear_left.png", { threshold = 0.75 })
+    local gear_right = Auto.find_element("battle/gear_right.png", { threshold = 0.75 })
+    if gear_left == nil or gear_right == nil then return nil end
+    local gear_1 = { gear_left[1] + 100 * scale, gear_left[2] - 35 * scale }
+    local gear_2 = { gear_right[1] - 100 * scale, gear_right[2] }
+    local skill_nums = util.to_int((gear_2[1] - gear_1[1]) / (145 * scale))
+    if skill_nums < 1 or skill_nums > 12 then return nil end
+    local slots = {}
+    calculate_skills_position(slots, gear_left, skill_nums)
+    local centers = {}
+    for i = 1, #slots do centers[i] = slots[i][1] end
+    return { centers = centers, center_y = gear_left[2] + 250 * scale, source = "gear" }
+end
+
 M.calculate_skills_position = calculate_skills_position
 M.get_lower_row_skill_indexes = get_lower_row_skill_indexes
+M.get_battle_slot_geometry = get_battle_slot_geometry
 M.chain_battle = chain_battle
 M.defense_this_round = defense_this_round
 M.defense_this_round_creature = defense_this_round_creature

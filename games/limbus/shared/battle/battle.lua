@@ -9,6 +9,7 @@ local to_battle_part = require("shared.battle.battle_parts.to_battle")
 local defense_part = require("shared.battle.battle_parts.defense")
 local operation_part = require("shared.battle.battle_parts.operation")
 local flow_part = require("shared.battle.battle_parts.flow")
+local pseudo_solo = require("shared.battle.pseudo_solo")
 
 local M = {}
 
@@ -42,15 +43,21 @@ function Battle.new(is_tool)
         INIT_CHANCE = 16,
         running = true,
         defense_all_time = false,
+        use_damage_p = false,
         fail_times = 0,
         cur_turn = 1,
         is_tool = is_tool == true,
     }, Battle)
 end
 
-function Battle:reached_defeat_limit(defense_for_solo_state)
-    -- 小指良单通全灭一次即重开，防御回合耗尽后仍按单通处理。
-    local limit = defense_for_solo_state ~= nil and 1 or 5
+function Battle:reached_defeat_limit(defense_for_solo_state, defeat_limit)
+    -- 小指良单通或显式配置 defeat_limit=1 时全灭一次即重开，否则默认 5 次。
+    local limit = tonumber(defeat_limit)
+    if limit == nil then
+        limit = defense_for_solo_state ~= nil and 1 or 5
+    else
+        limit = math.max(1, math.floor(limit))
+    end
     return self.fail_times >= limit
 end
 
@@ -100,8 +107,8 @@ end
 M.fight = function(opts)
     return battle:fight(opts)
 end
-M.reached_defeat_limit = function(state)
-    return battle:reached_defeat_limit(state)
+M.reached_defeat_limit = function(state, defeat_limit)
+    return battle:reached_defeat_limit(state, defeat_limit)
 end
 M.Auto = Auto
 M.log = log
@@ -109,6 +116,10 @@ M.cfg = common.cfg
 M.path_manager = auto_mod.path_manager
 M.Battle = Battle
 M.DefenseForSoloState = DefenseForSoloState
+M.pseudo_solo = pseudo_solo
+M.SurvivorLedger = pseudo_solo.SurvivorLedger
+M.BattleRosterObserver = pseudo_solo.BattleRosterObserver
+M.PseudoSoloDefenseState = pseudo_solo.PseudoSoloDefenseState
 
 util.register("shared.battle.battle", M)
 return M

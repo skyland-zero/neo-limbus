@@ -109,7 +109,7 @@ fn jsonResponse(req: *std.http.Server.Request, status: std.http.Status, body: []
             .{ .name = "content-type", .value = "application/json" },
             .{ .name = "access-control-allow-origin", .value = orig },
             .{ .name = "access-control-allow-headers", .value = "X-Api-Token, Content-Type" },
-            .{ .name = "access-control-allow-methods", .value = "GET, POST, PUT, OPTIONS" },
+            .{ .name = "access-control-allow-methods", .value = "GET, POST, PUT, DELETE, OPTIONS" },
             .{ .name = "vary", .value = "Origin" },
         };
         req.respond(body, .{ .status = status, .keep_alive = keep_alive, .extra_headers = &headers }) catch {};
@@ -170,6 +170,38 @@ fn queryU64(target: []const u8, name: []const u8) u64 {
         return std.fmt.parseInt(u64, pair[eq + 1 ..], 10) catch 0;
     }
     return 0;
+}
+
+fn queryStr(target: []const u8, name: []const u8) []const u8 {
+    const qpos = std.mem.indexOfScalar(u8, target, '?') orelse return "";
+    var it = std.mem.splitScalar(u8, target[qpos + 1 ..], '&');
+    while (it.next()) |pair| {
+        const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+        if (!std.mem.eql(u8, pair[0..eq], name)) continue;
+        return pair[eq + 1 ..];
+    }
+    return "";
+}
+
+fn csvResponse(req: *std.http.Server.Request, body: []const u8, keep_alive: bool) void {
+    const cors = allowedCorsOrigin(req);
+    if (cors) |orig| {
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = "text/csv; charset=utf-8" },
+            .{ .name = "content-disposition", .value = "attachment; filename=\"limbus_stats.csv\"" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "access-control-allow-origin", .value = orig },
+            .{ .name = "vary", .value = "Origin" },
+        };
+        req.respond(body, .{ .status = .ok, .keep_alive = keep_alive, .extra_headers = &headers }) catch {};
+    } else {
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = "text/csv; charset=utf-8" },
+            .{ .name = "content-disposition", .value = "attachment; filename=\"limbus_stats.csv\"" },
+            .{ .name = "cache-control", .value = "no-store" },
+        };
+        req.respond(body, .{ .status = .ok, .keep_alive = keep_alive, .extra_headers = &headers }) catch {};
+    }
 }
 
 /// 读请求体（readerExpectContinue 会作废 head 字符串，调用方须已用完 path）。
@@ -612,6 +644,36 @@ fn handleRequest(
         };
         defer alloc.free(body);
         jsonResponse(req, .ok, body, keep_alive);
+    } else if (method == .GET and std.mem.eql(u8, path, api.stats_summary_route)) {
+        const body = ctx.cfg.engine.statsSummaryJson(alloc) catch {
+            respondError(req, alloc, .internal_server_error, "stats summary unavailable", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(body);
+        jsonResponse(req, .ok, body, keep_alive);
+    } else if (method == .GET and std.mem.eql(u8, path, api.stats_runs_route)) {
+        const lim: usize = @intCast(@min(queryU64(target, "limit"), 500));
+        const mode = queryStr(target, "mode");
+        const team_num: i32 = @intCast(@min(queryU64(target, "team"), 999));
+        const body = ctx.cfg.engine.statsRunsJson(alloc, lim, mode, team_num) catch {
+            respondError(req, alloc, .internal_server_error, "stats runs unavailable", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(body);
+        jsonResponse(req, .ok, body, keep_alive);
+    } else if (method == .DELETE and std.mem.eql(u8, path, api.stats_runs_route)) {
+        ctx.cfg.engine.clearStats() catch {
+            respondError(req, alloc, .internal_server_error, "stats clear failed", keep_alive);
+            return keep_alive;
+        };
+        jsonResponse(req, .ok, "{\"ok\":true}\n", keep_alive);
+    } else if (method == .GET and std.mem.eql(u8, path, api.stats_export_csv_route)) {
+        const csv = ctx.cfg.engine.statsExportCsv(alloc) catch {
+            respondError(req, alloc, .internal_server_error, "stats csv unavailable", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(csv);
+        csvResponse(req, csv, keep_alive);
     } else if (method == .GET and std.mem.eql(u8, path, api.events_route)) {
         var last_event_id: ?u64 = null;
         var hit = req.iterateHeaders();
@@ -1004,6 +1066,9 @@ fn isKnownCoreRoute(path: []const u8) bool {
         std.mem.eql(u8, path, api.perf_route) or
         std.mem.eql(u8, path, api.perf_runs_route) or
         std.mem.eql(u8, path, api.perf_history_route) or
+        std.mem.eql(u8, path, api.stats_summary_route) or
+        std.mem.eql(u8, path, api.stats_runs_route) or
+        std.mem.eql(u8, path, api.stats_export_csv_route) or
         std.mem.eql(u8, path, api.events_route) or
         std.mem.eql(u8, path, api.connect_route) or
         std.mem.eql(u8, path, api.task_start_route) or

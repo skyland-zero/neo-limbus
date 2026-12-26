@@ -14,6 +14,7 @@ import {
   currentTask,
   getTaskOpt,
   resetTaskOpts,
+  selectTeams,
   setTaskOpt,
   startTask,
   stopTask,
@@ -248,9 +249,27 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
       </If>
 
       <Scroll class="flex-1 min-h-0" contentClass="p-3.5 gap-3 pb-6">
-        <Text class="text-[12px] leading-[17px] text-muted-foreground">
-          {task().description}
-        </Text>
+        <View class="flex-row flex-wrap items-center justify-between gap-2">
+          <Text class="text-[12px] leading-[17px] text-muted-foreground flex-1 min-w-[200px]">
+            {task().description}
+          </Text>
+          <If when={task().id === "mirror_dungeon"}>
+            <ActionButton
+              label="管理镜牢轮换 ›"
+              size="xs"
+              variant="outline"
+              onPress={() => selectTeams("rotation")}
+            />
+          </If>
+          <If when={task().id === "daily_task"}>
+            <ActionButton
+              label="管理日常配队 ›"
+              size="xs"
+              variant="outline"
+              onPress={() => selectTeams("daily")}
+            />
+          </If>
+        </View>
 
         <If when={task().options.length === 0}>
           <View class={`${GROUP_CARD_CLASS} p-5 items-center gap-1.5`}>

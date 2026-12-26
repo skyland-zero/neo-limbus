@@ -1,36 +1,51 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { Image, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import appIcon from "../../assets/app_icon.png";
 import {
   applyColorScheme,
   appSettings,
   clearSavedCred,
   colorSchemePref,
+  connectSelectedDevice,
   dataMode,
+  deviceConnecting,
+  deviceStatusNote,
+  deviceTargetMode,
+  emulatorDevices,
   hasSavedCred,
   humanPersona,
   openCredsDialog,
   patchSettings,
   pushToast,
+  refreshDevices,
   rerollHumanPersona,
   savedUser,
+  selectDeviceTargetMode,
+  selectedDeviceInfo,
+  selectedDeviceSerial,
   setDataMode,
   setHumanInputEnabled,
   setHumanInputPreset,
+  setInputTimings,
 } from "../store";
 import type { ColorSchemePref, DataMode, HumanInputPreset, LanguagePref } from "../types";
 import {
   ActionButton,
+  CompactNumberInput,
   FieldInput,
   GROUP_CARD_CLASS,
   ROW_DIVIDER_CLASS,
   SectionBlock,
   SegmentedPills,
+  SelectBox,
   SettingRow,
   SwitchRow,
 } from "./ui";
+import { UpdateSettings } from "./UpdateSettings";
+import { refreshUpdateStatus } from "../updater";
 
 const SECTIONS = [
-  { id: "session", label: "子会话与凭据" },
+  { id: "session", label: "运行环境与设备" },
   { id: "appearance", label: "外观与语言" },
   { id: "hotkeys", label: "全局热键" },
   { id: "system", label: "系统与防护" },
@@ -57,7 +72,11 @@ export function SettingsPage() {
               <Button
                 accessibilityLabel={sec().label}
                 selected={selected()}
-                onPress={() => activeSection.set(sec().id)}
+                onPress={() => {
+                  activeSection.set(sec().id);
+                  if (sec().id === "updates") void refreshUpdateStatus();
+                  if (sec().id === "session") void refreshDevices();
+                }}
                 class={`w-full min-h-[28px] px-2 py-0.5 rounded-[6px] items-start justify-center ${
                   selected()
                     ? "bg-[#0067C0]/[0.12] dark:bg-[#3B82F6]/[0.2]"
@@ -85,42 +104,115 @@ export function SettingsPage() {
       <Scroll class="flex-1 min-h-0" contentClass="p-3.5 gap-3.5 pb-6">
         <If when={activeSection() === "session"}>
           <SectionBlock>
-            <Text class="text-[14px] font-semibold text-foreground">子会话与凭据</Text>
+            <Text class="text-[14px] font-semibold text-foreground">运行环境与设备</Text>
             <View class={GROUP_CARD_CLASS}>
               <SettingRow
-                label="运行模式"
-                subtitle="当前先在 Mock 模式下完善界面；切到真实桥接后会驱动 neo-limbus.preview"
+                label="目标设备"
+                subtitle="支持在 PC 子会话与 MuMu 模拟器间切换；默认自动连接优先 PC"
                 grouped
+              >
+                <SegmentedPills
+                  testID="device-target-mode-pills"
+                  items={[
+                    { value: "pc", label: "PC 子会话" },
+                    { value: "mumu", label: "MuMu 模拟器" },
+                  ]}
+                  value={deviceTargetMode() === "pc" ? "pc" : "mumu"}
+                  onChange={(v) => selectDeviceTargetMode(v as "pc" | "mumu")}
+                />
+              </SettingRow>
+              <SettingRow
+                label="运行模式"
+                subtitle="Mock 用于预览界面；真实桥接模式下连接后端服务与目标设备"
+                grouped
+                divider
               >
                 <SegmentedPills
                   items={[
                     { value: "mock", label: "Mock 演示" },
-                    { value: "real", label: "真实子会话" },
+                    { value: "real", label: "真实桥接" },
                   ]}
                   value={dataMode()}
                   onChange={(v) => setDataMode(v as DataMode)}
                 />
               </SettingRow>
-              <SettingRow
-                label="Windows 凭据"
-                subtitle={hasSavedCred() ? `已保存：${savedUser()}` : "未保存子会话账户密码"}
-                grouped
-                divider
+
+              <If
+                when={deviceTargetMode() === "pc"}
+                else={
+                  <>
+                    <SettingRow
+                      label="模拟器实例"
+                      subtitle={
+                        selectedDeviceInfo()?.name?.includes("高速通道不可用")
+                          ? "MuMuManager 版本低于 6.3.2.0，高速通道不可用，请升级或改用 ADB"
+                          : "游戏语言（中/英）与主题会自动识别；拟人化触摸同步生效"
+                      }
+                      grouped
+                      divider
+                    >
+                      <View class="flex-row items-center gap-1.5">
+                        <SelectBox
+                          testID="emulator-instance-select"
+                          accessibilityLabel="选择模拟器实例"
+                          items={emulatorDevices().map((d) => ({
+                            value: d.serial,
+                            title: `${d.name || d.serial}${d.state === "stopped" ? "（未启动）" : ""}`,
+                          }))}
+                          value={selectedDeviceSerial()}
+                          placeholder="未检测到实例"
+                          triggerClass="w-[180px]"
+                          onChange={(val) => selectedDeviceSerial.set(val)}
+                        />
+                        <ActionButton
+                          testID="refresh-devices-btn"
+                          label="刷新"
+                          size="xs"
+                          variant="outline"
+                          onPress={() => void refreshDevices()}
+                        />
+                        <ActionButton
+                          testID="connect-emulator-btn"
+                          label={deviceConnecting() ? "连接中…" : "连接"}
+                          size="xs"
+                          variant="primary"
+                          disabled={deviceConnecting()}
+                          onPress={() => void connectSelectedDevice()}
+                        />
+                      </View>
+                    </SettingRow>
+                  </>
+                }
               >
-                <View class="flex-row items-center gap-1.5">
-                  <ActionButton label="修改凭据…" size="xs" variant="secondary" onPress={openCredsDialog} />
-                  <If when={hasSavedCred()}>
-                    <ActionButton label="清除" size="xs" variant="ghost" textClass="text-destructive" onPress={clearSavedCred} />
-                  </If>
+                <SettingRow
+                  label="Windows 凭据"
+                  subtitle={hasSavedCred() ? `已保存：${savedUser()}` : "未保存子会话账户密码"}
+                  grouped
+                  divider
+                >
+                  <View class="flex-row items-center gap-1.5">
+                    <ActionButton label="修改凭据…" size="xs" variant="secondary" onPress={openCredsDialog} />
+                    <If when={hasSavedCred()}>
+                      <ActionButton label="清除" size="xs" variant="ghost" textClass="text-destructive" onPress={clearSavedCred} />
+                    </If>
+                  </View>
+                </SettingRow>
+                <SwitchRow
+                  label="启动时自动连接子会话"
+                  grouped
+                  divider
+                  checked={appSettings().autoConnectChild}
+                  onChange={(v) => patchSettings({ autoConnectChild: v })}
+                />
+              </If>
+
+              <If when={deviceStatusNote() !== ""}>
+                <View class={`px-3.5 py-2 ${ROW_DIVIDER_CLASS}`}>
+                  <Text class="text-[11px] leading-[15px] text-muted-foreground">
+                    {deviceStatusNote()}
+                  </Text>
                 </View>
-              </SettingRow>
-              <SwitchRow
-                label="启动时自动连接子会话"
-                grouped
-                divider
-                checked={appSettings().autoConnectChild}
-                onChange={(v) => patchSettings({ autoConnectChild: v })}
-              />
+              </If>
             </View>
           </SectionBlock>
         </If>
@@ -254,6 +346,80 @@ export function SettingsPage() {
               </SettingRow>
             </View>
           </SectionBlock>
+
+          <SectionBlock>
+            <Text class="text-[14px] font-semibold text-foreground">操作节奏（类似 AALC）</Text>
+            <View class={GROUP_CARD_CLASS}>
+              <SettingRow
+                label="截图间隔 (ms)"
+                subtitle="默认 280ms（熟练玩家速刷节奏）；任务启动时自动生效，镜牢高级选项可单独覆盖"
+                grouped
+              >
+                <View class="w-[116px]">
+                  <CompactNumberInput
+                    testID="setting-screenshot-interval-ms"
+                    accessibilityLabel="截图间隔 (ms)"
+                    value={String(appSettings().screenshotIntervalMs)}
+                    min={50}
+                    max={5000}
+                    step={20}
+                    onChange={(v) => {
+                      const n = Number.parseInt(v, 10);
+                      if (Number.isFinite(n)) setInputTimings({ screenshotIntervalMs: n });
+                    }}
+                  />
+                </View>
+              </SettingRow>
+              <SettingRow
+                label="点击间隔 (ms)"
+                subtitle="默认 180ms（叠加拟人化移动与按住后约 0.35–0.5s/次）"
+                grouped
+                divider
+              >
+                <View class="w-[116px]">
+                  <CompactNumberInput
+                    testID="setting-mouse-action-interval-ms"
+                    accessibilityLabel="点击间隔 (ms)"
+                    value={String(appSettings().mouseActionIntervalMs)}
+                    min={0}
+                    max={5000}
+                    step={20}
+                    onChange={(v) => {
+                      const n = Number.parseInt(v, 10);
+                      if (Number.isFinite(n)) setInputTimings({ mouseActionIntervalMs: n });
+                    }}
+                  />
+                </View>
+              </SettingRow>
+              <SettingRow
+                label="鼠标按下时长 (ms)"
+                subtitle="留空则跟随手部画像 (80–125ms)；下限 70ms 防止游戏漏点"
+                grouped
+                divider
+              >
+                <View class="w-[116px]">
+                  <CompactNumberInput
+                    testID="setting-mouse-down-duration-ms"
+                    accessibilityLabel="鼠标按下时长 (ms)"
+                    value={appSettings().mouseDownDurationMs === null ? "" : String(appSettings().mouseDownDurationMs)}
+                    min={70}
+                    max={250}
+                    step={10}
+                    placeholder="跟随画像"
+                    onChange={(v) => {
+                      const trimmed = v.trim();
+                      if (!trimmed) {
+                        setInputTimings({ mouseDownDurationMs: null });
+                        return;
+                      }
+                      const n = Number.parseInt(trimmed, 10);
+                      if (Number.isFinite(n)) setInputTimings({ mouseDownDurationMs: n });
+                    }}
+                  />
+                </View>
+              </SettingRow>
+            </View>
+          </SectionBlock>
         </If>
 
         <If when={activeSection() === "experimental"}>
@@ -287,8 +453,9 @@ export function SettingsPage() {
         </If>
 
         <If when={activeSection() === "updates"}>
+          <UpdateSettings />
           <SectionBlock>
-            <Text class="text-[14px] font-semibold text-foreground">更新与源配置</Text>
+            <Text class="text-[14px] font-semibold text-foreground">更新源配置</Text>
             <View class={GROUP_CARD_CLASS}>
               <SwitchRow
                 label="参与预览版渠道"
@@ -314,14 +481,6 @@ export function SettingsPage() {
                   onChange={(v) => patchSettings({ mirrorCdk: v })}
                 />
               </SettingRow>
-              <View class={`px-3.5 py-2.5 flex-row justify-end ${ROW_DIVIDER_CLASS}`}>
-                <ActionButton
-                  label="检查更新"
-                  size="xs"
-                  variant="secondary"
-                  onPress={() => pushToast("当前已是最新版本（Mock）", "ok")}
-                />
-              </View>
             </View>
           </SectionBlock>
         </If>
@@ -368,7 +527,18 @@ export function SettingsPage() {
           <SectionBlock>
             <Text class="text-[14px] font-semibold text-foreground">关于与帮助</Text>
             <View class={`${GROUP_CARD_CLASS} p-4 gap-2`}>
-              <Text class="text-[15px] font-semibold text-foreground">Neo Limbus v1.0.0</Text>
+              <View class="flex-row items-center gap-2.5">
+                <Image
+                  src={appIcon}
+                  class="w-[36px] h-[36px] shrink-0"
+                  style={{ objectFit: "contain" }}
+                  fadeDuration={0}
+                />
+                <View class="gap-0.5">
+                  <Text class="text-[15px] font-semibold text-foreground">Neo Limbus v1.0.0</Text>
+                  <Text class="text-[11px] text-muted-foreground">Windows 子会话自动化控制台</Text>
+                </View>
+              </View>
               <Text class="text-[12px] leading-[18px] text-muted-foreground">
                 基于 Win11 Fluent（neo-fgo 布局体系）与 AALC 功能架构重构的《边狱巴士》Windows 子会话自动化控制台。
               </Text>

@@ -17,6 +17,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const c = @import("ort_c_api.zig");
 const env = @import("../env.zig");
 const ocr_mod = @import("ocr.zig");
@@ -681,7 +682,7 @@ pub const OrtOcr = struct {
     }
 
     fn areaLinesLocked(self: *OrtOcr, alloc: std.mem.Allocator, img: *const vision.RgbaImage, filter: ocr_mod.AreaFilter) ocr_mod.OcrError![]ocr_mod.TextLine {
-        const dbg = self.box_debug;
+        const dbg = if (comptime build_options.debug_logs) self.box_debug else false;
         const t0: i64 = if (dbg) @intCast(@divTrunc(std.Io.Timestamp.now(self.io, .awake).toNanoseconds(), 1_000_000)) else 0;
         self.ensureDetLocked();
         const det = self.det orelse return error.OcrUnavailable;
@@ -832,15 +833,15 @@ pub const OrtOcr = struct {
                 done[i] = true;
             }
         }
-        if (dbg) {
-            const t1: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(self.io, .awake).toNanoseconds(), 1_000_000));
-            std.debug.print("[ocrtime] total={d}ms det={d}ms rec={d}ms boxes={d}\n", .{ t1 - t0, t_det_done - t0, t1 - t_det_done, n });
-        }
-        if (dbg) {
-            for (results, 0..) |ln, i| {
-                std.debug.print("[ocrbox] #{d} x={d} y={d} w={d} h={d} W={d} conf={d:.2} text={s}\n", .{
-                    i, ln.rect.x, ln.rect.y, ln.rect.w, ln.rect.h, widths[i], ln.confidence, ln.text,
-                });
+        if (comptime build_options.debug_logs) {
+            if (dbg) {
+                const t1: i64 = @intCast(@divTrunc(std.Io.Timestamp.now(self.io, .awake).toNanoseconds(), 1_000_000));
+                std.debug.print("[ocrtime] total={d}ms det={d}ms rec={d}ms boxes={d}\n", .{ t1 - t0, t_det_done - t0, t1 - t_det_done, n });
+                for (results, 0..) |ln, i| {
+                    std.debug.print("[ocrbox] #{d} x={d} y={d} w={d} h={d} W={d} conf={d:.2} text={s}\n", .{
+                        i, ln.rect.x, ln.rect.y, ln.rect.w, ln.rect.h, widths[i], ln.confidence, ln.text,
+                    });
+                }
             }
         }
         if (filter.min_text_score > 0.0) {

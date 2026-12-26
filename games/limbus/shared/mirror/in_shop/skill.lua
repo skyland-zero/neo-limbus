@@ -21,10 +21,63 @@ local function sinner_nums_for(select)
     return 12
 end
 
+local function parse_skill_plan(plan)
+    if type(plan) == "string" and plan ~= "" then
+        local a, b, c = string.match(plan, "^%s*(%d+)%s*/%s*(%d+)%s*/%s*(%d+)%s*$")
+        if a and b and c then
+            local n1, n2, n3 = tonumber(a), tonumber(b), tonumber(c)
+            if n1 + n2 + n3 == 6 then
+                return { s1 = n1, s2 = n2, s3 = n3 }
+            end
+        end
+    elseif type(plan) == "table" then
+        local n1 = tonumber(plan.s1 or plan[1])
+        local n2 = tonumber(plan.s2 or plan[2])
+        local n3 = tonumber(plan.s3 or plan[3])
+        if n1 and n2 and n3 and (n1 + n2 + n3 == 6) then
+            return { s1 = math.floor(n1), s2 = math.floor(n2), s3 = math.floor(n3) }
+        end
+    end
+    return nil
+end
+
+local function pick_modes_for_plan(target, deck)
+    local out = {}
+    if target == nil or deck == nil then return out end
+    if deck.s1 > target.s1 and deck.s3 < target.s3 then out[#out + 1] = 1 end -- S1 -> S3
+    if deck.s2 > target.s2 and deck.s3 < target.s3 then out[#out + 1] = 0 end -- S2 -> S3
+    if deck.s1 > target.s1 and deck.s2 < target.s2 then out[#out + 1] = 2 end -- S1 -> S2
+    return out
+end
+
+local function apply_mode_to_deck(deck, mode)
+    if not deck then return end
+    if mode == 1 and deck.s1 > 0 then
+        deck.s1 = deck.s1 - 1
+        deck.s3 = deck.s3 + 1
+    elseif mode == 0 and deck.s2 > 0 then
+        deck.s2 = deck.s2 - 1
+        deck.s3 = deck.s3 + 1
+    elseif mode == 2 and deck.s1 > 0 then
+        deck.s1 = deck.s1 - 1
+        deck.s2 = deck.s2 + 1
+    end
+end
+
 function Shop:_replace_selected_skill()
-    -- 按配置顺序尝试技能替换；每次重新识别，避免购买后点击旧坐标。
+    -- 按配置或目标配比（如 1/1/4）尝试技能替换；每次重新识别，避免购买后点击旧坐标。
+    local plan = parse_skill_plan(self.skill_replacement_plan)
     local modes
-    if self.skill_replacement_mode == 3 then
+    if plan ~= nil then
+        modes = pick_modes_for_plan(plan, self.skill_deck)
+        if #modes == 0 then
+            log.info(string.format(
+                "[shop:skill] 已达成技能配比目标 %d/%d/%d，跳过本次替换",
+                plan.s1, plan.s2, plan.s3
+            ))
+            return
+        end
+    elseif self.skill_replacement_mode == 3 then
         modes = { 1, 0 }
     elseif self.skill_replacement_mode == 4 then
         modes = { 0, 1 }
@@ -47,15 +100,25 @@ function Shop:_replace_selected_skill()
         local select_mode = 2 - mode
         local coin = coins[select_mode + 1]
         Auto.mouse_click({ coin[1], coin[2] })
-        Auto.sleep(0.5)
-        Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png")
-        Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png")
+        Auto.sleep(0.2)
+        local confirmed = Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png")
+        confirmed = Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png") or confirmed
+        if confirmed then
+            apply_mode_to_deck(self.skill_deck, mode)
+            log.info(string.format(
+                "[shop:skill] 执行替换 mode=%d 当前配比=%d/%d/%d",
+                mode, self.skill_deck.s1, self.skill_deck.s2, self.skill_deck.s3
+            ))
+        end
         if retry_mod.retry() == false then
             error(RestartGame, 0)
         end
-        Auto.sleep(0.5)
+        Auto.sleep(0.2)
     end
 end
+
+Shop._parse_skill_plan = parse_skill_plan
+Shop._pick_modes_for_plan = pick_modes_for_plan
 
 function Shop:id_skill_replacement(image_path)
     -- 处理普通技能替换选项。
@@ -79,10 +142,15 @@ function Shop:id_skill_replacement(image_path)
             end
         end
         if Auto.find_language_text(sinner_zh, sinner_en, bbox) then
+            log.info(string.format("[shop:skill] 命中目标罪人替换槽位 (%s)，执行替换", table.concat(sinner_zh, "/")))
             Auto.mouse_click({ module_position[1], module_position[2] - 100 * my_scale })
-            Auto.sleep(0.5)
+            Auto.sleep(0.2)
             self:_replace_selected_skill()
+        else
+            log.info(string.format("[shop:skill] 槽位罪人不在目标列表中 (期望=%s)", table.concat(sinner_zh, "/")))
         end
+    else
+        log.info("[shop:skill] 未识别到技能替换入口: " .. tostring(image_path))
     end
 end
 
@@ -107,9 +175,9 @@ function Shop:selected_id_skill_replacement(image_path)
             return
         end
         Auto.click_element(image_path)
-        Auto.sleep(0.5)
+        Auto.sleep(0.2)
         Auto.mouse_click({ sinner_x[sinner_id], sinner_y })
-        Auto.sleep(0.5)
+        Auto.sleep(0.2)
         self:_replace_selected_skill()
     end
     -- 如果所有优先罪人都没有技能可替换，则点击返回按钮退出该界面
@@ -117,13 +185,15 @@ function Shop:selected_id_skill_replacement(image_path)
 end
 
 function Shop:replacement_skill()
-    local msg = "执行商店技能替换任务"
-    log.debug(msg)
+    log.info(string.format(
+        "[shop:skill] 开始技能替换 select=%s mode=%s",
+        tostring(self.skill_replacement_select), tostring(self.skill_replacement_mode)
+    ))
     self.replacement = 0
     -- 检查是否在超级商店
     local is_super_shop = Auto.find_element("mirror/shop/super_shop_assets.png")
     if is_super_shop then
-        log.debug("超级商店")
+        log.info("[shop:skill] 检测到超级商店")
 
         -- 1. 超级商店存在两个普通技能替换
         if not Auto.find_element("mirror/shop/ID_skill_replace_1_purchased_assets.png") then
@@ -144,7 +214,7 @@ function Shop:replacement_skill()
         end
     -- 普通商店流程
     else
-        log.debug("普通商店")
+        log.info("[shop:skill] 普通商店")
         if not Auto.find_element("mirror/shop/ID_skill_replace_0_purchased_assets.png") then
             self:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
         else

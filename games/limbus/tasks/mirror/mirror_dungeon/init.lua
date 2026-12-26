@@ -1,14 +1,68 @@
 local mod = require("shared.flows.script_task_scheme")
 local runner = require("shared.runtime.neo_task_runner")
+local strategies = require("shared.battle.strategies")
 
 local function to_bool(v)
     return v == true or v == "true" or v == "True" or v == "1" or v == 1
+end
+
+local function parse_int_list(raw, expected_len, min_val, max_val)
+    local out = {}
+    if type(raw) == "table" then
+        for _, v in ipairs(raw) do
+            local n = math.floor(tonumber(v) or 0)
+            if min_val ~= nil and n < min_val then n = min_val end
+            if max_val ~= nil and n > max_val then n = max_val end
+            out[#out + 1] = n
+        end
+    elseif type(raw) == "string" and raw ~= "" then
+        for num in string.gmatch(raw, "%d+") do
+            local n = math.floor(tonumber(num) or 0)
+            if min_val ~= nil and n < min_val then n = min_val end
+            if max_val ~= nil and n > max_val then n = max_val end
+            out[#out + 1] = n
+        end
+    else
+        return nil
+    end
+    if expected_len and #out > 0 then
+        while #out < expected_len do out[#out + 1] = 0 end
+        while #out > expected_len do out[#out] = nil end
+    end
+    return #out > 0 and out or nil
+end
+
+local function resolve_active_team(opts)
+    if type(cfg.teams) ~= "table" then return nil, 1 end
+    local team_num = nil
+    if opts.team_number ~= nil then
+        local tn = tonumber(opts.team_number)
+        if tn and tn >= 1 then team_num = math.floor(tn) end
+    end
+    if team_num == nil and type(cfg.teams_active_queue) == "table" and #cfg.teams_active_queue > 0 then
+        local first = tonumber(cfg.teams_active_queue[1])
+        if first and first >= 1 then team_num = math.floor(first) end
+    end
+    if team_num == nil then team_num = 1 end
+    local target = cfg.teams[tostring(team_num)] or cfg.teams["1"]
+    return target, team_num
 end
 
 local function build_args(opts)
     if type(opts) ~= "table" then opts = {} end
     if opts.set_mirror_count ~= nil then
         rawset(cfg, "set_mirror_count", math.max(1, math.floor(tonumber(opts.set_mirror_count) or 1)))
+    end
+    if opts.screenshot_interval_ms ~= nil then
+        local ms = tonumber(opts.screenshot_interval_ms)
+        if ms and ms >= 50 then rawset(cfg, "screenshot_interval", ms / 1000.0) end
+    end
+    if opts.mouse_action_interval_ms ~= nil then
+        local ms = tonumber(opts.mouse_action_interval_ms)
+        if ms and ms >= 0 then rawset(cfg, "mouse_action_interval", ms / 1000.0) end
+    end
+    if type(Auto) == "table" and type(Auto.sync_settings) == "function" then
+        Auto.sync_settings()
     end
     for _, bk in ipairs({
         "hard_mirror", "infinite_dungeons", "no_weekly_bonuses", "floor_3_exit",
@@ -20,67 +74,156 @@ local function build_args(opts)
             rawset(cfg, bk, to_bool(opts[bk]))
         end
     end
-    -- Mirror_task only runs when teams_be_select has an enabled entry and
-    -- teams_active_queue is non-empty. Neo Limbus has no team-queue editor,
-    -- so default to the cleaned team #1 instead of silently doing nothing.
+    -- Ensure teams_active_queue points to a valid configured team (defaults to #1 if empty).
     if type(cfg.teams_active_queue) ~= "table" or #cfg.teams_active_queue == 0 then
-        rawset(cfg, "teams_active_queue", { 1 })
-        rawset(cfg, "teams_be_select", { true })
-        rawset(cfg, "teams_order", { 1 })
+        local req_num = tonumber(opts.team_number)
+        local tn = (req_num and req_num >= 1) and math.floor(req_num) or 1
+        local sel, ord = {}, {}
+        for i = 1, tn do
+            sel[i] = (i == tn)
+            ord[i] = (i == tn) and 1 or 0
+        end
+        rawset(cfg, "teams_active_queue", { tn })
+        rawset(cfg, "teams_be_select", sel)
+        rawset(cfg, "teams_order", ord)
         rawset(cfg, "teams_be_select_num", 1)
     end
-    local t1 = type(cfg.teams) == "table" and cfg.teams["1"] or nil
-    if type(t1) == "table" then
+    local t, active_num = resolve_active_team(opts)
+    if type(t) == "table" then
         if opts.team_number ~= nil then
             local tn = tonumber(opts.team_number)
-            if tn and tn >= 1 then t1.team_number = math.floor(tn) end
+            if tn and tn >= 1 then t.team_number = math.floor(tn) end
+        elseif t.team_number == nil then
+            t.team_number = active_num
         end
         if opts.team_system ~= nil then
             local ts = tonumber(opts.team_system)
-            if ts and ts >= 0 then t1.team_system = math.floor(ts) end
+            if ts and ts >= 0 then t.team_system = math.floor(ts) end
+        end
+        if type(opts.strategy_id) == "string" and opts.strategy_id ~= "" then
+            strategies.apply_to_team_setting(t, opts.strategy_id, opts)
+        end
+        -- Hydrate flat fields from nested TeamRecord.mirror when present (UI / teams.json shape).
+        if type(t.mirror) == "table" then
+            local m = t.mirror
+            if t.route_id == nil and type(m.routeId) == "string" then t.route_id = m.routeId end
+            if t.second_system == nil and m.secondSystemEnabled ~= nil then t.second_system = to_bool(m.secondSystemEnabled) end
+            if t.second_system_start_floor == nil and m.secondSystemStartFloor ~= nil then
+                t.second_system_start_floor = math.floor(tonumber(m.secondSystemStartFloor) or 0)
+            end
+            if t.shop_allow_starlight_fuse == nil and m.shopAllowStarlightFuse ~= nil then
+                t.shop_allow_starlight_fuse = to_bool(m.shopAllowStarlightFuse)
+            end
+            if t.skill_replacement_plan == nil and m.skillReplacementPlan ~= nil then
+                t.skill_replacement_plan = m.skillReplacementPlan
+            end
+            if t.starlight_auto_tier == nil and m.starlightAutoTier ~= nil then
+                t.starlight_auto_tier = to_bool(m.starlightAutoTier)
+            end
+            if type(m.discardSystems) == "table" then
+                for k, v in pairs(m.discardSystems) do
+                    if type(k) == "string" and to_bool(v) then
+                        t["system_" .. k] = true
+                    elseif type(k) == "number" and type(v) == "string" and v ~= "" then
+                        t["system_" .. v] = true
+                    end
+                end
+            end
         end
         for _, tbk in ipairs({
-            "avoid_skill_3", "prioritize_skill_3", "defense_first_round",
-            "defense_for_solo", "use_custom_theme_pack_weight",
+            "avoid_skill_3", "prioritize_skill_3", "use_damage_p",
+            "defense_first_round", "defense_all_time", "defense_for_solo",
+            "dynamic_survivor_detection",
+            "use_custom_theme_pack_weight", "only_system_fuse", "only_aggressive_fuse",
+            "do_not_system_fuse", "aggressive_also_enhance", "aggressive_save_systems",
             "do_not_buy", "do_not_fuse", "do_not_sell", "do_not_enhance", "do_not_heal",
+            "use_starlight", "starlight_auto_tier", "opening_items", "skill_replacement",
+            "observe_ego_gift", "use_team_code", "re_formation_each_floor",
+            "second_system", "reward_cards", "after_level_IV", "shopping_strategy",
+            "shop_allow_starlight_fuse",
         }) do
             if opts[tbk] ~= nil then
-                t1[tbk] = to_bool(opts[tbk])
+                t[tbk] = to_bool(opts[tbk])
             end
         end
-        if opts.defense_for_solo_turns ~= nil then
-            local turns = tonumber(opts.defense_for_solo_turns)
-            if turns and turns >= 1 then t1.defense_for_solo_turns = math.floor(turns) end
+        for _, tik in ipairs({
+            "defense_for_solo_turns", "normal_defense_turns", "focused_defense_turns",
+            "defeat_limit", "shop_strategy", "max_keyword_refresh", "max_normal_refresh",
+            "opening_items_select", "opening_items_system",
+            "skill_replacement_select", "skill_replacement_mode",
+            "second_system_select", "second_system_setting", "second_system_start_floor",
+            "after_level_IV_select", "shopping_strategy_select", "reward_cards_select",
+            "normal_to_hard_floor",
+        }) do
+            if opts[tik] ~= nil then
+                local n = tonumber(opts[tik])
+                if n ~= nil then t[tik] = math.floor(n) end
+            end
         end
-        if type(opts.sinner_order) == "table" and #opts.sinner_order > 0 then
-            local parsed = {}
-            for _, v in ipairs(opts.sinner_order) do
-                parsed[#parsed + 1] = math.floor(tonumber(v) or 0)
+        for _, tsk in ipairs({ "route_id", "skill_replacement_plan", "fallback_strategy_id" }) do
+            if type(opts[tsk]) == "string" and opts[tsk] ~= "" then
+                t[tsk] = opts[tsk]
             end
-            while #parsed < 12 do parsed[#parsed + 1] = 0 end
-            t1.sinner_order = parsed
-        elseif type(opts.sinner_order) == "string" and opts.sinner_order ~= "" then
-            local parsed = {}
-            for num in string.gmatch(opts.sinner_order, "%d+") do
-                parsed[#parsed + 1] = math.floor(tonumber(num) or 0)
+        end
+        local parsed_second_action = parse_int_list(opts.second_system_action, 4, 0, 1)
+        if parsed_second_action then t.second_system_action = parsed_second_action end
+        if type(opts.discard_systems) == "table" then
+            for k, v in pairs(opts.discard_systems) do
+                if type(k) == "string" then
+                    t["system_" .. k] = to_bool(v)
+                elseif type(k) == "number" and type(v) == "string" and v ~= "" then
+                    t["system_" .. v] = true
+                end
             end
-            if #parsed > 0 then
-                while #parsed < 12 do parsed[#parsed + 1] = 0 end
-                t1.sinner_order = parsed
-            end
-        elseif type(t1.sinner_order) == "table" then
+        end
+        if type(opts.team_code) == "string" then
+            t.team_code = opts.team_code
+        end
+        if type(t.team_code) == "string" and t.team_code ~= "" and opts.use_team_code == nil then
+            t.use_team_code = true
+        end
+        local parsed_order = parse_int_list(opts.sinner_order, 12, 0, 12)
+        if parsed_order then
+            t.sinner_order = parsed_order
+        elseif type(t.sinner_order) == "table" then
             local has_any = false
-            for _, v in ipairs(t1.sinner_order) do
+            for _, v in ipairs(t.sinner_order) do
                 if tonumber(v) and tonumber(v) > 0 then has_any = true; break end
             end
             if not has_any then
                 -- Default to the first 6 deployed sinners so team_formation never leaves 0/12.
-                t1.sinner_order = { 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0 }
+                t.sinner_order = { 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0 }
             end
+        end
+        local parsed_ignore = parse_int_list(opts.ignore_shop, 5, 0, 1)
+        if parsed_ignore then t.ignore_shop = parsed_ignore end
+        local parsed_bonus = parse_int_list(opts.opening_bonus, 10, 0, 3)
+        if parsed_bonus then t.opening_bonus = parsed_bonus end
+        if type(opts.observe_ego_gift_selected) == "table" then
+            local out = {}
+            for _, g in ipairs(opts.observe_ego_gift_selected) do
+                if type(g) == "string" and g ~= "" then out[#out + 1] = g end
+            end
+            t.observe_ego_gift_selected = out
         end
     end
     if type(cfg.normalize_and_sync_team_state) == "function" then
         cfg.normalize_and_sync_team_state()
+    end
+    if type(t) == "table" and type(Auto) == "table" and type(Auto.log) == "function" then
+        local order_s = type(t.sinner_order) == "table" and table.concat(t.sinner_order, ",") or ""
+        local shop_s = type(t.ignore_shop) == "table" and table.concat(t.ignore_shop, ",") or ""
+        local bonus_s = type(t.opening_bonus) == "table" and table.concat(t.opening_bonus, ",") or ""
+        local obs_s = type(t.observe_ego_gift_selected) == "table" and table.concat(t.observe_ego_gift_selected, ",") or ""
+        Auto.log("info", string.format(
+            "[mirror_cfg] team=#%s sys=%s strat=%s solo=%s(%s) defeat=%s dmg_p=%s shop_strat=%s skill_rep=%s/%s/%s code=%s order=[%s] ignore_shop=[%s] bonus=[%s] obs=%s[%s]",
+            tostring(t.team_number), tostring(t.team_system), tostring(t.strategy_id),
+            tostring(t.defense_for_solo), tostring(t.defense_for_solo_turns), tostring(t.defeat_limit),
+            tostring(t.use_damage_p), tostring(t.shop_strategy),
+            tostring(t.skill_replacement), tostring(t.skill_replacement_select), tostring(t.skill_replacement_mode),
+            tostring(t.use_team_code and #(t.team_code or "") > 0),
+            order_s, shop_s, bonus_s, tostring(t.observe_ego_gift), obs_s
+        ))
     end
     return {}
 end
