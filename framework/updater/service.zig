@@ -50,6 +50,10 @@ pub const Service = struct {
     last_update_ok: bool = true,
     last_update_version: []u8 = &.{},
     last_update_error: []u8 = &.{},
+    mirror_mode: config.MirrorMode = .auto,
+    custom_mirror_prefix: []u8 = &.{},
+    preferred_mirror_prefix: []u8 = &.{},
+    active_mirror: []u8 = &.{},
 
     progress_received: std.atomic.Value(u64) = .init(0),
     progress_total: std.atomic.Value(u64) = .init(0),
@@ -72,6 +76,7 @@ pub const Service = struct {
         };
         self.loadInstalledInfo();
         self.loadLastStatus();
+        self.loadMirrorConfig();
         return self;
     }
 
@@ -131,6 +136,66 @@ pub const Service = struct {
             .string => |s| self.setOwned(&self.last_update_error, s),
             else => {},
         };
+    }
+
+    fn mirrorConfigPathAlloc(self: *const Service) ![]u8 {
+        return std.fs.path.join(self.allocator, &.{ self.root_dir, "config", "update_source.json" });
+    }
+
+    fn loadMirrorConfig(self: *Service) void {
+        const path = self.mirrorConfigPathAlloc() catch return;
+        defer self.allocator.free(path);
+        const data = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 * 1024)) catch return;
+        defer self.allocator.free(data);
+        const parsed = std.json.parseFromSlice(std.json.Value, self.allocator, data, .{}) catch return;
+        defer parsed.deinit();
+        if (parsed.value != .object) return;
+        const obj = parsed.value.object;
+        if (obj.get("mode")) |v| switch (v) {
+            .string => |s| if (config.MirrorMode.parse(s)) |m| {
+                self.mirror_mode = m;
+            },
+            else => {},
+        };
+        if (obj.get("mirror_prefix")) |v| switch (v) {
+            .string => |s| {
+                if (config.normalizeMirrorPrefixAlloc(self.allocator, s)) |norm| {
+                    defer self.allocator.free(norm);
+                    self.setOwned(&self.custom_mirror_prefix, norm);
+                } else |_| {}
+            },
+            else => {},
+        };
+    }
+
+    pub fn setMirrorConfig(self: *Service, mode_str: []const u8, raw_prefix: []const u8) !void {
+        const mode = config.MirrorMode.parse(mode_str) orelse return error.InvalidMirrorMode;
+        const norm = try config.normalizeMirrorPrefixAlloc(self.allocator, raw_prefix);
+        defer self.allocator.free(norm);
+
+        const cfg_dir = try std.fs.path.join(self.allocator, &.{ self.root_dir, "config" });
+        defer self.allocator.free(cfg_dir);
+        std.Io.Dir.cwd().createDirPath(self.io, cfg_dir) catch return error.ConfigWriteFailed;
+
+        const path = try self.mirrorConfigPathAlloc();
+        defer self.allocator.free(path);
+        var aw: std.Io.Writer.Allocating = .init(self.allocator);
+        defer aw.deinit();
+        try std.json.Stringify.value(.{
+            .mode = mode.label(),
+            .mirror_prefix = norm,
+        }, .{}, &aw.writer);
+        try aw.writer.writeByte('\n');
+        const f = std.Io.Dir.cwd().createFile(self.io, path, .{}) catch return error.ConfigWriteFailed;
+        defer f.close(self.io);
+        f.writeStreamingAll(self.io, aw.written()) catch return error.ConfigWriteFailed;
+
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.mirror_mode = mode;
+        self.setOwned(&self.custom_mirror_prefix, norm);
+        self.setOwned(&self.preferred_mirror_prefix, "");
+        self.setOwned(&self.active_mirror, "");
     }
 
     fn setErrorLocked(self: *Service, msg: []const u8) void {
@@ -207,11 +272,41 @@ pub const Service = struct {
     }
 
     fn performCheck(self: *Service) !void {
-        var m = try fetchSignedManifest(self.allocator, self.io, self.manifest_url);
-        defer m.deinit();
+        self.mutex.lockUncancelable(self.io);
+        const mode = self.mirror_mode;
+        const custom_prefix = self.allocator.dupe(u8, self.custom_mirror_prefix) catch {
+            self.mutex.unlock(self.io);
+            return error.OutOfMemory;
+        };
+        const pref_prefix = self.allocator.dupe(u8, self.preferred_mirror_prefix) catch {
+            self.allocator.free(custom_prefix);
+            self.mutex.unlock(self.io);
+            return error.OutOfMemory;
+        };
+        self.mutex.unlock(self.io);
+        defer self.allocator.free(custom_prefix);
+        defer self.allocator.free(pref_prefix);
+
+        var fetched = try fetchSignedManifestWithMirrors(
+            self.allocator,
+            self.io,
+            self.manifest_url,
+            mode,
+            custom_prefix,
+            pref_prefix,
+        );
+        defer fetched.manifest.deinit();
+        defer self.allocator.free(fetched.used_prefix);
+        const m = &fetched.manifest;
 
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
+        if (config.isGithubUrl(self.manifest_url)) {
+            self.setOwned(&self.preferred_mirror_prefix, fetched.used_prefix);
+            self.setOwned(&self.active_mirror, config.mirrorLabel(fetched.used_prefix));
+        } else {
+            self.setOwned(&self.active_mirror, "custom");
+        }
         const order = manifest_mod.compareVersion(m.version, self.current_version);
         const newer_build = order == .eq and m.build > self.current_build and self.current_build > 0;
         if (order != .gt and !newer_build) {
@@ -396,6 +491,9 @@ pub const Service = struct {
             .last_update_ok = self.last_update_ok,
             .last_update_version = self.last_update_version,
             .last_update_error = self.last_update_error,
+            .mirror_mode = self.mirror_mode.label(),
+            .mirror_prefix = self.custom_mirror_prefix,
+            .active_mirror = self.active_mirror,
         };
         return std.json.Stringify.valueAlloc(allocator, st, .{});
     }
@@ -410,6 +508,28 @@ pub fn configuredManifestUrlAlloc(allocator: std.mem.Allocator) ![]u8 {
 }
 
 fn fetchUrlBytes(allocator: std.mem.Allocator, io: std.Io, url: []const u8, limit: usize) ![]u8 {
+    // Prefer built-in curl.exe on Windows for hard connect/read timeouts and env proxy support.
+    if (std.process.run(allocator, io, .{
+        .argv = &.{ "curl.exe", "-fsSL", "--connect-timeout", "6", "--max-time", "12", url },
+        .stdout_limit = .limited(limit + 1),
+        .stderr_limit = .limited(8 * 1024),
+    })) |run| {
+        defer allocator.free(run.stderr);
+        switch (run.term) {
+            .exited => |code| if (code == 0) {
+                if (run.stdout.len > limit) {
+                    allocator.free(run.stdout);
+                    return error.ResponseTooLarge;
+                }
+                return run.stdout;
+            },
+            else => {},
+        }
+        std.debug.print("[update] curl fetch {s} failed: {s}\n", .{ url, std.mem.trim(u8, run.stderr, " \t\r\n") });
+        allocator.free(run.stdout);
+        return error.FetchFailed;
+    } else |_| {}
+
     var client: std.http.Client = .{ .allocator = allocator, .io = io };
     defer client.deinit();
     var aw: std.Io.Writer.Allocating = .init(allocator);
@@ -439,17 +559,81 @@ pub fn sigUrlAlloc(allocator: std.mem.Allocator, manifest_url: []const u8) ![]u8
     return std.fmt.allocPrint(allocator, "{s}.sig{s}", .{ manifest_url[0..cut], manifest_url[cut..] });
 }
 
+pub const FetchedManifest = struct {
+    manifest: manifest_mod.Manifest,
+    used_prefix: []u8,
+};
+
+/// Downloads and Ed25519-verifies a release manifest trying ordered mirror prefixes first.
+pub fn fetchSignedManifestWithMirrors(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    manifest_url: []const u8,
+    mode: config.MirrorMode,
+    custom_prefix: []const u8,
+    preferred_prefix: []const u8,
+) !FetchedManifest {
+    if (!config.isAllowedFeedUrl(manifest_url)) return error.InvalidFeedUrl;
+    const base_sig_url = try sigUrlAlloc(allocator, manifest_url);
+    defer allocator.free(base_sig_url);
+
+    const prefixes = if (config.isGithubUrl(manifest_url))
+        try config.buildMirrorPrefixesAlloc(allocator, mode, custom_prefix, preferred_prefix)
+    else blk: {
+        const one = try allocator.alloc([]u8, 1);
+        one[0] = try allocator.dupe(u8, "");
+        break :blk one;
+    };
+    defer {
+        for (prefixes) |p| allocator.free(p);
+        allocator.free(prefixes);
+    }
+
+    var last_err: anyerror = error.FetchFailed;
+    for (prefixes) |prefix| {
+        const m_url = try config.applyMirrorPrefixAlloc(allocator, prefix, manifest_url);
+        defer allocator.free(m_url);
+        const s_url = try config.applyMirrorPrefixAlloc(allocator, prefix, base_sig_url);
+        defer allocator.free(s_url);
+
+        const manifest_bytes = fetchUrlBytes(allocator, io, m_url, 2 * 1024 * 1024) catch |err| {
+            last_err = err;
+            std.debug.print("[update] mirror {s} manifest failed ({s})\n", .{ config.mirrorLabel(prefix), @errorName(err) });
+            continue;
+        };
+        defer allocator.free(manifest_bytes);
+
+        const sig_bytes = fetchUrlBytes(allocator, io, s_url, 128) catch |err| {
+            last_err = err;
+            std.debug.print("[update] mirror {s} sig failed ({s})\n", .{ config.mirrorLabel(prefix), @errorName(err) });
+            continue;
+        };
+        defer allocator.free(sig_bytes);
+
+        manifest_mod.verifySignature(manifest_bytes, sig_bytes, config.public_key_hex) catch {
+            last_err = error.InvalidSignature;
+            std.debug.print("[update] mirror {s} signature rejected\n", .{config.mirrorLabel(prefix)});
+            continue;
+        };
+
+        const m = manifest_mod.parse(allocator, manifest_bytes) catch {
+            last_err = error.InvalidManifest;
+            std.debug.print("[update] mirror {s} invalid manifest json\n", .{config.mirrorLabel(prefix)});
+            continue;
+        };
+        return .{
+            .manifest = m,
+            .used_prefix = try allocator.dupe(u8, prefix),
+        };
+    }
+    return last_err;
+}
+
 /// Downloads and Ed25519-verifies a release manifest (latest.json + .sig).
 pub fn fetchSignedManifest(allocator: std.mem.Allocator, io: std.Io, manifest_url: []const u8) !manifest_mod.Manifest {
-    if (!config.isAllowedFeedUrl(manifest_url)) return error.InvalidFeedUrl;
-    const manifest_bytes = try fetchUrlBytes(allocator, io, manifest_url, 2 * 1024 * 1024);
-    defer allocator.free(manifest_bytes);
-    const sig_url = try sigUrlAlloc(allocator, manifest_url);
-    defer allocator.free(sig_url);
-    const sig_bytes = try fetchUrlBytes(allocator, io, sig_url, 128);
-    defer allocator.free(sig_bytes);
-    manifest_mod.verifySignature(manifest_bytes, sig_bytes, config.public_key_hex) catch return error.InvalidSignature;
-    return manifest_mod.parse(allocator, manifest_bytes) catch return error.InvalidManifest;
+    const res = try fetchSignedManifestWithMirrors(allocator, io, manifest_url, .direct, "", "");
+    allocator.free(res.used_prefix);
+    return res.manifest;
 }
 
 const ProgressSink = struct {
@@ -641,20 +825,79 @@ fn downloadWorker(svc: *Service) void {
         std.Io.Dir.cwd().createDirPath(svc.io, paths.cache_dir) catch {};
 
         const dl_ok = blk: {
-            downloadToFile(svc, url, paths.part, size, sha) catch |err| {
-                if (err == error.Canceled) {
-                    svc.mutex.lockUncancelable(svc.io);
-                    svc.cancel_flag.store(false, .release);
-                    svc.setOwned(&svc.error_msg, "已取消");
-                    svc.state = if (svc.candidates.items.len > 0) .available else .idle;
-                    svc.mutex.unlock(svc.io);
-                    return;
-                }
-                last_err_name = @errorName(err);
-                std.Io.Dir.cwd().deleteFile(svc.io, paths.part) catch {};
+            svc.mutex.lockUncancelable(svc.io);
+            const m_mode = svc.mirror_mode;
+            const m_custom = alloc.dupe(u8, svc.custom_mirror_prefix) catch {
+                svc.mutex.unlock(svc.io);
+                last_err_name = "OutOfMemory";
                 break :blk false;
             };
-            break :blk true;
+            const m_pref = alloc.dupe(u8, svc.preferred_mirror_prefix) catch {
+                alloc.free(m_custom);
+                svc.mutex.unlock(svc.io);
+                last_err_name = "OutOfMemory";
+                break :blk false;
+            };
+            svc.mutex.unlock(svc.io);
+            defer alloc.free(m_custom);
+            defer alloc.free(m_pref);
+
+            const prefixes = (if (config.isGithubUrl(url))
+                config.buildMirrorPrefixesAlloc(alloc, m_mode, m_custom, m_pref)
+            else single: {
+                const one = alloc.alloc([]u8, 1) catch break :single error.OutOfMemory;
+                one[0] = alloc.dupe(u8, "") catch {
+                    alloc.free(one);
+                    break :single error.OutOfMemory;
+                };
+                break :single one;
+            }) catch {
+                last_err_name = "OutOfMemory";
+                break :blk false;
+            };
+            defer {
+                for (prefixes) |p| alloc.free(p);
+                alloc.free(prefixes);
+            }
+
+            for (prefixes) |prefix| {
+                const attempt_url = config.applyMirrorPrefixAlloc(alloc, prefix, url) catch {
+                    last_err_name = "OutOfMemory";
+                    continue;
+                };
+                defer alloc.free(attempt_url);
+
+                svc.mutex.lockUncancelable(svc.io);
+                if (config.isGithubUrl(url)) {
+                    svc.setOwned(&svc.active_mirror, config.mirrorLabel(prefix));
+                }
+                svc.progress_received.store(0, .release);
+                svc.mutex.unlock(svc.io);
+
+                downloadToFile(svc, attempt_url, paths.part, size, sha) catch |err| {
+                    if (err == error.Canceled) {
+                        svc.mutex.lockUncancelable(svc.io);
+                        svc.cancel_flag.store(false, .release);
+                        svc.setOwned(&svc.error_msg, "已取消");
+                        svc.state = if (svc.candidates.items.len > 0) .available else .idle;
+                        svc.mutex.unlock(svc.io);
+                        return;
+                    }
+                    last_err_name = @errorName(err);
+                    std.Io.Dir.cwd().deleteFile(svc.io, paths.part) catch {};
+                    std.debug.print("[update] {s} via {s} failed ({s}), trying next mirror\n", .{ kind.label(), config.mirrorLabel(prefix), last_err_name });
+                    continue;
+                };
+
+                if (config.isGithubUrl(url)) {
+                    svc.mutex.lockUncancelable(svc.io);
+                    svc.setOwned(&svc.preferred_mirror_prefix, prefix);
+                    svc.setOwned(&svc.active_mirror, config.mirrorLabel(prefix));
+                    svc.mutex.unlock(svc.io);
+                }
+                break :blk true;
+            }
+            break :blk false;
         };
 
         if (!dl_ok) {

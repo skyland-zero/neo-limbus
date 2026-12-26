@@ -10,6 +10,7 @@ import {
   DEFAULT_BASE_URL,
   fetchUpdateStatus,
   fetchVersion,
+  saveUpdateSource as apiSaveUpdateSource,
   startUpdateDownload as apiStartUpdateDownload,
 } from "./api";
 import { dataMode, pushToast } from "./store";
@@ -163,6 +164,29 @@ export async function cancelAppUpdateDownload(): Promise<void> {
     pushToast("已取消更新下载", "info");
   } catch (e) {
     pushToast(`取消下载失败：${errorText(e)}`, "error");
+  }
+}
+
+export async function setAppUpdateSource(
+  mode: "auto" | "custom" | "direct",
+  mirrorPrefix: string,
+): Promise<UpdateStatus | null> {
+  try {
+    const st = await apiSaveUpdateSource({ mode, mirror_prefix: mirrorPrefix.trim() }, DEFAULT_BASE_URL);
+    setStatus(st);
+    const label =
+      mode === "direct"
+        ? "GitHub 直连"
+        : mode === "auto"
+          ? "自动镜像切换"
+          : mirrorPrefix.trim()
+            ? `指定镜像（${mirrorPrefix.trim().replace(/^https?:\/\//, "").replace(/\/$/, "")}）`
+            : "指定镜像";
+    pushToast(`更新下载源已切换为：${label}`, "ok");
+    return st;
+  } catch (e) {
+    pushToast(`保存更新源失败：${errorText(e)}`, "error");
+    return null;
   }
 }
 

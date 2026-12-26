@@ -95,12 +95,56 @@ fn handleApply(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *
     respondStatus(ctx, res);
 }
 
+fn handleSource(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const svc = requireService(ctx, res) orelse return;
+    const body = req.readBody(ctx.alloc) catch |err| {
+        const msg = switch (err) {
+            error.PayloadTooLarge => "请求体过大",
+            else => "读取请求体失败",
+        };
+        res.fail(ctx.alloc, if (err == error.PayloadTooLarge) .payload_too_large else .bad_request, msg);
+        return;
+    };
+    defer ctx.alloc.free(body);
+    const parsed = std.json.parseFromSlice(std.json.Value, ctx.alloc, body, .{}) catch {
+        res.fail(ctx.alloc, .bad_request, "更新源配置 JSON 无效");
+        return;
+    };
+    defer parsed.deinit();
+    if (parsed.value != .object) {
+        res.fail(ctx.alloc, .bad_request, "更新源配置格式无效");
+        return;
+    }
+    const obj = parsed.value.object;
+    const mode = if (obj.get("mode")) |v| switch (v) {
+        .string => |s| s,
+        else => "",
+    } else "auto";
+    const prefix = if (obj.get("mirror_prefix")) |v| switch (v) {
+        .string => |s| s,
+        else => "",
+    } else "";
+
+    svc.setMirrorConfig(mode, prefix) catch |err| {
+        const msg = switch (err) {
+            error.InvalidMirrorMode => "不支持的下载源模式（仅 auto/custom/direct）",
+            error.InvalidMirrorPrefix => "镜像前缀需为合法 https:// 地址",
+            error.ConfigWriteFailed => "无法保存更新源配置",
+            else => "保存更新源配置失败",
+        };
+        res.fail(ctx.alloc, if (err == error.ConfigWriteFailed) .internal_server_error else .bad_request, msg);
+        return;
+    };
+    respondStatus(ctx, res);
+}
+
 pub const routes = [_]http_ext.Route{
     .{ .method = .GET, .path = api.update_status_route, .handler = handleStatus },
     .{ .method = .POST, .path = api.update_check_route, .handler = handleCheck },
     .{ .method = .POST, .path = api.update_download_route, .handler = handleDownload },
     .{ .method = .POST, .path = api.update_cancel_route, .handler = handleCancel },
     .{ .method = .POST, .path = api.update_apply_route, .handler = handleApply },
+    .{ .method = .POST, .path = api.update_source_route, .handler = handleSource },
 };
 
 pub const extension = http_ext.Extension{ .routes = &routes };

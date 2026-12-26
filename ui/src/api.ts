@@ -105,6 +105,15 @@ export function applyUpdate(
   return requestJson<UpdateStatus>("POST", baseUrl, "/api/update/apply", {}, token);
 }
 
+/** Persist download source choice (auto / custom mirror prefix / direct GitHub). */
+export function saveUpdateSource(
+  payload: { mode: "auto" | "custom" | "direct"; mirror_prefix: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<UpdateStatus> {
+  return requestJson<UpdateStatus>("POST", baseUrl, "/api/update/source", payload, token);
+}
+
 // ---------------------------------------------------------------- Teams & Catalog Stubs
 // Typed client routes reserved for backend integration after live test runs finish.
 

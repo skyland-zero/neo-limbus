@@ -567,5 +567,8 @@ export interface UpdateStatus {
   last_update_ok: boolean;
   last_update_version: string;
   last_update_error: string;
+  mirror_mode?: "auto" | "custom" | "direct";
+  mirror_prefix?: string;
+  active_mirror?: string;
 }
 

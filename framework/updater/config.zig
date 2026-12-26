@@ -8,6 +8,35 @@ pub const public_key_hex = "c71216b437b53b54db96d6b5cb695a6912c3822bd20245c9b4f2
 
 pub const default_manifest_url = "https://github.com/skyland-zero/neo-limbus/releases/latest/download/latest.json";
 
+/// Public GitHub Release proxy prefixes tried in order before direct GitHub in `auto` mode.
+/// Every manifest and package is verified by Ed25519 + SHA-256, so relays cannot tamper with bytes.
+pub const default_mirror_prefixes = [_][]const u8{
+    "https://github.akams.cn/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/",
+};
+
+pub const MirrorMode = enum {
+    auto,
+    custom,
+    direct,
+
+    pub fn label(self: MirrorMode) []const u8 {
+        return switch (self) {
+            .auto => "auto",
+            .custom => "custom",
+            .direct => "direct",
+        };
+    }
+
+    pub fn parse(s: []const u8) ?MirrorMode {
+        if (std.mem.eql(u8, s, "auto")) return .auto;
+        if (std.mem.eql(u8, s, "custom")) return .custom;
+        if (std.mem.eql(u8, s, "direct")) return .direct;
+        return null;
+    }
+};
+
 /// Returns the configured feed URL or the compile-time default. `override` comes from
 /// AUTOMATION_UPDATE_URL (read by the server; tests point it at a loopback server).
 pub fn manifestUrlAlloc(allocator: std.mem.Allocator, override: ?[]const u8) ![]u8 {
@@ -28,4 +57,156 @@ pub fn isAllowedFeedUrl(url: []const u8) bool {
     if (std.mem.startsWith(u8, url, "https://")) return true;
     if (hasLoopbackHost(url, "http://127.0.0.1") or hasLoopbackHost(url, "http://localhost")) return true;
     return false;
+}
+
+pub fn isGithubUrl(url: []const u8) bool {
+    return std.mem.startsWith(u8, url, "https://github.com/") or
+        std.mem.startsWith(u8, url, "https://objects.githubusercontent.com/") or
+        std.mem.startsWith(u8, url, "https://raw.githubusercontent.com/");
+}
+
+/// Validates and normalizes a mirror prefix URL (trims whitespace, requires allowed scheme,
+/// appends trailing `/` if missing). Empty input returns an empty slice.
+pub fn normalizeMirrorPrefixAlloc(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    if (trimmed.len == 0) return allocator.dupe(u8, "");
+    if (!isAllowedFeedUrl(trimmed)) return error.InvalidMirrorPrefix;
+    if (std.mem.indexOfAny(u8, trimmed, " \t\r\n\"'<>") != null) return error.InvalidMirrorPrefix;
+    if (trimmed[trimmed.len - 1] == '/') return allocator.dupe(u8, trimmed);
+    return std.fmt.allocPrint(allocator, "{s}/", .{trimmed});
+}
+
+/// Wraps a GitHub URL with `mirror_prefix` (if non-empty and target is a GitHub URL).
+/// Non-GitHub URLs (such as loopback test servers or self-hosted CDNs) are returned verbatim.
+pub fn applyMirrorPrefixAlloc(allocator: std.mem.Allocator, mirror_prefix: []const u8, target_url: []const u8) ![]u8 {
+    if (mirror_prefix.len == 0) return allocator.dupe(u8, target_url);
+    if (!isGithubUrl(target_url)) return allocator.dupe(u8, target_url);
+    if (std.mem.startsWith(u8, target_url, mirror_prefix)) return allocator.dupe(u8, target_url);
+    return std.fmt.allocPrint(allocator, "{s}{s}", .{ mirror_prefix, target_url });
+}
+
+/// Short human-readable label for UI display (e.g. "github.akams.cn" or "direct").
+pub fn mirrorLabel(mirror_prefix: []const u8) []const u8 {
+    if (mirror_prefix.len == 0) return "direct";
+    const after_scheme = if (std.mem.indexOf(u8, mirror_prefix, "://")) |i| mirror_prefix[i + 3 ..] else mirror_prefix;
+    const end = std.mem.indexOfScalar(u8, after_scheme, '/') orelse after_scheme.len;
+    return if (end > 0) after_scheme[0..end] else "direct";
+}
+
+/// Builds a deduplicated ordered list of mirror prefixes (`""` = direct GitHub).
+pub fn buildMirrorPrefixesAlloc(
+    allocator: std.mem.Allocator,
+    mode: MirrorMode,
+    custom_prefix: []const u8,
+    preferred_prefix: []const u8,
+) ![][]u8 {
+    var list: std.ArrayList([]u8) = .empty;
+    errdefer {
+        for (list.items) |p| allocator.free(p);
+        list.deinit(allocator);
+    }
+
+    const pushUnique = struct {
+        fn add(alloc: std.mem.Allocator, items: *std.ArrayList([]u8), cand: []const u8) !void {
+            for (items.items) |existing| {
+                if (std.mem.eql(u8, existing, cand)) return;
+            }
+            try items.append(alloc, try alloc.dupe(u8, cand));
+        }
+    }.add;
+
+    if (mode == .direct) {
+        try pushUnique(allocator, &list, "");
+        return list.toOwnedSlice(allocator);
+    }
+
+    if (mode == .custom) {
+        // Always try the user-selected/custom prefix first, then auto-fallback through
+        // built-in mirrors and direct GitHub so a single dead proxy never blocks updates.
+        if (custom_prefix.len > 0) {
+            try pushUnique(allocator, &list, custom_prefix);
+        }
+        if (preferred_prefix.len > 0) {
+            try pushUnique(allocator, &list, preferred_prefix);
+        }
+        for (default_mirror_prefixes) |p| {
+            try pushUnique(allocator, &list, p);
+        }
+        try pushUnique(allocator, &list, "");
+        return list.toOwnedSlice(allocator);
+    }
+
+    if (preferred_prefix.len > 0) {
+        try pushUnique(allocator, &list, preferred_prefix);
+    }
+    if (custom_prefix.len > 0) {
+        try pushUnique(allocator, &list, custom_prefix);
+    }
+    for (default_mirror_prefixes) |p| {
+        try pushUnique(allocator, &list, p);
+    }
+    try pushUnique(allocator, &list, "");
+    return list.toOwnedSlice(allocator);
+}
+
+test "normalizeMirrorPrefixAlloc validates and appends trailing slash" {
+    const alloc = std.testing.allocator;
+    const a = try normalizeMirrorPrefixAlloc(alloc, "  https://gh-proxy.com  ");
+    defer alloc.free(a);
+    try std.testing.expectEqualStrings("https://gh-proxy.com/", a);
+
+    const b = try normalizeMirrorPrefixAlloc(alloc, "");
+    defer alloc.free(b);
+    try std.testing.expectEqualStrings("", b);
+
+    try std.testing.expectError(error.InvalidMirrorPrefix, normalizeMirrorPrefixAlloc(alloc, "http://evil.example/"));
+}
+
+test "applyMirrorPrefixAlloc only wraps GitHub URLs" {
+    const alloc = std.testing.allocator;
+    const wrapped = try applyMirrorPrefixAlloc(alloc, "https://gh-proxy.com/", default_manifest_url);
+    defer alloc.free(wrapped);
+    try std.testing.expectEqualStrings("https://gh-proxy.com/" ++ default_manifest_url, wrapped);
+
+    const local = try applyMirrorPrefixAlloc(alloc, "https://gh-proxy.com/", "http://127.0.0.1:8080/latest.json");
+    defer alloc.free(local);
+    try std.testing.expectEqualStrings("http://127.0.0.1:8080/latest.json", local);
+
+    const once = try applyMirrorPrefixAlloc(alloc, "https://gh-proxy.com/", wrapped);
+    defer alloc.free(once);
+    try std.testing.expectEqualStrings(wrapped, once);
+}
+
+test "buildMirrorPrefixesAlloc orders preferred, custom, defaults, and direct uniquely" {
+    const alloc = std.testing.allocator;
+    const auto_list = try buildMirrorPrefixesAlloc(alloc, .auto, "https://my.mirror/", "https://gh-proxy.com/");
+    defer {
+        for (auto_list) |p| alloc.free(p);
+        alloc.free(auto_list);
+    }
+    try std.testing.expectEqual(@as(usize, 5), auto_list.len);
+    try std.testing.expectEqualStrings("https://gh-proxy.com/", auto_list[0]);
+    try std.testing.expectEqualStrings("https://my.mirror/", auto_list[1]);
+    try std.testing.expectEqualStrings("https://github.akams.cn/", auto_list[2]);
+    try std.testing.expectEqualStrings("https://ghproxy.net/", auto_list[3]);
+    try std.testing.expectEqualStrings("", auto_list[4]);
+
+    const direct_list = try buildMirrorPrefixesAlloc(alloc, .direct, "https://my.mirror/", "https://gh-proxy.com/");
+    defer {
+        for (direct_list) |p| alloc.free(p);
+        alloc.free(direct_list);
+    }
+    try std.testing.expectEqual(@as(usize, 1), direct_list.len);
+    try std.testing.expectEqualStrings("", direct_list[0]);
+
+    const custom_list = try buildMirrorPrefixesAlloc(alloc, .custom, "https://ghproxy.net/", "https://github.akams.cn/");
+    defer {
+        for (custom_list) |p| alloc.free(p);
+        alloc.free(custom_list);
+    }
+    try std.testing.expectEqual(@as(usize, 4), custom_list.len);
+    try std.testing.expectEqualStrings("https://ghproxy.net/", custom_list[0]);
+    try std.testing.expectEqualStrings("https://github.akams.cn/", custom_list[1]);
+    try std.testing.expectEqualStrings("https://gh-proxy.com/", custom_list[2]);
+    try std.testing.expectEqualStrings("", custom_list[3]);
 }

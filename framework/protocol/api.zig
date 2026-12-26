@@ -64,6 +64,7 @@ pub const update_check_route = "/api/update/check";
 pub const update_download_route = "/api/update/download";
 pub const update_cancel_route = "/api/update/cancel";
 pub const update_apply_route = "/api/update/apply";
+pub const update_source_route = "/api/update/source";
 
 pub const Status = struct {
     connected: bool = false,
@@ -235,6 +236,10 @@ pub const UpdateStatus = struct {
     last_update_ok: bool = true,
     last_update_version: []const u8 = "",
     last_update_error: []const u8 = "",
+    /// "auto" | "custom" | "direct"
+    mirror_mode: []const u8 = "auto",
+    mirror_prefix: []const u8 = "",
+    active_mirror: []const u8 = "",
 };
 
 pub const Event = struct {

@@ -1,23 +1,38 @@
-import { appInfo, createMotion, Text, View } from "nsh";
-import { Progress } from "nsh/base";
+import { appInfo, createMotion, signal, Text, View } from "nsh";
+import { Button, Progress } from "nsh/base";
 import {
   applyAppUpdate,
   cancelAppUpdateDownload,
   checkAppUpdate,
   serverVersion,
+  setAppUpdateSource,
   updateApplying,
   updateChecking,
   updateStatus,
 } from "../updater";
 import {
   ActionButton,
+  FieldInput,
   GROUP_CARD_CLASS,
   ROW_DIVIDER_CLASS,
   SectionBlock,
+  SegmentedPills,
   SettingRow,
   StatusBadge,
 } from "./ui";
 import type { BadgeTone } from "./ui";
+
+const MIRROR_PRESETS = [
+  { label: "github.akams.cn", url: "https://github.akams.cn/" },
+  { label: "gh-proxy.com", url: "https://gh-proxy.com/" },
+  { label: "ghproxy.net", url: "https://ghproxy.net/" },
+] as const;
+
+const SOURCE_MODES = [
+  { value: "auto", label: "自动镜像" },
+  { value: "custom", label: "指定镜像" },
+  { value: "direct", label: "直连" },
+] as const;
 
 function fmtMb(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
@@ -36,6 +51,47 @@ export function UpdateSettings() {
     .join(" · ");
 
   const st = () => updateStatus();
+  const mirrorDraft = signal<string | null>(null);
+  const currentMode = () => st()?.mirror_mode ?? "auto";
+  const currentPrefix = () => st()?.mirror_prefix ?? "";
+  const inputPrefix = () => mirrorDraft() ?? currentPrefix();
+  const activeMirrorText = () => {
+    const am = st()?.active_mirror ?? "";
+    if (!am) return "未检测；所有资源均经 Ed25519 + SHA-256 校验，镜像失效自动切换";
+    if (am === "direct") return "当前命中：GitHub 直连";
+    return `当前命中：${am}（失效时自动切换备用镜像或直连）`;
+  };
+  const busy = () =>
+    updateChecking() ||
+    updateApplying() ||
+    st()?.state === "downloading" ||
+    st()?.state === "applying";
+  const canSaveSource = () => !busy() && !!st();
+  const pickMode = (val: string) => {
+    const next = val === "direct" ? "direct" : val === "custom" ? "custom" : "auto";
+    const prefix =
+      next === "custom"
+        ? inputPrefix().trim() || MIRROR_PRESETS[0].url
+        : inputPrefix().trim();
+    if (next === "custom" && !inputPrefix().trim()) {
+      mirrorDraft.set(prefix);
+    }
+    void setAppUpdateSource(next, prefix).then((res) => {
+      if (res) mirrorDraft.set(null);
+    });
+  };
+  const pickPresetMirror = (url: string) => {
+    mirrorDraft.set(url);
+    void setAppUpdateSource("custom", url).then((res) => {
+      if (res) mirrorDraft.set(null);
+    });
+  };
+  const saveCustomMirror = () => {
+    const trimmed = inputPrefix().trim();
+    void setAppUpdateSource(trimmed ? "custom" : "auto", trimmed).then((res) => {
+      if (res) mirrorDraft.set(null);
+    });
+  };
   const installedVersion = () => {
     const s = st();
     if (s?.current_version) return s.current_version;
@@ -296,6 +352,77 @@ export function UpdateSettings() {
           <Text class="text-[11px] leading-[16px] font-normal text-muted-foreground">
             {hintText()}
           </Text>
+        </View>
+
+        <View class={`px-3.5 py-3 gap-2.5 ${ROW_DIVIDER_CLASS}`}>
+          <View class="flex-row items-center justify-between gap-2">
+            <View class="flex-1 min-w-0 gap-0.5">
+              <Text class="text-[13px] leading-[18px] font-medium text-foreground">下载源</Text>
+              <Text class="text-[11px] leading-[16px] font-normal text-muted-foreground">
+                {activeMirrorText()}
+              </Text>
+            </View>
+            <SegmentedPills
+              testID="update-source-mode"
+              items={SOURCE_MODES}
+              value={currentMode()}
+              disabled={!canSaveSource()}
+              onChange={pickMode}
+            />
+          </View>
+
+          <If when={currentMode() !== "direct"}>
+            <View class="gap-2">
+              <View class="flex-row items-center gap-1.5 flex-wrap">
+                <Each of={[...MIRROR_PRESETS]} key={(p) => p.url}>
+                  {(preset) => {
+                    const selected = () =>
+                      currentMode() === "custom" && currentPrefix() === preset().url;
+                    return (
+                      <Button
+                        testID={`update-mirror-preset-${preset().label}`}
+                        disabled={!canSaveSource()}
+                        onPress={() => pickPresetMirror(preset().url)}
+                        class={`px-2 py-1 rounded-[5px] border text-[11px] leading-[14px] transition-colors ${
+                          selected()
+                            ? "bg-primary/15 border-primary/60 text-foreground font-medium"
+                            : "bg-card border-border/60 text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <Text
+                          class={`text-[11px] leading-[14px] ${
+                            selected() ? "text-foreground font-medium" : "text-muted-foreground"
+                          }`}
+                        >
+                          {preset().label}
+                        </Text>
+                      </Button>
+                    );
+                  }}
+                </Each>
+              </View>
+
+              <View class="flex-row items-center gap-2">
+                <View class="flex-1 min-w-0">
+                  <FieldInput
+                    testID="update-mirror-input"
+                    value={inputPrefix()}
+                    placeholder="自定义镜像前缀（如 https://gh-proxy.com/）"
+                    disabled={!canSaveSource()}
+                    onChange={(v) => mirrorDraft.set(v)}
+                  />
+                </View>
+                <ActionButton
+                  testID="update-mirror-save-btn"
+                  label="保存"
+                  size="xs"
+                  variant="secondary"
+                  disabled={!canSaveSource()}
+                  onPress={saveCustomMirror}
+                />
+              </View>
+            </View>
+          </If>
         </View>
       </View>
     </SectionBlock>
