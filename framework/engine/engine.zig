@@ -21,6 +21,7 @@ const perf_monitor_mod = @import("perf_monitor.zig");
 const perf_store_mod = @import("perf_store.zig");
 const scheduler_mod = @import("scheduler.zig");
 const ui_settings_mod = @import("ui_settings.zig");
+const humanizer_mod = @import("../input/humanizer.zig");
 const app_paths = @import("../app_paths.zig");
 const task_registry = @import("task_registry.zig");
 const notify_mod = @import("../notify/notify.zig");
@@ -206,6 +207,8 @@ pub const Engine = struct {
     scheduler: scheduler_mod.Scheduler,
     /// 便携式 UI 设置（<安装目录>\ui_settings.json）。
     ui_settings: ui_settings_mod.Store,
+    /// 共享拟人化输入控制器（每次启动 CSPRNG 重摇手部画像，不落盘固化）。
+    humanizer: *humanizer_mod.SharedHumanizer,
     scheduler_thread: ?std.Thread = null,
     scheduler_mutex: std.Io.Mutex = .init,
     scheduler_cond: std.Io.Condition = .init,
@@ -232,11 +235,36 @@ pub const Engine = struct {
         const scheduler = scheduler_mod.Scheduler.init(allocator, io, scheduler_path);
         if (scheduler_path) |p| allocator.free(p);
         const ui_settings_path = app_paths.dataPathAlloc(io, allocator, "ui_settings.json") catch null;
-        const ui_settings = ui_settings_mod.Store.init(allocator, io, ui_settings_path orelse "ui_settings.json");
+        var ui_settings = ui_settings_mod.Store.init(allocator, io, ui_settings_path orelse "ui_settings.json");
         if (ui_settings_path) |p| allocator.free(p);
         const perf_dir_path = app_paths.dataPathAlloc(io, allocator, "logs/perf") catch null;
         const perf_store = perf_store_mod.Store.init(allocator, io, perf_dir_path orelse perf_store_mod.default_dir);
         if (perf_dir_path) |p| allocator.free(p);
+        var hum_cfg = humanizer_mod.Config.fromEnv(allocator);
+        if (!humanizer_mod.Config.hasEnvEnabled(allocator) or !humanizer_mod.Config.hasEnvPreset(allocator)) {
+            if (ui_settings.readJson(allocator)) |raw| {
+                defer allocator.free(raw);
+                if (std.json.parseFromSlice(std.json.Value, allocator, raw, .{})) |parsed| {
+                    defer parsed.deinit();
+                    if (parsed.value == .object) {
+                        if (!humanizer_mod.Config.hasEnvEnabled(allocator)) {
+                            if (parsed.value.object.get("humanInputEnabled")) |ev| {
+                                if (ev == .bool) hum_cfg.enabled = ev.bool;
+                            }
+                        }
+                        if (!humanizer_mod.Config.hasEnvPreset(allocator)) {
+                            if (parsed.value.object.get("humanInputPreset")) |pv| {
+                                if (pv == .string) {
+                                    if (humanizer_mod.Preset.fromStr(pv.string)) |p| hum_cfg.preset = p;
+                                }
+                            }
+                        }
+                    }
+                } else |_| {}
+            } else |_| {}
+        }
+        const hum = allocator.create(humanizer_mod.SharedHumanizer) catch @panic("Engine: humanizer alloc failed");
+        hum.* = humanizer_mod.SharedHumanizer.initRandom(io, hum_cfg);
         var eng: Engine = .{
             .allocator = allocator,
             .io = io,
@@ -246,6 +274,7 @@ pub const Engine = struct {
             .perf_store = perf_store,
             .scheduler = scheduler,
             .ui_settings = ui_settings,
+            .humanizer = hum,
             .native_tasks = native_registry_mod.NativeRegistry.init(allocator),
             .capabilities = ext_registry.CapabilityRegistry.init(allocator),
             .event_kinds = ext_registry.EventRegistry.init(allocator),
@@ -413,6 +442,7 @@ pub const Engine = struct {
         self.waitBackgroundIdle();
         if (self.adb_device) |d| d.deinit();
         if (self.mumu_device) |d| d.deinit();
+        self.allocator.destroy(self.humanizer);
         if (self.device.len > 0) self.allocator.free(self.device);
         if (self.latest_jpeg.len > 0) self.allocator.free(self.latest_jpeg);
         self.capture_buf.deinit(self.allocator);
@@ -1153,6 +1183,35 @@ pub const Engine = struct {
     /// 保存便携式 UI 配置 JSON（校验对象 + 原子落盘）。
     pub fn setUiSettingsJson(self: *Engine, body: []const u8) !void {
         self.ui_settings.writeJson(body) catch |err| return err;
+    }
+
+    pub fn humanizerJson(self: *Engine, alloc: std.mem.Allocator) ![]u8 {
+        return self.humanizer.statusJson(alloc);
+    }
+
+    pub fn setHumanizerJson(self: *Engine, body: []const u8, alloc: std.mem.Allocator) ![]u8 {
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        if (trimmed.len > 0) {
+            const parsed = std.json.parseFromSlice(std.json.Value, alloc, trimmed, .{}) catch return error.InvalidArgument;
+            defer parsed.deinit();
+            if (parsed.value != .object) return error.InvalidArgument;
+            var cfg = self.humanizer.getConfig();
+            if (parsed.value.object.get("enabled")) |ev| {
+                if (ev == .bool) cfg.enabled = ev.bool;
+            }
+            if (parsed.value.object.get("preset")) |pv| {
+                if (pv == .string) {
+                    if (humanizer_mod.Preset.fromStr(pv.string)) |p| cfg.preset = p;
+                }
+            }
+            self.humanizer.setConfig(cfg);
+        }
+        return self.humanizer.statusJson(alloc);
+    }
+
+    pub fn rerollHumanizerJson(self: *Engine, alloc: std.mem.Allocator) ![]u8 {
+        self.humanizer.reroll();
+        return self.humanizer.statusJson(alloc);
     }
 
     /// 设置监控历史落盘目录（host 用 -perf-dir 注入）。任务运行中调用不生效。
@@ -2054,6 +2113,7 @@ pub const Engine = struct {
                 if (std.fmt.bufPrint(&buf, "连接 MuMu 实例 {d} 失败: {s}", .{ idx, @errorName(err) })) |m| self.setLastErrorCopy(m) else |_| {}
                 return err;
             };
+            mdev.setHumanizer(self.humanizer);
             mumu_dev_opt = mdev;
             dev_obj = mdev.asDevice();
         } else {

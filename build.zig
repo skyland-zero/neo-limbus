@@ -94,7 +94,6 @@ pub fn build(b: *std.Build) void {
         "-DUNICODE",
         "-D_UNICODE",
         "-D_CRT_SECURE_NO_WARNINGS",
-        "-D_WIN32_WINNT=0x0A00",
     };
 
     const addWin32Platform = struct {
@@ -118,7 +117,7 @@ pub fn build(b: *std.Build) void {
                     .flags = flags_ptr,
                 });
             }
-            for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32" }) |lib| {
+            for ([_][]const u8{ "user32", "gdi32", "advapi32", "ole32", "wtsapi32", "shell32", "ws2_32", "winmm" }) |lib| {
                 mod.linkSystemLibrary(lib, .{});
             }
         }
@@ -309,6 +308,34 @@ pub fn build(b: *std.Build) void {
     const run_step = b.step("run", "Run the agent");
     const run_cmd = b.addRunArtifact(agent);
     run_step.dependOn(&run_cmd.step);
+
+    // Pure-Zig humanizer unit tests
+    const hum_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("framework/input/humanizer.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_hum_tests = b.addRunArtifact(hum_tests);
+    const hum_test_step = b.step("test-humanizer", "Run unit tests for framework/input/humanizer.zig");
+    hum_test_step.dependOn(&run_hum_tests.step);
+
+    // Offline trajectory visualization report generator
+    const viz_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("tools/humanizer_viz.zig"),
+        .link_libc = true,
+    });
+    viz_mod.addImport("neo_automation", auto_mod);
+    addWin32Platform(viz_mod, false, &win32_flags);
+    const viz_exe = b.addExecutable(.{ .name = "humanizer-viz", .root_module = viz_mod });
+    b.installArtifact(viz_exe);
+    const viz_run = b.addRunArtifact(viz_exe);
+    const viz_step = b.step("humanizer-viz", "Generate offline HTML/SVG humanized trajectory report");
+    viz_step.dependOn(&viz_run.step);
+    viz_run.addPassthruArgs();
 }
 
 

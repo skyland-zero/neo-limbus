@@ -62,6 +62,9 @@ if (-not $LuaOnly) {
     if (Test-Path (Join-Path $srcAssets "model")) {
         robocopy (Join-Path $srcAssets "model") (Join-Path $dstAssets "model") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     }
+    if (Test-Path (Join-Path $srcAssets "audio")) {
+        robocopy (Join-Path $srcAssets "audio") (Join-Path $dstAssets "audio") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    }
     $ocrSrc = Join-Path $agentDir "assets\ocr"
     robocopy $ocrSrc (Join-Path $dstAssets "ocr") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 }

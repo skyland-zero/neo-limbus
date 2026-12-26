@@ -19,6 +19,8 @@ import type {
   CredStatePayload,
   DailyStatEntry,
   DataMode,
+  HumanInputPreset,
+  HumanPersonaSummary,
   LogEntry,
   MirrorHistoryEntry,
   NavPage,
@@ -815,6 +817,8 @@ export const appSettings = signal<AppSettings>({
   memoryProtection: true,
   minimizeToTray: true,
   autostart: false,
+  humanInputEnabled: true,
+  humanInputPreset: "fast",
   keepScreenAwake: true,
   hdrWarning: true,
   templateBlur: false,
@@ -828,6 +832,87 @@ export const appSettings = signal<AppSettings>({
 
 export function patchSettings(patch: Partial<AppSettings>): void {
   appSettings.update((cur) => ({ ...cur, ...patch }));
+}
+
+function randFloat(): number {
+  try {
+    if (typeof globalThis.crypto !== "undefined" && typeof globalThis.crypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(buf);
+      return buf[0] / 4294967296;
+    }
+  } catch {
+    // Fallback below when host JS runtime lacks WebCrypto
+  }
+  return Math.random();
+}
+
+function randRange(lo: number, hi: number): number {
+  return lo + randFloat() * (hi - lo);
+}
+
+export function rollLocalPersona(): HumanPersonaSummary {
+  const idNum = Math.max(1, Math.floor(randFloat() * 0xffffff));
+  return {
+    id: idNum.toString(16).toUpperCase().padStart(6, "0"),
+    speedFactor: Number(randRange(0.78, 1.05).toFixed(3)),
+    arcBias: Number(randRange(-0.18, 0.18).toFixed(3)),
+    arcAmp: Number(randRange(0.06, 0.16).toFixed(3)),
+    overshootRate: Number(randRange(0.08, 0.25).toFixed(3)),
+    clickHoldMeanMs: Number(randRange(38.0, 68.0).toFixed(1)),
+    tremorFreqHz: Number(randRange(7.5, 12.5).toFixed(2)),
+    sampleHz: Math.round(randRange(110, 220)),
+  };
+}
+
+export const humanPersona = signal<HumanPersonaSummary>(rollLocalPersona());
+
+async function syncHumanizerRemote(path: string, body: Record<string, unknown>): Promise<HumanPersonaSummary | null> {
+  if (dataMode() !== "real") return null;
+  if (typeof globalThis.fetch !== "function") return null;
+  try {
+    const res = await globalThis.fetch(`http://127.0.0.1:60815${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { persona?: HumanPersonaSummary };
+    return data.persona ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function setHumanInputEnabled(enabled: boolean): void {
+  patchSettings({ humanInputEnabled: enabled });
+  pushToast(enabled ? "已开启拟人化滑动与点击" : "已关闭拟人化输入（恢复原始直线/即时模式）", "info");
+  void syncHumanizerRemote("/api/input/humanizer", { enabled }).then((p) => {
+    if (p) humanPersona.set(p);
+  });
+}
+
+export function setHumanInputPreset(preset: HumanInputPreset): void {
+  patchSettings({ humanInputPreset: preset });
+  const label = preset === "fast" ? "偏快" : preset === "balanced" ? "均衡" : "舒缓";
+  pushToast(`拟人化手速档位：${label}`, "info");
+  void syncHumanizerRemote("/api/input/humanizer", { preset }).then((p) => {
+    if (p) humanPersona.set(p);
+  });
+}
+
+export function rerollHumanPersona(): void {
+  if (dataMode() === "real" && typeof globalThis.fetch === "function") {
+    void syncHumanizerRemote("/api/input/humanizer/reroll", {}).then((p) => {
+      const next = p ?? rollLocalPersona();
+      humanPersona.set(next);
+      pushToast(`已重摇手部画像 #${next.id}（手速 ×${next.speedFactor.toFixed(2)}）`, "ok");
+    });
+    return;
+  }
+  const next = rollLocalPersona();
+  humanPersona.set(next);
+  pushToast(`已重摇手部画像 #${next.id}（手速 ×${next.speedFactor.toFixed(2)}）`, "ok");
 }
 
 export function safeQuit(): void {

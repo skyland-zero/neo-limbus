@@ -46,15 +46,26 @@ int wni_set_key_backend(int backend);
 int wni_get_key_backend(void);
 
 /* Legacy compatibility flag; does not override explicit mouse/key backends. */
-int wni_set_input_mode(int bg_mode);
-int wni_get_input_mode(void);
-
 int wni_tap(void *hwnd, int x, int y, int times);
 int wni_down(void *hwnd, int x, int y);
 int wni_move(void *hwnd, int x, int y);
 int wni_up(void *hwnd, int x, int y);
 int wni_drag(void *hwnd, int x0, int y0, int x1, int y1, int duration_ms, int hold_ms);
 int wni_scroll(void *hwnd, int x, int y, int delta);
+
+/* High-resolution sleep (waitable timer + QPC tail spin) and raw zero-sleep
+ * mouse primitives used by the humanized input planner. */
+void wni_sleep_us(int64_t us);
+int wni_get_cursor_client(void *hwnd, int *x_out, int *y_out);
+int wni_cursor_screen(int *x_out, int *y_out);
+int wni_set_cursor_screen(int x, int y);
+int wni_cursor_in_window(void *hwnd);
+int wni_set_cursor_client(void *hwnd, int x, int y);
+int wni_activate_window(void *hwnd);
+int wni_mouse_move_raw(void *hwnd, int x, int y, int left_down);
+int wni_mouse_down_raw(void *hwnd, int x, int y);
+int wni_mouse_up_raw(void *hwnd, int x, int y);
+int wni_wheel_raw(void *hwnd, int x, int y, int delta);
 
 /* Virtual-key press/release by VK code. Ensures US English layout for ASCII
  * letters so CJK IMEs cannot swallow keys such as 'p'. */
@@ -67,6 +78,41 @@ int wni_text(void *hwnd, const char *utf8);
 /* Launches a URL or executable path. */
 int wni_launch(const char *path_or_url_utf8);
 int wni_kill_process(const char *exe_name_utf8);
+
+/* Resizes/positions the game window (win_size = client height, 16:9 width)
+ * and restores its original window styles. */
+int wni_window_set_win(void *hwnd, int win_size, const char *pos_style_utf8,
+                       int background_click, int reduce_miscontact);
+int wni_window_reset(void *hwnd, int activate);
+int wni_window_set_transparent(void *hwnd, int transparent);
+int wni_monitor_size(void *hwnd, int *w_out, int *h_out, int work_area);
+
+/* Process helpers (Toolhelp32). Returns JSON array into out_json. */
+int wni_list_processes(const char *filter_utf8, char *out_json, int cap);
+int wni_process_alive(int pid);
+int wni_process_terminate(int pid);
+
+/* Returns 1 when the monitor hosting hwnd has HDR (advanced color) enabled,
+ * 0 when disabled, -1 on error. */
+int wni_monitor_hdr_enabled(void *hwnd);
+
+/* Reads HKCU\Software\ProjectMoon\LimbusCompany game option JSON (raw bytes). */
+int wni_reg_read_game_option(unsigned char *out, int cap);
+
+/* Power actions: none/sleep/hibernate/shutdown/lock. Returns 1 on success. */
+int wni_power_action(const char *action_utf8);
+
+/* Plays an audio file asynchronously (PlaySound). Returns 1 on success. */
+int wni_play_sound(const char *path_utf8);
+
+/* Keeps the display/system awake (SetThreadExecutionState) with per-thread depth. */
+int wni_keep_awake(int enable, int *out_prev, int *out_cur);
+
+/* Window state helpers for tools (validity, minimized/active, client rect in screen coords). */
+int wni_window_is_valid(void *hwnd);
+int wni_window_state(void *hwnd, int *out_minimized, int *out_active, int *out_x, int *out_y, int *out_w, int *out_h);
+int wni_window_restore(void *hwnd);
+int wni_window_set_foreground(void *hwnd);
 
 /* Performs a loopback HTTP/1.0 request to 127.0.0.1:port. Returns response body
  * length (>=0) and writes body bytes to out_body (up to out_cap). */

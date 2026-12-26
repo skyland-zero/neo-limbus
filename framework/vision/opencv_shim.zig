@@ -552,19 +552,19 @@ test "opencv shim 匹配植入模板" {
     defer alloc.free(tmpl_rgb);
     const tmpl_mask = try alloc.alloc(u8, 24 * 18);
     defer alloc.free(tmpl_mask);
-    var py: u32 = 0;
-    while (py < 18) : (py += 1) {
+    var pyi: u32 = 0;
+    while (pyi < 18) : (pyi += 1) {
         var px: u32 = 0;
         while (px < 24) : (px += 1) {
             const r: u8 = @intCast(200 - px);
-            const g: u8 = @intCast(60 + py);
-            const b: u8 = @intCast((px * py) % 256);
-            const ti = (@as(usize, py) * 24 + px) * 3;
+            const g: u8 = @intCast(60 + pyi);
+            const b: u8 = @intCast((px * pyi) % 256);
+            const ti = (@as(usize, pyi) * 24 + px) * 3;
             tmpl_rgb[ti] = r;
             tmpl_rgb[ti + 1] = g;
             tmpl_rgb[ti + 2] = b;
             tmpl_mask[ti / 3] = 255;
-            const di = (@as(usize, 30 + py) * 120 + (40 + px)) * 4;
+            const di = (@as(usize, 30 + pyi) * 120 + (40 + px)) * 4;
             hay_pix[di] = r;
             hay_pix[di + 1] = g;
             hay_pix[di + 2] = b;

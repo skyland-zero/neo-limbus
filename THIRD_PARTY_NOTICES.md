@@ -6,8 +6,8 @@
 
 - `framework/` 与 `games/limbus/` 的自动化引擎、LuaJIT 任务运行时、OpenCV/OCR 绑定等，
   基于 [skyland-zero/neo-fgo](https://github.com/skyland-zero/neo-fgo)（AGPL-3.0）移植与裁剪。
-- `games/limbus/assets/images/`、`games/limbus/*/` 任务与 `shared/` 编排模块、
-  以及 `dev/aalc_bridge/` 的转译入口，参考/移植自
+- `games/limbus/assets/images/`、`games/limbus/*/` 任务与 `shared/` 编排模块，
+  参考/移植自
   [KIYI671/AhabAssistantLimbusCompany](https://github.com/KIYI671/AhabAssistantLimbusCompany)（AALC，AGPL-3.0）；
   图片素材来自作者维护的 [AALCImageResources](https://github.com/KIYI671/AALCImageResources) 与游戏截图。
 - 因上述 AGPL 代码与素材，本仓库整体按 AGPL-3.0 发布，并公开本仓库源码。

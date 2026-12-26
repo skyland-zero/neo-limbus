@@ -74,7 +74,7 @@ pub fn main(init: std.process.Init) !void {
 
     const image_root = try std.fs.path.join(alloc, &.{ game_dir, "assets", "images" });
     const ocr_dir = try std.fs.path.join(alloc, &.{ game_dir, "assets", "ocr" });
-    const eng = try limbus.aalc.Engine.init(alloc, io, image_root, ocr_dir);
+    const eng = try limbus.engine.Engine.init(alloc, io, image_root, ocr_dir);
     defer eng.deinit();
 
     if (probe_shot) |shot| {
@@ -91,7 +91,7 @@ pub fn main(init: std.process.Init) !void {
                 std.debug.print("  [{s}] at ({d},{d}) {d}x{d}\n", .{ ln.text, ln.x, ln.y, ln.w, ln.h });
             }
             if (ocr_text.len > 0) {
-                if (limbus.aalc.Engine.findInOcrLines(lines, ocr_text)) |p| {
+                if (limbus.engine.Engine.findInOcrLines(lines, ocr_text)) |p| {
                     std.debug.print("ocr target '{s}' found at ({d},{d})\n", .{ ocr_text, p.x, p.y });
                 } else {
                     std.debug.print("ocr target '{s}' not found\n", .{ocr_text});
@@ -100,7 +100,7 @@ pub fn main(init: std.process.Init) !void {
             return;
         }
         const target = probe_target orelse return error.NoTarget;
-        const opts = limbus.aalc.Engine.SearchOpts{
+        const opts = limbus.engine.Engine.SearchOpts{
             .threshold = probe_threshold,
             .model = probe_model,
             .my_crop = probe_crop,
@@ -270,7 +270,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }
     if (!eng.setOfflineRgbaFrame(work, w, h)) return error.FrameInjectFailed;
-    var dots: [16]limbus.aalc.Pos = undefined;
+    var dots: [16]limbus.engine.Pos = undefined;
     const ndots = eng.findRedDotRegions(.{ 450, 350, 800, 480 }, 300, 80, &dots);
     std.debug.print("red-dot count={} (expect 1) pos=({},{})\n", .{
         ndots,
@@ -320,7 +320,7 @@ pub fn main(init: std.process.Init) !void {
             "mirror/shop/my_money_bbox.png",
         };
         const t_c0 = std.Io.Timestamp.now(io, .awake).toNanoseconds();
-        const cold_eng = try limbus.aalc.Engine.init(alloc, io, image_root, ocr_dir);
+        const cold_eng = try limbus.engine.Engine.init(alloc, io, image_root, ocr_dir);
         defer cold_eng.deinit();
         if (!cold_eng.setOfflineRgbaFrame(frame1080, @intCast(w1080), @intCast(h1080))) return error.FrameInjectFailed;
         var loaded_cnt: usize = 0;
@@ -442,7 +442,7 @@ pub fn main(init: std.process.Init) !void {
             }
         }
         if (!eng.setOfflineRgbaFrame(work, w, h)) return error.FrameInjectFailed;
-        var regions: [16]limbus.aalc.ColorRegion = undefined;
+        var regions: [16]limbus.engine.ColorRegion = undefined;
         const nreg = eng.findColorRegions(.{ -100, -100, 900, 500 }, 110, 100, 30, 30, 300, 80, 3, 2, &regions) orelse return error.ColorRegionsNull;
         std.debug.print("findColorRegions OOB clamp: count={d} pos=({d},{d}) area={d:.1}\n", .{
             nreg,
@@ -456,7 +456,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     // Test 11: findSkill3Centers with synthetic BGR wrath block blended with background median.
-    // `findSkill3Centers` blends `0.45 * median_bgr + 0.55 * known_bgr` (AALC `utils/utils.py:find_skill3`).
+    // `findSkill3Centers` blends `0.45 * median_bgr + 0.55 * known_bgr` (AALC `utils/utils:find_skill3`).
     // Background noise has median RGBA ~(38, 40, 44), so blended wrath (0,0,254) is BGR ~(20, 18, 157) => RGBA ~(157, 18, 20).
     {
         @memcpy(work, frame);

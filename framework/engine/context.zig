@@ -2406,13 +2406,13 @@ fn battleFrame(alloc: std.mem.Allocator, store: *templates_mod.TemplateStore, at
         return err;
     };
     defer tmpl_img.deinit(alloc);
-    var py: u32 = 0;
-    while (py < tmpl_img.height) : (py += 1) {
+    var pyi: u32 = 0;
+    while (pyi < tmpl_img.height) : (pyi += 1) {
         var px: u32 = 0;
         while (px < tmpl_img.width) : (px += 1) {
-            const si = (@as(usize, py) * tmpl_img.width + px) * 4;
+            const si = (@as(usize, pyi) * tmpl_img.width + px) * 4;
             if (tmpl_img.pix[si + 3] < 128) continue;
-            const di = (@as(usize, @intCast(aty + @as(i32, @intCast(py)))) * 1280 + @as(usize, @intCast(atx + @as(i32, @intCast(px))))) * 4;
+            const di = (@as(usize, @intCast(aty + @as(i32, @intCast(pyi)))) * 1280 + @as(usize, @intCast(atx + @as(i32, @intCast(px))))) * 4;
             pix[di] = tmpl_img.pix[si];
             pix[di + 1] = tmpl_img.pix[si + 1];
             pix[di + 2] = tmpl_img.pix[si + 2];

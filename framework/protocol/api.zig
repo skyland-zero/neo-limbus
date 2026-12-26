@@ -44,6 +44,10 @@ pub const notify_register_cancel_route = "/api/notify/register/cancel";
 /// 便携式 UI 设置（GET/PUT，落盘 <安装目录>\ui_settings.json；后端按 JSON 对象透传）。
 pub const ui_settings_route = "/api/ui-settings";
 
+/// 拟人化输入控制（GET/POST 配置开关与档位；POST /reroll 立即重摇手部画像）。
+pub const input_humanizer_route = "/api/input/humanizer";
+pub const input_humanizer_reroll_route = "/api/input/humanizer/reroll";
+
 // 引擎级定时排程（automation-server 内工作线程按到期时间启动任务）。
 pub const scheduler_route = "/api/scheduler";
 pub const scheduler_job_route = "/api/scheduler/job";

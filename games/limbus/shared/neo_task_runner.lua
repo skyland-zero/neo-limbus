@@ -1,96 +1,82 @@
--- neo_task_runner: adapts blocking AALC Python-style task entry functions to
--- Neo Limbus' cooperative Lua task lifecycle { start(cfg_json), step() }.
+-- neo_task_runner: adapts blocking task entry functions to Neo Limbus'
+-- cooperative Lua task lifecycle { start(cfg_json), step(), stop() }.
 --
--- How it stays responsive:
---   * The task entry runs inside a Lua coroutine.
---   * Auto.sleep (and py_runtime.sleep if present) is wrapped so that while a
---     coroutine is running, sleeping is sliced into <=80ms native sleeps and
---     yields back to `step()` once the per-step wall-clock budget (~100ms) is spent.
---   * `step()` also checks cancellation via Auto._rpc and aborts promptly.
+-- The entry runs inside a Lua coroutine; rpc.set_sleep_handler slices sleeps
+-- into <=80ms native sleeps and yields back to step() every ~100ms while
+-- checking cancellation through the RPC bridge.
 
 local json = require("json")
+local rpc = require("limbus_auto.rpc")
+
+local unpack_fn = table.unpack or unpack
 
 local M = {}
 
-local function rpc(payload)
-    if Auto and Auto._rpc then
-        return Auto._rpc(payload)
-    end
-    return nil
-end
-
 local function is_cancelled()
-    if not (Auto and Auto._rpc) then return false end
-    local ok, rc, s = pcall(Auto._rpc, "cancelled", "{}")
-    if ok then
-        if type(rc) == "table" then return rc.cancelled == true end
-        if type(s) == "string" and s:find('"cancelled":true', 1, true) then return true end
+    local ok, v = pcall(rpc.call, "cancelled")
+    if not ok then
+        return tostring(v):find("__neo_cancelled__", 1, true) ~= nil
+    end
+    if type(v) == "table" then
+        return v.cancelled == true
     end
     return false
 end
 
 local function now_ms()
-    if not (Auto and Auto._rpc) then return 0 end
-    local ok, rc, s = pcall(Auto._rpc, "now_ms", "{}")
-    if ok then
-        if type(rc) == "table" and type(rc.ms) == "number" then return rc.ms end
-        if type(s) == "string" and #s > 0 then
-            local ok_d, d = pcall(json.decode, s)
-            if ok_d and type(d) == "table" and type(d.ms) == "number" then return d.ms end
-        end
+    local ok, v = pcall(rpc.call, "now_ms")
+    if ok and type(v) == "table" and type(v.ms) == "number" then
+        return v.ms
     end
     return 0
 end
 
+local function parse_bool_string(v)
+    if v == "true" or v == "True" or v == "1" then return true end
+    if v == "false" or v == "False" or v == "0" then return false end
+    return v
+end
+
 local function merge_opts_into_cfg(opts)
     if type(opts) ~= "table" then return end
-    -- Ensure `cfg` global exists with AALC-style get_value/set_value.
-    if type(cfg) ~= "table" then
-        cfg = {}
+    local cfg_tbl = rawget(_G, "cfg")
+    if type(cfg_tbl) ~= "table" then
+        cfg_tbl = {}
+        rawset(_G, "cfg", cfg_tbl)
     end
-    if type(cfg.get_value) ~= "function" then
-        cfg.get_value = function(k, default)
-            local v = rawget(cfg, k)
+    if type(cfg_tbl.get_value) ~= "function" then
+        cfg_tbl.get_value = function(k, default)
+            local v = rawget(cfg_tbl, k)
             if v == nil then return default end
             return v
         end
     end
-    if type(cfg.set_value) ~= "function" then
-        cfg.set_value = function(k, v)
-            rawset(cfg, k, v)
+    if type(cfg_tbl.set_value) ~= "function" then
+        cfg_tbl.set_value = function(k, v)
+            rawset(cfg_tbl, k, v)
             return true
         end
     end
-    if type(cfg.get_value_or_default) ~= "function" then
-        cfg.get_value_or_default = cfg.get_value
+    if type(cfg_tbl.get_value_or_default) ~= "function" then
+        cfg_tbl.get_value_or_default = cfg_tbl.get_value
     end
     for k, v in pairs(opts) do
         if type(k) == "string" and k ~= "_cfg" then
-            local existing = rawget(cfg, k)
+            local existing = rawget(cfg_tbl, k)
             local coerced = v
             if type(existing) == "boolean" and type(v) == "string" then
-                if v == "true" or v == "True" or v == "1" then
-                    coerced = true
-                elseif v == "false" or v == "False" or v == "0" then
-                    coerced = false
-                end
+                coerced = parse_bool_string(v)
             elseif type(existing) == "number" and type(v) == "string" then
                 local nv = tonumber(v)
                 if nv ~= nil then coerced = nv end
             end
-            pcall(function()
-                if type(rawget(cfg, "set_value")) == "function" and rawget(cfg, "_store") ~= nil then
-                    cfg:set_value(k, coerced)
-                else
-                    rawset(cfg, k, coerced)
-                end
-            end)
-            rawset(cfg, k, coerced)
+            cfg_tbl.set_value(k, coerced)
+            rawset(cfg_tbl, k, coerced)
         end
     end
 end
 
-local function make_budget_sleep(raw_sleep)
+local function make_budget_sleep(base_sleep)
     return function(seconds)
         local s = tonumber(seconds) or 0
         if s <= 0 then
@@ -102,8 +88,7 @@ local function make_budget_sleep(raw_sleep)
             local now = now_ms()
             local rem_ms = deadline - now
             if rem_ms <= 0 then break end
-            local slice_ms = math.min(rem_ms, 80)
-            raw_sleep(slice_ms / 1000)
+            base_sleep(math.min(rem_ms, 80) / 1000)
             if is_cancelled() then
                 error("__neo_cancelled__", 0)
             end
@@ -115,7 +100,6 @@ local function make_budget_sleep(raw_sleep)
     end
 end
 
--- resolve_path(mod_tbl, "a.b.c") -> function or nil
 local function resolve_one(mod_tbl, path)
     local cur = mod_tbl
     for seg in string.gmatch(path, "[^%.]+") do
@@ -126,7 +110,7 @@ local function resolve_one(mod_tbl, path)
     return nil
 end
 
--- Supports comma-separated fallback paths, e.g. "foo, tasks.base.foo".
+-- Supports comma-separated fallback paths, e.g. "foo, script_task_scheme.foo".
 local function resolve_path(mod_tbl, path)
     for cand in string.gmatch(path, "[^,]+") do
         local trimmed = cand:match("^%s*(.-)%s*$")
@@ -136,15 +120,7 @@ local function resolve_path(mod_tbl, path)
     return nil
 end
 
--- make(spec) -> task table { start = fn, step = fn, stop = fn }
--- spec:
---   module: required Lua module table (already require()d by task init.lua)
---   entry: string path inside module (e.g. "script_task_scheme.script_task") OR function
---   extra_modules: optional array of module tables also exposed to entry env (unused by default)
---   build_args: optional function(opts) -> ... positional args for entry
---   pre: optional function(opts) run before entry (e.g. init_game / back_init_menu)
---   post: optional function(opts) run after entry
---   timeout_sec: optional max wall time (default 0 = unlimited)
+-- spec: { module, entry (fn or path), build_args, pre, post, timeout_sec }
 function M.make(spec)
     local co = nil
     local finished = false
@@ -153,8 +129,16 @@ function M.make(spec)
     local timeout_sec = tonumber(spec.timeout_sec) or 0
     local restore_sleep = nil
 
+    local function log_msg(level, msg)
+        pcall(rpc.log, level, msg)
+    end
+
     local function runner(opts)
         merge_opts_into_cfg(opts)
+        local g_auto = rawget(_G, "Auto")
+        if type(g_auto) == "table" and type(g_auto.sync_settings) == "function" then
+            pcall(g_auto.sync_settings)
+        end
         local entry = spec.entry
         if type(entry) == "string" then
             entry = resolve_path(spec.module, entry) or resolve_path(_G, entry)
@@ -163,23 +147,15 @@ function M.make(spec)
             error("task entry function not found: " .. tostring(spec.entry), 0)
         end
 
-        -- Install cooperative sleep wrappers for the duration of this run.
-        -- (Sleep functions may be called via Auto.sleep or via a helper table.)
-        local saved_auto_sleep = Auto and Auto.sleep or nil
-        local wrapped = make_budget_sleep(saved_auto_sleep or function(sec)
-            rpc({ op = "sleep_ms", ms = math.floor((tonumber(sec) or 0) * 1000) })
-        end)
-        if Auto then Auto.sleep = wrapped end
-        M._active_sleep = wrapped
-
+        local prev_handler = rpc.set_sleep_handler(make_budget_sleep(rpc.base_sleep))
+        M._active_sleep = true
         local restore = function()
-            if Auto and saved_auto_sleep then Auto.sleep = saved_auto_sleep end
+            rpc.set_sleep_handler(prev_handler)
             M._active_sleep = nil
             restore_sleep = nil
         end
         restore_sleep = restore
 
-        local ok, err
         if type(spec.pre) == "function" then
             local pok, perr = pcall(spec.pre, opts)
             if not pok then
@@ -188,6 +164,7 @@ function M.make(spec)
             end
         end
 
+        local ok, err
         if type(spec.build_args) == "function" then
             local args = { pcall(spec.build_args, opts) }
             local aok = table.remove(args, 1)
@@ -196,10 +173,9 @@ function M.make(spec)
                 error(args[1], 0)
             end
             local call_args = args
-            if #args == 1 and type(args[1]) == "table" and args[1].__py_kw == nil then
+            if #args == 1 and type(args[1]) == "table" then
                 call_args = args[1]
             end
-            local unpack_fn = (type(table) == "table" and table.unpack) or unpack
             ok, err = pcall(function()
                 return entry(unpack_fn(call_args, 1, call_args.n or #call_args))
             end)
@@ -208,14 +184,25 @@ function M.make(spec)
         end
         restore()
         if not ok then
-            if Auto and Auto.log then pcall(Auto.log, "error", "entry threw: " .. tostring(err)) end
+            log_msg("error", "entry threw: " .. tostring(err))
             error(err, 0)
         end
-        if Auto and Auto.log then pcall(Auto.log, "debug", "entry returned: " .. tostring(err)) end
+        log_msg("debug", "entry returned: " .. tostring(err))
 
         if type(spec.post) == "function" then
             spec.post(opts)
         end
+    end
+
+    local function finish_on_error(err, label)
+        local msg = tostring(err)
+        if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
+            state = 3
+        else
+            log_msg("error", label .. ": " .. msg)
+            state = 2
+        end
+        finished = true
     end
 
     local function start(cfg_json)
@@ -233,19 +220,11 @@ function M.make(spec)
         co = coroutine.create(function() runner(opts) end)
         local ok, err = coroutine.resume(co)
         if not ok then
-            local msg = tostring(err)
-            if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
-                state = 3
-            else
-                if Auto and Auto.log then pcall(Auto.log, "error", "task start error: " .. msg) end
-                state = 2
-            end
-            finished = true
+            finish_on_error(err, "task start error")
         elseif coroutine.status(co) == "dead" then
-            if is_cancelled() then state = 3 else state = 1 end
+            state = is_cancelled() and 3 or 1
             finished = true
         end
-        -- start() contract: 0 = launched; step() reports done/failed/cancelled.
         return 0
     end
 
@@ -259,7 +238,7 @@ function M.make(spec)
         end
         if timeout_sec > 0 and (now_ms() - started_ms) > timeout_sec * 1000 then
             if restore_sleep then restore_sleep() end
-            if Auto and Auto.log then pcall(Auto.log, "error", "task timeout") end
+            log_msg("error", "task timeout")
             state = 2
             finished = true
             return state
@@ -267,17 +246,10 @@ function M.make(spec)
         local ok, err = coroutine.resume(co)
         if not ok then
             if restore_sleep then restore_sleep() end
-            local msg = tostring(err)
-            if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
-                state = 3
-            else
-                if Auto and Auto.log then pcall(Auto.log, "error", "task step error: " .. msg) end
-                state = 2
-            end
-            finished = true
+            finish_on_error(err, "task step error")
         elseif coroutine.status(co) == "dead" then
             if restore_sleep then restore_sleep() end
-            if is_cancelled() then state = 3 else state = 1 end
+            state = is_cancelled() and 3 or 1
             finished = true
         end
         return state

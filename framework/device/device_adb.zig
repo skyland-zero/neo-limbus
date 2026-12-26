@@ -277,10 +277,10 @@ pub const AdbDevice = struct {
         const self = selfOf(ptr);
         const size = try self.sizePx();
         var px_buf: [24]u8 = undefined;
-        var py_buf: [24]u8 = undefined;
+        var y_buf: [24]u8 = undefined;
         const px = std.fmt.bufPrint(&px_buf, "{d}", .{normToPx(x, size.w)}) catch unreachable;
-        const py = std.fmt.bufPrint(&py_buf, "{d}", .{normToPx(y, size.h)}) catch unreachable;
-        try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "input", "tap", px, py }, timeout_tap);
+        const ys = std.fmt.bufPrint(&y_buf, "{d}", .{normToPx(y, size.h)}) catch unreachable;
+        try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "input", "tap", px, ys }, timeout_tap);
     }
 
     fn swipeFn(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, ms: i32) device.CallError!void {
@@ -322,7 +322,130 @@ pub const AdbDevice = struct {
         const self = selfOf(ptr);
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "am", "force-stop", pkg }, timeout_app);
     }
+
+    /// Public app control helpers (also used by MuMuDevice fallback).
+    pub fn startAppPkg(self: *AdbDevice, pkg: []const u8) device.CallError!void {
+        try launchAppFn(self, pkg);
+    }
+
+    pub fn stopAppPkg(self: *AdbDevice, pkg: []const u8) device.CallError!void {
+        try stopAppFn(self, pkg);
+    }
+
+    /// Run an arbitrary `adb shell <args...>` command and return stdout (caller frees).
+    pub fn shellCapture(self: *AdbDevice, args: []const []const u8, timeout_secs: i64) device.CallError![]u8 {
+        var argv: std.ArrayList([]const u8) = .empty;
+        defer argv.deinit(self.allocator);
+        try argv.append(self.allocator, self.adb_path);
+        try argv.append(self.allocator, "-s");
+        try argv.append(self.allocator, self.serial);
+        try argv.append(self.allocator, "shell");
+        for (args) |a| try argv.append(self.allocator, a);
+        return self.runCapture(argv.items, timeout_secs);
+    }
+
+    /// Foreground package from `dumpsys activity activities` (falls back to dumpsys window).
+    pub fn foregroundPackage(self: *AdbDevice) device.CallError![]u8 {
+        const out = try self.shellCapture(&.{ "dumpsys", "activity", "activities" }, timeout_app);
+        defer self.allocator.free(out);
+        if (parseForegroundPackage(out)) |pkg| return self.allocator.dupe(u8, pkg) catch error.OutOfMemory;
+        const win = self.shellCapture(&.{ "dumpsys", "window" }, timeout_app) catch return self.allocator.dupe(u8, "") catch error.OutOfMemory;
+        defer self.allocator.free(win);
+        if (parseForegroundPackage(win)) |pkg| return self.allocator.dupe(u8, pkg) catch error.OutOfMemory;
+        return self.allocator.dupe(u8, "") catch error.OutOfMemory;
+    }
 };
+
+fn findPackageInBraceSegment(text: []const u8, from: usize) ?[]const u8 {
+    // Scan tokens in `text[from..]` until a closing brace; find a token
+    // containing '/' and return the part before '/'.
+    var i = from;
+    var tok_start = from;
+    while (i <= text.len) : (i += 1) {
+        const at_end = i == text.len;
+        const ch: u8 = if (at_end) 0 else text[i];
+        if (at_end or ch == ' ' or ch == '\t' or ch == '\r' or ch == '\n' or ch == '{' or ch == '}') {
+            if (i > tok_start) {
+                const tok = text[tok_start..i];
+                if (std.mem.indexOfScalar(u8, tok, '/')) |slash| {
+                    if (slash > 0) return tok[0..slash];
+                }
+            }
+            if (!at_end and ch == '}') return null;
+            tok_start = i + 1;
+        }
+    }
+    return null;
+}
+
+/// Extract foreground package from Android `dumpsys activity activities` output.
+pub fn parseForegroundPackage(activities: []const u8) ?[]const u8 {
+    const markers = [_][]const u8{
+        "ResumedActivity:",
+        "topResumedActivity",
+        "mCurrentFocus",
+        "mFocusedApp",
+    };
+    for (markers) |marker| {
+        var search: usize = 0;
+        while (std.mem.indexOfPos(u8, activities, search, marker)) |mpos| {
+            const line_end = std.mem.indexOfScalarPos(u8, activities, mpos, '\n') orelse activities.len;
+            const seg_end = line_end;
+            const after = mpos + marker.len;
+            if (after < seg_end) {
+                // Find the opening brace following the marker on this line.
+                var scan = after;
+                while (scan < seg_end) : (scan += 1) {
+                    const ch = activities[scan];
+                    if (ch == '{') {
+                        if (findPackageInBraceSegment(activities[0..seg_end], scan + 1)) |pkg| {
+                            if (pkg.len > 0) return pkg;
+                        }
+                        break;
+                    }
+                    if (ch != ' ' and ch != '\t' and ch != '=' and !std.ascii.isAlphanumeric(ch) and ch != '_') break;
+                }
+            }
+            search = mpos + marker.len;
+        }
+    }
+    return null;
+}
+
+/// `adb connect <endpoint>`; returns stdout (caller frees). Fails on non-zero exit/timeout.
+pub fn connectEndpoint(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8, endpoint: []const u8) device.CallError![]u8 {
+    const res = std.process.run(allocator, io, .{
+        .argv = &.{ adb_path, "connect", endpoint },
+        .timeout = timeoutOf(io, timeout_app),
+    }) catch |err| return switch (err) {
+        error.Timeout => error.Timeout,
+        error.OutOfMemory => error.OutOfMemory,
+        error.FileNotFound => error.DeviceUnavailable,
+        else => error.AdbFailed,
+    };
+    defer allocator.free(res.stderr);
+    switch (res.term) {
+        .exited => |code| if (code != 0) {
+            allocator.free(res.stdout);
+            return error.AdbFailed;
+        },
+        else => {
+            allocator.free(res.stdout);
+            return error.AdbFailed;
+        },
+    }
+    return res.stdout;
+}
+
+/// `adb disconnect <endpoint>` (best-effort).
+pub fn disconnectEndpoint(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8, endpoint: []const u8) void {
+    const res = std.process.run(allocator, io, .{
+        .argv = &.{ adb_path, "disconnect", endpoint },
+        .timeout = timeoutOf(io, timeout_devices),
+    }) catch return;
+    allocator.free(res.stdout);
+    allocator.free(res.stderr);
+}
 
 /// `adb devices` 枚举（10s 超时）。返回的 slice 与每项字符串归调用方（freeRawDevices 释放）。
 pub fn listDevices(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8) device.CallError![]RawDevice {

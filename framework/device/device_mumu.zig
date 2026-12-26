@@ -16,6 +16,7 @@ const device_adb = @import("device_adb.zig");
 const vision = @import("../vision/vision.zig");
 const mumu_win = @import("device_mumu_win.zig");
 const env = @import("../env.zig");
+const humanizer_mod = @import("../input/humanizer.zig");
 
 pub const supported = builtin.os.tag == .windows;
 
@@ -392,6 +393,22 @@ pub fn listInstances(allocator: std.mem.Allocator, io: std.Io, paths: *const Pat
     };
 }
 
+/// MuMuManager `control -v <index> launch`.
+pub fn launchInstance(allocator: std.mem.Allocator, io: std.Io, manager_exe: []const u8, index: i32) device.CallError!void {
+    var idx_buf: [16]u8 = undefined;
+    const idx_s = std.fmt.bufPrint(&idx_buf, "{d}", .{index}) catch unreachable;
+    const out = try runManager(allocator, io, manager_exe, &.{ "control", "-v", idx_s, "launch" });
+    allocator.free(out);
+}
+
+/// MuMuManager `control -v <index> shutdown`.
+pub fn shutdownInstance(allocator: std.mem.Allocator, io: std.Io, manager_exe: []const u8, index: i32) device.CallError!void {
+    var idx_buf: [16]u8 = undefined;
+    const idx_s = std.fmt.bufPrint(&idx_buf, "{d}", .{index}) catch unreachable;
+    const out = try runManager(allocator, io, manager_exe, &.{ "control", "-v", idx_s, "shutdown" });
+    allocator.free(out);
+}
+
 /// MuMuManager 版本是否达到 extras 输入门槛（任一失败按 Maa 语义视为不支持）。
 pub fn managerSupportsExtrasInput(allocator: std.mem.Allocator, io: std.Io, manager_exe: []const u8) bool {
     const out = runManager(allocator, io, manager_exe, &.{"version"}) catch return false;
@@ -565,6 +582,9 @@ pub const MuMuDevice = struct {
     input_mu: std.Io.Mutex = .init,
     width: i32 = 0,
     height: i32 = 0,
+    humanizer: ?*humanizer_mod.SharedHumanizer = null,
+    /// Optional ADB companion for app launch/stop (nemu IPC has no app control).
+    adb: ?*device_adb.AdbDevice = null,
 
     last_mu: std.Io.Mutex = .init,
     last_error: []const u8 = "",
@@ -653,17 +673,28 @@ pub const MuMuDevice = struct {
         .touch_up = touchUpFn,
         .key = keyFn,
         .text = textFn,
-        .launch_app = notImplFn,
-        .stop_app = notImplFn,
+        .launch_app = launchAppFn,
+        .stop_app = stopAppFn,
     };
 
     fn selfOf(ptr: *anyopaque) *MuMuDevice {
         return @ptrCast(@alignCast(ptr));
     }
 
-    fn notImplFn(ptr: *anyopaque, pkg: []const u8) device.CallError!void {
-        _ = .{ ptr, pkg };
-        return error.NotImplemented;
+    fn launchAppFn(ptr: *anyopaque, pkg: []const u8) device.CallError!void {
+        const self = selfOf(ptr);
+        const adb = self.adb orelse return error.NotImplemented;
+        try adb.startAppPkg(pkg);
+    }
+
+    fn stopAppFn(ptr: *anyopaque, pkg: []const u8) device.CallError!void {
+        const self = selfOf(ptr);
+        const adb = self.adb orelse return error.NotImplemented;
+        try adb.stopAppPkg(pkg);
+    }
+
+    pub fn setAdb(self: *MuMuDevice, adb: ?*device_adb.AdbDevice) void {
+        self.adb = adb;
     }
 
     /// "default" 显示 id 可能随应用启停变化，永不缓存。
@@ -763,6 +794,15 @@ pub const MuMuDevice = struct {
         try self.captureIntoLocked(allocator, dst);
     }
 
+    pub fn setHumanizer(self: *MuMuDevice, h: ?*humanizer_mod.SharedHumanizer) void {
+        self.humanizer = h;
+    }
+
+    fn sleepUs(self: *MuMuDevice, us: u64) void {
+        if (us == 0) return;
+        self.io.sleep(std.Io.Duration.fromNanoseconds(@as(i96, @intCast(us)) * 1000), .awake) catch {};
+    }
+
     /// 整段手势在 input_mu 内串行化（防止多手势交错），每次 IPC 调用单独持 mu，
     /// sleep 期间释放 mu 让 capture_display 不被 500–620 ms 滑动阻塞。
     fn touchGesture(self: *MuMuDevice, x1: f64, y1: f64, x2: f64, y2: f64, ms: i32, hold_ms: i32) device.CallError!void {
@@ -775,16 +815,83 @@ pub const MuMuDevice = struct {
         var ay: i32 = 0;
         var bx: i32 = 0;
         var by: i32 = 0;
+        var w: i32 = 0;
+        var h: i32 = 0;
         const pointer: i32 = 1; // MuMu 从 1 开始（MAA 同款换算）
         {
             self.mu.lockUncancelable(self.io);
             defer self.mu.unlock(self.io);
             try self.probeSizeLocked();
             disp = self.resolveDisplayLocked();
-            ax = device_adb.normToPx(x1, self.width);
-            ay = device_adb.normToPx(y1, self.height);
-            bx = device_adb.normToPx(x2, self.width);
-            by = device_adb.normToPx(y2, self.height);
+            w = self.width;
+            h = self.height;
+            ax = device_adb.normToPx(x1, w);
+            ay = device_adb.normToPx(y1, h);
+            bx = device_adb.normToPx(x2, w);
+            by = device_adb.normToPx(y2, h);
+        }
+
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                const sc = @as(f64, @floatFromInt(@max(1, h))) / 1080.0;
+                if (ms == 0 and hold_ms == 0) {
+                    const tgt = hum.sampleTargetPoint(ax, ay, 0, 0, sc * 0.85, true, w, h);
+                    const cp = hum.planClick(true, 1, sc, tgt.x, tgt.y, 0, 0, w, h);
+                    const a = cp.slice()[0];
+                    {
+                        self.mu.lockUncancelable(self.io);
+                        defer self.mu.unlock(self.io);
+                        if (api.touch_down(self.handle, disp, pointer, a.down_x, a.down_y) != 0) {
+                            self.setLastErrorCopy("nemu touch_down 失败");
+                            return error.DeviceUnavailable;
+                        }
+                    }
+                    // MuMu anti-hang: planClick(is_touch=true) enforces hold_us >= 35ms.
+                    self.sleepUs(a.hold_us);
+                    if (a.up_x != a.down_x or a.up_y != a.down_y) {
+                        self.mu.lockUncancelable(self.io);
+                        _ = api.touch_down(self.handle, disp, pointer, a.up_x, a.up_y);
+                        self.mu.unlock(self.io);
+                    }
+                    self.mu.lockUncancelable(self.io);
+                    defer self.mu.unlock(self.io);
+                    if (api.touch_up(self.handle, disp, pointer) != 0) {
+                        self.setLastErrorCopy("nemu touch_up 失败");
+                        return error.DeviceUnavailable;
+                    }
+                    return;
+                }
+
+                const plan = hum.planSwipe(ax, ay, bx, by, .generic_touch, ms, hold_ms, sc, w, h);
+                {
+                    self.mu.lockUncancelable(self.io);
+                    defer self.mu.unlock(self.io);
+                    if (api.touch_down(self.handle, disp, pointer, plan.start_x, plan.start_y) != 0) {
+                        self.setLastErrorCopy("nemu touch_down 失败");
+                        return error.DeviceUnavailable;
+                    }
+                }
+                if (plan.pre_hold_us > 0) self.sleepUs(plan.pre_hold_us);
+                for (plan.steps.slice()) |s| {
+                    self.mu.lockUncancelable(self.io);
+                    _ = api.touch_down(self.handle, disp, pointer, s.x, s.y);
+                    self.mu.unlock(self.io);
+                    self.sleepUs(s.dt_us);
+                }
+                if (plan.end_hold_us > 0) self.sleepUs(plan.end_hold_us);
+                self.mu.lockUncancelable(self.io);
+                defer self.mu.unlock(self.io);
+                if (api.touch_up(self.handle, disp, pointer) != 0) {
+                    self.setLastErrorCopy("nemu touch_up 失败");
+                    return error.DeviceUnavailable;
+                }
+                return;
+            }
+        }
+
+        {
+            self.mu.lockUncancelable(self.io);
+            defer self.mu.unlock(self.io);
             if (api.touch_down(self.handle, disp, pointer, ax, ay) != 0) {
                 self.setLastErrorCopy("nemu touch_down 失败");
                 return error.DeviceUnavailable;
@@ -871,7 +978,7 @@ pub const MuMuDevice = struct {
         return selfOf(ptr).touchDragGesture(x1, y1, x2, y2, hold_ms, ms);
     }
 
-    /// 长按拖动：按下后先在起点按住 hold_ms，再按 16ms 步进拖动到终点并抬手。
+    /// 长按拖动：按下后先在起点按住 hold_ms，再拖动到终点并抬手。
     fn touchDragGesture(self: *MuMuDevice, x1: f64, y1: f64, x2: f64, y2: f64, hold_ms: i32, ms: i32) device.CallError!void {
         const api = self.api orelse return error.DeviceUnavailable;
         self.input_mu.lockUncancelable(self.io);
@@ -881,16 +988,57 @@ pub const MuMuDevice = struct {
         var ay: i32 = 0;
         var bx: i32 = 0;
         var by: i32 = 0;
+        var w: i32 = 0;
+        var h: i32 = 0;
         const pointer: i32 = 1;
         {
             self.mu.lockUncancelable(self.io);
             defer self.mu.unlock(self.io);
             try self.probeSizeLocked();
             disp = self.resolveDisplayLocked();
-            ax = device_adb.normToPx(x1, self.width);
-            ay = device_adb.normToPx(y1, self.height);
-            bx = device_adb.normToPx(x2, self.width);
-            by = device_adb.normToPx(y2, self.height);
+            w = self.width;
+            h = self.height;
+            ax = device_adb.normToPx(x1, w);
+            ay = device_adb.normToPx(y1, h);
+            bx = device_adb.normToPx(x2, w);
+            by = device_adb.normToPx(y2, h);
+        }
+
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                const sc = @as(f64, @floatFromInt(@max(1, h))) / 1080.0;
+                const plan = hum.planSwipe(ax, ay, bx, by, .generic_touch, ms, 0, sc, w, h);
+                {
+                    self.mu.lockUncancelable(self.io);
+                    defer self.mu.unlock(self.io);
+                    if (api.touch_down(self.handle, disp, pointer, plan.start_x, plan.start_y) != 0) {
+                        self.setLastErrorCopy("nemu touch_down(drag) 失败");
+                        return error.DeviceUnavailable;
+                    }
+                }
+                if (hold_ms > 0) {
+                    const jittered = hum.jitterIntervalMs(hold_ms);
+                    self.sleepUs(@intCast(@max(0, jittered) * 1000));
+                }
+                for (plan.steps.slice()) |s| {
+                    self.mu.lockUncancelable(self.io);
+                    _ = api.touch_down(self.handle, disp, pointer, s.x, s.y);
+                    self.mu.unlock(self.io);
+                    self.sleepUs(s.dt_us);
+                }
+                self.mu.lockUncancelable(self.io);
+                defer self.mu.unlock(self.io);
+                if (api.touch_up(self.handle, disp, pointer) != 0) {
+                    self.setLastErrorCopy("nemu touch_up(drag) 失败");
+                    return error.DeviceUnavailable;
+                }
+                return;
+            }
+        }
+
+        {
+            self.mu.lockUncancelable(self.io);
+            defer self.mu.unlock(self.io);
             if (api.touch_down(self.handle, disp, pointer, ax, ay) != 0) {
                 self.setLastErrorCopy("nemu touch_down(drag) 失败");
                 return error.DeviceUnavailable;
@@ -940,7 +1088,15 @@ pub const MuMuDevice = struct {
                 return error.DeviceUnavailable;
             }
         }
-        self.io.sleep(std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                self.sleepUs(hum.planKeyHoldUs());
+            } else {
+                self.io.sleep(std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+            }
+        } else {
+            self.io.sleep(std.Io.Duration.fromMilliseconds(30), .awake) catch {};
+        }
         self.mu.lockUncancelable(self.io);
         defer self.mu.unlock(self.io);
         if (api.key_up(self.handle, disp, linux_key) != 0) {

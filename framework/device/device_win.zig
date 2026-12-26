@@ -10,6 +10,7 @@ const std = @import("std");
 const dev_mod = @import("device.zig");
 const vision = @import("../vision/vision.zig");
 const win32 = @import("../platform/win32.zig");
+const humanizer_mod = @import("../input/humanizer.zig");
 
 pub const supported = win32.supported;
 pub const InputBackend = win32.InputBackend;
@@ -21,6 +22,7 @@ pub const WinDevice = struct {
     window_title_hint: ?[*:0]const u8 = null,
     input_policy: InputPolicy = .{},
     cached_hwnd: ?*anyopaque = null,
+    humanizer: ?*humanizer_mod.SharedHumanizer = null,
 
     pub fn applyInputPolicy(self: *const WinDevice) void {
         if (!supported) return;
@@ -116,12 +118,91 @@ pub const WinDevice = struct {
         return .{ .x = @intFromFloat(cx), .y = @intFromFloat(cy) };
     }
 
+    fn clientSizeOrDefault(h_win: ?*anyopaque) struct { w: i32, h: i32 } {
+        var w: c_int = 1920;
+        var h: c_int = 1080;
+        _ = win32.wni_client_size(h_win, &w, &h);
+        if (w <= 0) w = 1920;
+        if (h <= 0) h = 1080;
+        return .{ .w = w, .h = h };
+    }
+
+    fn execWinMove(h: ?*anyopaque, hum: *humanizer_mod.SharedHumanizer, to_x: i32, to_y: i32, target_w: f64, win_w: i32, win_h: i32, left_down: bool) void {
+        var cur_x: c_int = 0;
+        var cur_y: c_int = 0;
+        const in_client = win32.wni_get_cursor_client(h, &cur_x, &cur_y) != 0;
+        const start = if (in_client) blk: {
+            hum.syncCursor(cur_x, cur_y);
+            break :blk humanizer_mod.Point{ .x = cur_x, .y = cur_y };
+        } else if (hum.lastCursor()) |lc| lc else blk: {
+            const p = hum.pickBlankPoint(win_w, win_h, @as(f64, @floatFromInt(win_h)) / 1080.0);
+            break :blk p;
+        };
+        const plan = hum.planMove(start.x, start.y, to_x, to_y, target_w, win_w, win_h);
+        const ld: c_int = if (left_down) 1 else 0;
+        for (plan.slice()) |s| {
+            _ = win32.wni_mouse_move_raw(h, s.x, s.y, ld);
+            win32.wni_sleep_us(s.dt_us);
+        }
+        hum.recordCursor(to_x, to_y);
+    }
+
     fn tapImpl(ptr: *anyopaque, x: f64, y: f64) dev_mod.CallError!void {
         if (!supported) return error.NotImplemented;
         const self: *WinDevice = @ptrCast(@alignCast(ptr));
         const h = self.findWindow() orelse return error.DeviceUnavailable;
         const p = normToClient(h, x, y);
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                const sz = clientSizeOrDefault(h);
+                const sc = @as(f64, @floatFromInt(sz.h)) / 1080.0;
+                const tgt = hum.sampleTargetPoint(p.x, p.y, 0, 0, sc, true, sz.w, sz.h);
+                if (win32.wni_activate_window(h) == 0) return error.DeviceUnavailable;
+                const pause = hum.maybeMicroPauseUs();
+                if (pause > 0) win32.wni_sleep_us(pause);
+                execWinMove(h, hum, tgt.x, tgt.y, 64.0 * sc, sz.w, sz.h, false);
+                const cp = hum.planClick(false, 1, sc, tgt.x, tgt.y, 0, 0, sz.w, sz.h);
+                for (cp.slice()) |a| {
+                    if (a.pre_us > 0) win32.wni_sleep_us(a.pre_us);
+                    if (win32.wni_mouse_down_raw(h, a.down_x, a.down_y) == 0) return error.DeviceUnavailable;
+                    win32.wni_sleep_us(a.hold_us);
+                    if (a.up_x != a.down_x or a.up_y != a.down_y) {
+                        _ = win32.wni_mouse_move_raw(h, a.up_x, a.up_y, 1);
+                    }
+                    _ = win32.wni_mouse_up_raw(h, a.up_x, a.up_y);
+                    hum.recordCursor(a.up_x, a.up_y);
+                }
+                return;
+            }
+        }
         if (win32.wni_tap(h, p.x, p.y, 1) == 0) return error.DeviceUnavailable;
+    }
+
+    fn execWinSwipe(h: ?*anyopaque, hum: *humanizer_mod.SharedHumanizer, x0: i32, y0: i32, x1: i32, y1: i32, ms: i32, pre_hold_override_ms: i32, end_hold_ms: i32) dev_mod.CallError!void {
+        const sz = clientSizeOrDefault(h);
+        const sc = @as(f64, @floatFromInt(sz.h)) / 1080.0;
+        const plan = hum.planSwipe(x0, y0, x1, y1, .drag_map, ms, end_hold_ms, sc, sz.w, sz.h);
+        if (win32.wni_activate_window(h) == 0) return error.DeviceUnavailable;
+        execWinMove(h, hum, plan.start_x, plan.start_y, 56.0 * sc, sz.w, sz.h, false);
+        if (win32.wni_mouse_down_raw(h, plan.start_x, plan.start_y) == 0) return error.DeviceUnavailable;
+        var last_x = plan.start_x;
+        var last_y = plan.start_y;
+        defer {
+            _ = win32.wni_mouse_up_raw(h, last_x, last_y);
+            hum.recordCursor(last_x, last_y);
+        }
+        if (pre_hold_override_ms > 0) {
+            win32.wni_sleep_us(@as(i64, pre_hold_override_ms) * 1000);
+        } else if (plan.pre_hold_us > 0) {
+            win32.wni_sleep_us(plan.pre_hold_us);
+        }
+        for (plan.steps.slice()) |s| {
+            _ = win32.wni_mouse_move_raw(h, s.x, s.y, 1);
+            last_x = s.x;
+            last_y = s.y;
+            win32.wni_sleep_us(s.dt_us);
+        }
+        if (plan.end_hold_us > 0) win32.wni_sleep_us(plan.end_hold_us);
     }
 
     fn swipeImpl(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, ms: i32) dev_mod.CallError!void {
@@ -130,6 +211,11 @@ pub const WinDevice = struct {
         const h = self.findWindow() orelse return error.DeviceUnavailable;
         const p0 = normToClient(h, x1, y1);
         const p1 = normToClient(h, x2, y2);
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                return execWinSwipe(h, hum, p0.x, p0.y, p1.x, p1.y, @max(0, ms), 0, 0);
+            }
+        }
         if (win32.wni_drag(h, p0.x, p0.y, p1.x, p1.y, @intCast(@max(0, ms)), 0) == 0) return error.DeviceUnavailable;
     }
 
@@ -139,6 +225,25 @@ pub const WinDevice = struct {
         const h = self.findWindow() orelse return error.DeviceUnavailable;
         const p0 = normToClient(h, x1, y1);
         const p1 = normToClient(h, x2, y2);
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                return execWinSwipe(h, hum, p0.x, p0.y, p1.x, p1.y, @max(0, ms), 0, @max(0, hold_ms));
+            }
+        }
+        _ = win32.wni_drag(h, p0.x, p0.y, p1.x, p1.y, @intCast(@max(0, ms)), @intCast(@max(0, hold_ms)));
+    }
+
+    fn dragHoldImpl(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, hold_ms: i32, ms: i32) dev_mod.CallError!void {
+        if (!supported) return error.NotImplemented;
+        const self: *WinDevice = @ptrCast(@alignCast(ptr));
+        const h = self.findWindow() orelse return error.DeviceUnavailable;
+        const p0 = normToClient(h, x1, y1);
+        const p1 = normToClient(h, x2, y2);
+        if (self.humanizer) |hum| {
+            if (hum.isEnabled()) {
+                return execWinSwipe(h, hum, p0.x, p0.y, p1.x, p1.y, @max(0, ms), @max(0, hold_ms), 0);
+            }
+        }
         _ = win32.wni_drag(h, p0.x, p0.y, p1.x, p1.y, @intCast(@max(0, ms)), @intCast(@max(0, hold_ms)));
     }
 
@@ -178,7 +283,13 @@ pub const WinDevice = struct {
             67 => 0x08, // backspace
             else => if (keycode >= 29 and keycode <= 54) (keycode - 29) + 'A' else keycode,
         };
-        if (win32.wni_key_press(h, vk, 30) == 0) return error.DeviceUnavailable;
+        const hold_ms: c_int = if (self.humanizer) |hum| blk: {
+            if (hum.isEnabled()) {
+                break :blk @intCast(@max(@as(u32, 20), hum.planKeyHoldUs() / 1000));
+            }
+            break :blk 30;
+        } else 30;
+        if (win32.wni_key_press(h, vk, hold_ms) == 0) return error.DeviceUnavailable;
     }
 
     fn textImpl(ptr: *anyopaque, s: []const u8) dev_mod.CallError!void {
@@ -220,7 +331,7 @@ pub const WinDevice = struct {
         .tap = tapImpl,
         .swipe = swipeImpl,
         .swipe_hold = swipeHoldImpl,
-        .drag_hold = swipeHoldImpl,
+        .drag_hold = dragHoldImpl,
         .touch_down = downImpl,
         .touch_move = moveImpl,
         .touch_up = upImpl,

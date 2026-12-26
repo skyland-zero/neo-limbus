@@ -7,13 +7,17 @@ import {
   colorSchemePref,
   dataMode,
   hasSavedCred,
+  humanPersona,
   openCredsDialog,
   patchSettings,
   pushToast,
+  rerollHumanPersona,
   savedUser,
   setDataMode,
+  setHumanInputEnabled,
+  setHumanInputPreset,
 } from "../store";
-import type { ColorSchemePref, DataMode, LanguagePref } from "../types";
+import type { ColorSchemePref, DataMode, HumanInputPreset, LanguagePref } from "../types";
 import {
   ActionButton,
   FieldInput,
@@ -201,6 +205,53 @@ export function SettingsPage() {
                 checked={appSettings().autostart}
                 onChange={(v) => patchSettings({ autostart: v })}
               />
+            </View>
+          </SectionBlock>
+
+          <SectionBlock>
+            <Text class="text-[14px] font-semibold text-foreground">拟人化输入</Text>
+            <View class={GROUP_CARD_CLASS}>
+              <SwitchRow
+                label="启用拟人化滑动与点击"
+                subtitle="同时作用于 Windows 窗口输入与 MuMu 模拟器触摸；每次启动自动随机全新手部特征"
+                grouped
+                checked={appSettings().humanInputEnabled}
+                onChange={(v) => setHumanInputEnabled(v)}
+              />
+              <SettingRow
+                label="手速档位"
+                subtitle={
+                  appSettings().humanInputEnabled
+                    ? "偏快档贴近熟练玩家手速，兼顾效率与自然轨迹"
+                    : "已关闭拟人化，当前按原始直线与固定节奏执行"
+                }
+                grouped
+                divider
+              >
+                <SegmentedPills
+                  items={[
+                    { value: "fast", label: "偏快" },
+                    { value: "balanced", label: "均衡" },
+                    { value: "relaxed", label: "舒缓" },
+                  ]}
+                  value={appSettings().humanInputPreset}
+                  onChange={(v) => setHumanInputPreset(v as HumanInputPreset)}
+                />
+              </SettingRow>
+              <SettingRow
+                label="当前手部画像"
+                subtitle={`#${humanPersona().id} · 手速 ×${humanPersona().speedFactor.toFixed(2)} · 弧偏 ${humanPersona().arcBias >= 0 ? "+" : ""}${humanPersona().arcBias.toFixed(2)} · 按住 ${humanPersona().clickHoldMeanMs.toFixed(1)}ms · 微颤 ${humanPersona().tremorFreqHz.toFixed(1)}Hz · ${humanPersona().sampleHz}Hz`}
+                grouped
+                divider
+              >
+                <ActionButton
+                  testID="reroll-human-persona-btn"
+                  label="重新随机手部特征"
+                  size="xs"
+                  variant="secondary"
+                  onPress={rerollHumanPersona}
+                />
+              </SettingRow>
             </View>
           </SectionBlock>
         </If>

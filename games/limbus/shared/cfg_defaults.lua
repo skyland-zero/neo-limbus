@@ -405,27 +405,22 @@ M._en_hard = {
 }
 M.theme_list = { preferred_thresholds = 0, _cache = {} }
 
-local function build_ordered_dict(tbl)
-  local g_py = rawget(_G, "py")
-  if type(g_py) == "table" and type(g_py.dict) == "function" then
-    return g_py.dict(tbl)
-  end
-  if type(require) == "function" then
-    local ok_py, py = pcall(require, "py_runtime")
-    if ok_py and type(py) == "table" and type(py.dict) == "function" then
-      return py.dict(tbl)
-    end
-  end
-  local out = { __order = {} }
-  if type(tbl) == "table" then
-    for k, v in pairs(tbl) do
-      if k ~= "__kt" and k ~= "__order" then
-        out.__order[#out.__order + 1] = k
-        out[k] = v
+local function new_pack_list()
+  return { weights = {}, entries = {} }
+end
+
+local function set_pack_entry(dst, k, v)
+  if dst.weights[k] == nil then
+    dst.entries[#dst.entries + 1] = { k, v }
+  else
+    for i = 1, #dst.entries do
+      if dst.entries[i][1] == k then
+        dst.entries[i][2] = v
+        break
       end
     end
   end
-  return out
+  dst.weights[k] = v
 end
 
 local function merge_pack_entries(dst, src)
@@ -433,31 +428,13 @@ local function merge_pack_entries(dst, src)
   if src[1] ~= nil and type(src[1]) == "table" then
     for _, pair in ipairs(src) do
       if type(pair) == "table" and pair[1] ~= nil then
-        local k = pair[1]
-        local v = pair[2]
-        if type(dst) == "table" and dst.__order ~= nil then
-          local exists = false
-          for _, ek in ipairs(dst.__order) do
-            if ek == k then exists = true; break end
-          end
-          if not exists then dst.__order[#dst.__order + 1] = k end
-        end
-        dst[k] = v
+        set_pack_entry(dst, pair[1], pair[2])
       end
     end
     return
   end
   for k, v in pairs(src) do
-    if k ~= "__kt" and k ~= "__order" then
-      if type(dst) == "table" and dst.__order ~= nil then
-        local exists = false
-        for _, ek in ipairs(dst.__order) do
-          if ek == k then exists = true; break end
-        end
-        if not exists then dst.__order[#dst.__order + 1] = k end
-      end
-      dst[k] = v
-    end
+    set_pack_entry(dst, k, v)
   end
 end
 
@@ -476,8 +453,6 @@ function M.theme_list.get_effective_theme_pack_list(hard_mode, language, team_nu
       if ok and type(cfg_tbl) == "table" then
         remote = cfg_tbl
         M.theme_list._cache[cache_key] = remote
-      else
-        M.theme_list._cache[cache_key] = false
       end
     end
   end
@@ -488,17 +463,17 @@ function M.theme_list.get_effective_theme_pack_list(hard_mode, language, team_nu
     local norm_sec = (language == "zh_cn") and remote.theme_pack_list_cn or remote.theme_pack_list
     local hard_sec = (language == "zh_cn") and remote.theme_pack_list_hard_cn or remote.theme_pack_list_hard
     if type(norm_sec) == "table" or type(hard_sec) == "table" then
-      local out = build_ordered_dict({})
+      local out = new_pack_list()
       merge_pack_entries(out, norm_sec)
       if hard_mode then
         merge_pack_entries(out, hard_sec)
       end
-      if next(out) ~= nil then
+      if #out.entries > 0 then
         return out
       end
     end
   end
-  local out = build_ordered_dict({})
+  local out = new_pack_list()
   local norm_tbl = (language == "zh_cn") and M._zh_normal or M._en_normal
   merge_pack_entries(out, norm_tbl)
   if hard_mode then

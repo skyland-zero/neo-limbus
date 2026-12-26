@@ -863,4 +863,72 @@ int ocv_resize_gray(const unsigned char* src, int sw, int sh,
     } catch (...) { return 3; }
 }
 
+// 32F Gaussian blur (sigma=0 -> OpenCV auto sigma) for float edge maps.
+int ocv_gaussian_blur_f32(const float* src, int w, int h,
+                          float* dst, int ksize, double sigma) {
+    try {
+        if (!src || !dst || w <= 0 || h <= 0 || ksize <= 0) return 1;
+        cv::Mat s(h, w, CV_32FC1, const_cast<float*>(src));
+        cv::Mat d(h, w, CV_32FC1, dst);
+        cv::GaussianBlur(s, d, cv::Size(ksize, ksize), sigma);
+        return 0;
+    } catch (...) { return 3; }
+}
+
+// 32F INTER_AREA resize (Schemacraft scales edge templates with cv2.INTER_AREA).
+int ocv_resize_f32_area(const float* src, int sw, int sh,
+                        float* dst, int dw, int dh) {
+    try {
+        if (!src || !dst || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return 1;
+        cv::Mat s(sh, sw, CV_32FC1, const_cast<float*>(src));
+        cv::Mat d(dh, dw, CV_32FC1, dst);
+        cv::resize(s, d, d.size(), 0, 0, cv::INTER_AREA);
+        return 0;
+    } catch (...) { return 3; }
+}
+
+// 32F TM_CCOEFF_NORMED single best match (zero-copy, skip NaN/Inf).
+int ocv_ccoeff_match_gray_f32(const float* gray, int w, int h,
+                              const float* t_gray, int tw, int th,
+                              int rx, int ry, int rw, int rh,
+                              double* outScore, int* outX, int* outY) {
+    try {
+        if (!gray || !t_gray || !outScore || !outX || !outY || w <= 0 || h <= 0) return 1;
+        if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
+        cv::Mat g(h, w, CV_32FC1, const_cast<float*>(gray));
+        cv::Mat roi = g(cv::Rect(rx, ry, rw, rh));
+        cv::Mat tmpl(th, tw, CV_32FC1, const_cast<float*>(t_gray));
+        cv::Mat result = borrowResultMat(rw, rh, tw, th);
+        cv::matchTemplate(roi, tmpl, result, cv::TM_CCOEFF_NORMED);
+        return findMaxFinite(result, rx, ry, outScore, outX, outY);
+    } catch (...) {
+        return 3;
+    }
+}
+
+// 32F TM_CCOEFF_NORMED multi-target with Euclidean min_dist NMS (>= threshold).
+int ocv_ccoeff_match_all_gray_f32(const float* gray, int w, int h,
+                                  const float* t_gray, int tw, int th,
+                                  int rx, int ry, int rw, int rh,
+                                  double threshold, double min_dist, int max_count,
+                                  double* outScores, int* outX, int* outY, int* outCount) {
+    try {
+        if (outCount) *outCount = 0;
+        if (!gray || !t_gray || !outCount || w <= 0 || h <= 0) return 1;
+        if (max_count < 0 || max_count > 512 || min_dist < 0) return 2;
+        if (max_count > 0 && (!outScores || !outX || !outY)) return 1;
+        if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
+        if (max_count == 0) return 0;
+        cv::Mat g(h, w, CV_32FC1, const_cast<float*>(gray));
+        cv::Mat roi = g(cv::Rect(rx, ry, rw, rh));
+        cv::Mat tmpl(th, tw, CV_32FC1, const_cast<float*>(t_gray));
+        cv::Mat result = borrowResultMat(rw, rh, tw, th);
+        cv::matchTemplate(roi, tmpl, result, cv::TM_CCOEFF_NORMED);
+        return ccoeffSelectNms(result, rx, ry, threshold, min_dist, max_count, outScores, outX, outY, outCount);
+    } catch (...) {
+        if (outCount) *outCount = 0;
+        return 3;
+    }
+}
+
 }  // extern "C"

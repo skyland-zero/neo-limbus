@@ -8,3 +8,5 @@ __pycache__/
 debug/
 logs/
 *.log
+
+third_party/opencv-shim/work/

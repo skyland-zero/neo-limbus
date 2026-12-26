@@ -16,7 +16,8 @@ return runner.make({
         -- launch a second Steam instance.
         local ok, err = pcall(mod.kill_game)
         if not ok then
-            require("aalc_auto").log_obj.warning("重启游戏：关闭游戏失败 " .. tostring(err))
+            if require("limbus_util").is_cancel(err) then error(err, 0) end
+            require("limbus_auto").log_obj.warning("重启游戏：关闭游戏失败 " .. tostring(err))
         end
         mod.restart_game()
         if _sts and _sts.Auto then

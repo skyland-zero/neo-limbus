@@ -18,7 +18,7 @@ return runner.make({
         end
         back_init_menu.back_init_menu()
         if claim_missions or claim_rewards then
-            if not get_prize.get_pass_prize({ __py_kw = true, claim_missions = claim_missions, claim_rewards = claim_rewards }) then
+            if not get_prize.get_pass_prize({ claim_missions = claim_missions, claim_rewards = claim_rewards }) then
                 return false
             end
             back_init_menu.back_init_menu()

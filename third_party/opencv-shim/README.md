@@ -73,6 +73,17 @@ int   ocv_resize_flipped(const unsigned char* rgba, int w, int h,
 int   ocv_crop(const unsigned char* rgba, int w, int h,
                int x, int y, int cw, int ch, unsigned char* out);
 void  ocv_destroy(void* handle);
+int   ocv_gaussian_blur_f32(const float* src, int w, int h, float* dst, int ksize, double sigma);
+int   ocv_resize_f32_area(const float* src, int sw, int sh, float* dst, int dw, int dh);
+int   ocv_ccoeff_match_gray_f32(const float* gray, int w, int h,
+                                const float* tmpl, int tw, int th,
+                                int rx, int ry, int rw, int rh,
+                                double* outScore, int* outX, int* outY);
+int   ocv_ccoeff_match_all_gray_f32(const float* gray, int w, int h,
+                                    const float* tmpl, int tw, int th,
+                                    int rx, int ry, int rw, int rh,
+                                    double threshold, double min_dist, int max_count,
+                                    double* outScores, int* outX, int* outY, int* outCount);
 ```
 
 - `ocv_create` 内部把帧转 RGB 并持有副本；`threads=0` 用 OpenCV 默认线程数；
@@ -95,6 +106,7 @@ void  ocv_destroy(void* handle);
   最小值（2026-12-13 在官方版与裁剪版双双复现，处理方式同 MaaFramework）；
 - `ocv_resize` 是 4 通道 RGBA `INTER_CUBIC`（与 FGO-py `cv2.resize` 同口径）；
 - `ocv_crop` 是 4 通道 RGBA 矩形裁剪（调用方保证区域在界内）；
+- `*_f32` 导出（`ocv_gaussian_blur_f32` / `ocv_resize_f32_area` / `ocv_ccoeff_match_gray_f32` / `ocv_ccoeff_match_all_gray_f32`）供 Schemacraft 浮点边缘模板匹配使用；`limbus_engine` 通过 `GetProcAddress` 可选绑定，旧 DLL 缺符号时退回 u8 路径；
 - `framework/vision/opencv_shim.zig` 对 v2/v3/v4/v5/v7 符号做**可选绑定**，旧 DLL 缺符号时调用方走旧 shim 入口或返回不可用（缺缩放/裁剪 API 即失败，不回到纯 Zig）。
 
 ## 构建开关

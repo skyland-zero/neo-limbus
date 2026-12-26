@@ -1,0 +1,480 @@
+-- mirror/claim.lua: post-run mirror reward claiming and timing summary.
+
+local auto_mod = require("limbus_auto")
+local Auto = auto_mod.Auto
+local log = auto_mod.log_obj
+local util = require("limbus_util")
+local cfg_mod = require("limbus_cfg")
+local cfg = cfg_mod.cfg
+local core = require("mirror.core")
+
+local M = {}
+
+local function call_retry()
+    return util.mod("retry").retry()
+end
+
+local function crop_current_frame(bbox)
+    local img = Auto.screen_img()
+    local ok, cropped = pcall(function()
+        return img:crop(bbox)
+    end)
+    if ok and type(cropped) == "table" then
+        return cropped
+    end
+    if type(Auto.img_crop) == "function" then
+        return Auto.img_crop(img, bbox)
+    end
+    if type(Auto.crop_screen) == "function" then
+        return Auto.crop_screen(bbox)
+    end
+    error("cannot crop screenshot", 0)
+end
+
+-- Upstream-style formatting for the team history debug log.
+local function format_value(v)
+    if type(v) == "table" then
+        local parts = {}
+        for i = 1, #v do
+            parts[i] = format_value(v[i])
+        end
+        return "[" .. table.concat(parts, ", ") .. "]"
+    end
+    if type(v) == "string" then
+        return "'" .. v .. "'"
+    end
+    if type(v) == "boolean" then
+        return tostring(v)
+    end
+    if type(v) == "number" then
+        if v == math.floor(v) and math.abs(v) < 1e15 then
+            return string.format("%.0f", v)
+        end
+        return tostring(v)
+    end
+    if v == nil then
+        return "nil"
+    end
+    return tostring(v)
+end
+
+local function format_float(x)
+    x = tonumber(x) or 0
+    if x == math.floor(x) and math.abs(x) < 1e15 then
+        return string.format("%.1f", x)
+    end
+    return tostring(x)
+end
+
+local function format_float_list(list)
+    local parts = {}
+    for i = 1, #(list or {}) do
+        parts[i] = format_float(list[i])
+    end
+    return "[" .. table.concat(parts, ", ") .. "]"
+end
+
+local function format_history(history, order)
+    local parts = {}
+    for _, k in ipairs(order) do
+        local v = history[k]
+        if v ~= nil then
+            local vs
+            if k == "total_mirror_time_hard" or k == "total_mirror_time_normal" then
+                vs = format_float_list(v)
+            else
+                vs = format_value(v)
+            end
+            parts[#parts + 1] = "'" .. k .. "': " .. vs
+        end
+    end
+    return "{" .. table.concat(parts, ", ") .. "}"
+end
+
+local function _run_reward_phase(self, run_start_time)
+    log.info("开始进行镜牢奖励领取")
+
+    if self.bequest_from_the_previous_game then
+        self:get_reward_in_road()
+    end
+
+    local main_loop_count = 20
+    Auto.set_model("clam")
+    local failed = nil
+
+    local function reward_step()
+        -- 自动截图
+        if Auto.take_screenshot() == nil then
+            Auto.mouse_to_blank()
+            return "continue"
+        end
+        if Auto.find_element("base/waiting_assets.png")
+            or Auto.find_element("base/waiting_2_assets.png") then
+            return "continue"
+        end
+        if (not Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png"))
+            and failed == nil
+            and cfg.floor_3_exit == false then
+            failed = true
+        end
+        if Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png")
+            or Auto.find_element("mirror/claim_reward/clear_assets.png") then
+            failed = false
+            log.debug("镜牢完成度100%，能够正常领取奖励")
+        end
+        -- 如果回到主界面，退出循环
+        if Auto.find_element("home/drive_assets.png") then
+            return "break"
+        end
+        if Auto.click_element("battle/battle_finish_confirm_assets.png") then
+            return "continue"
+        end
+        if Auto.click_element("mirror/claim_reward/rewards_acquired_assets.png") then
+            return "continue"
+        end
+        if Auto.click_element("mirror/claim_reward/claim_rewards_confirm_assets.png", {
+            threshold = 0.75,
+            model = "clam",
+            take_screenshot = true,
+        }) then
+            return "continue"
+        end
+        if failed then
+            Auto.mouse_click_blank()
+            Auto.sleep(0.5)
+            local complete_mirror_bbox = Auto.get_bbox("mirror/claim_reward/complete_mirror_100%_assets.png")
+            if Auto.find_text_element("100", complete_mirror_bbox) then
+                failed = false
+                return "continue"
+            end
+            if Auto.click_element("mirror/claim_reward/claim_rewards_assets.png") then
+                Auto.sleep(1)
+            end
+            if Auto.click_element("mirror/claim_reward/claim_forfeit_assets.png", {
+                model = "normal",
+                take_screenshot = true,
+            }) then
+                return "continue"
+            end
+        else
+            if self.hard_reward_eligible and cfg.save_rewards then
+                Auto.click_element("mirror/claim_reward/claim_rewards_assets.png")
+                Auto.sleep(1)
+                local pos = Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png", {
+                    take_screenshot = true,
+                })
+                if pos then
+                    Auto.mouse_click({ pos[1] - 300 * (cfg.set_win_size / 1440), pos[2] })
+                    Auto.sleep(1)
+                end
+                return "continue"
+            elseif Auto.click_element("mirror/claim_reward/claim_rewards_assets.png") then
+                Auto.sleep(1)
+                if cfg.no_weekly_bonuses then
+                    local bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
+                        find_type = "image_with_multiple_targets",
+                        take_screenshot = true,
+                    }) or {}
+                    if #bonuses >= 1 then
+                        local n = #bonuses
+                        for _ = 1, n do
+                            local position = table.remove(bonuses)
+                            Auto.mouse_click({ position[1], position[2] })
+                        end
+                    end
+                end
+                if cfg.hard_mirror_single_bonuses then
+                    log.debug("开启了困牢单次领取奖励，如果存在多次奖励，则将单次领取")
+                    Auto.sleep(1)
+                    local bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
+                        find_type = "image_with_multiple_targets",
+                        take_screenshot = true,
+                    }) or {}
+                    bonuses = util.sorted(bonuses, function(x)
+                        return x[1]
+                    end)
+                    if #bonuses > 1 then
+                        local n = #bonuses - 1
+                        for _ = 1, n do
+                            if #bonuses <= 1 then
+                                break
+                            end
+                            local position = bonuses[#bonuses]
+                            Auto.mouse_click({ position[1], position[2] })
+                            Auto.sleep(0.5)
+                            bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
+                                find_type = "image_with_multiple_targets",
+                                take_screenshot = true,
+                            }) or {}
+                            bonuses = util.sorted(bonuses, function(x)
+                                return x[1]
+                            end)
+                        end
+                    end
+                end
+
+                Auto.take_screenshot()
+                local coins_bbox = Auto.get_bbox("mirror/claim_reward/coins_bbox.png")
+                for _ = 1, 5 do
+                    local ok, res = pcall(function()
+                        if coins_bbox == nil then
+                            error("coins_bbox is nil", 0)
+                        end
+                        local sc = crop_current_frame(coins_bbox)
+                        local result = Auto.ocr_img(sc)
+                        local txts = (result and result.txts) or {}
+                        local joined = {}
+                        for i = 1, #txts do
+                            joined[i] = tostring(txts[i])
+                        end
+                        local ocr_result = string.lower(table.concat(joined))
+                        if string.find(ocr_result, "x", 1, true) then
+                            local parts = util.split(ocr_result, "x")
+                            self.pass_coins = util.to_int(parts[#parts])
+                            return true
+                        end
+                        return false
+                    end)
+                    if not ok then
+                        if util.is_cancel(res) then
+                            error(res, 0)
+                        end
+                    elseif res == true then
+                        break
+                    end
+                end
+                if self.pass_coins == nil then
+                    for _ = 1, 5 do
+                        local ok, res = pcall(function()
+                            local scale = cfg.set_win_size / 1440
+                            local coins_pos = Auto.find_element("mirror/claim_reward/coins.png")
+                            if coins_pos then
+                                local cbbox = {
+                                    coins_pos[1],
+                                    coins_pos[2] - 40 * scale,
+                                    coins_pos[1] + 100 * scale,
+                                    coins_pos[2] + 40 * scale,
+                                }
+                                local sc = crop_current_frame(cbbox)
+                                local result = Auto.ocr_img(sc)
+                                local txts = (result and result.txts) or {}
+                                local joined = {}
+                                for i = 1, #txts do
+                                    joined[i] = tostring(txts[i])
+                                end
+                                local ocr_result = string.lower(table.concat(joined))
+                                if string.find(ocr_result, "x", 1, true) then
+                                    local parts = util.split(ocr_result, "x")
+                                    self.pass_coins = util.to_int(parts[#parts])
+                                    return true
+                                end
+                            end
+                            return false
+                        end)
+                        if not ok then
+                            if util.is_cancel(res) then
+                                error(res, 0)
+                            end
+                        elseif res == true then
+                            break
+                        end
+                    end
+                end
+                if self.pass_coins ~= nil and self.pass_coins ~= 0 then
+                    log.info("本次镜牢领取" .. tostring(self.pass_coins) .. "个通行证经验")
+                else
+                    log.warning("无法识别通行证经验数量，可能是UI发生变化")
+                end
+                if Auto.click_element("mirror/claim_reward/use_enkephalin_assets.png", {
+                    take_screenshot = true,
+                }) then
+                    Auto.sleep(1)
+                end
+                call_retry()
+                return "continue"
+            end
+        end
+        if Auto.click_element("mirror/claim_reward/use_enkephalin_assets.png", { threshold = 0.75 }) then -- 降低识别阈值
+            Auto.sleep(1)
+            return "continue"
+        end
+        -- 处理周年活动弹出的窗口
+        if Auto.click_element("home/close_anniversary_event_assets.png") then
+            return "continue"
+        end
+        call_retry()
+        main_loop_count = main_loop_count - 1
+        if main_loop_count % 3 == 0 then
+            log.debug("镜牢奖励识别次数剩余" .. tostring(main_loop_count) .. "次")
+        end
+        if main_loop_count < 10 then
+            Auto.set_model("normal")
+            Auto.mouse_to_blank({ move_back = false })
+            log.debug("识别模式切换到正常模式")
+        end
+        if main_loop_count < 5 then
+            Auto.set_model("aggressive")
+            log.debug("识别模式切换到激进模式")
+        end
+        if main_loop_count < 0 then
+            error(core.cannotOperateGameError("镜牢奖励领取出错,请手动操作重试"), 0)
+        end
+        return nil
+    end
+
+    while not self.bequest_from_the_previous_game do
+        local action = reward_step()
+        if action == "break" then
+            break
+        end
+    end
+
+    if failed then
+        return false
+    end
+    -- 计时结束
+    local end_time = Auto.wall_s()
+    local elapsed_time = end_time - run_start_time
+
+    if self.theme_pack_timing_start_count == 5 then -- 五层都从卡包页开始计时，才更新完整一轮的耗时历史。
+        local cfg_config = cfg.config or cfg
+        local teams = cfg_config.teams
+        local team = teams and teams[tostring(self.team_order)]
+        local team_history = {}
+        local history_order = {}
+        local history_seen = {}
+        local function set_history(key, value)
+            if not history_seen[key] then
+                history_seen[key] = true
+                history_order[#history_order + 1] = key
+            end
+            team_history[key] = value
+        end
+        local team_present = type(team) == "table" and next(team) ~= nil
+        if team_present then
+            set_history("total_mirror_time_hard", team.total_mirror_time_hard)
+            set_history("mirror_hard_count", team.mirror_hard_count)
+            set_history("total_mirror_time_normal", team.total_mirror_time_normal)
+            set_history("mirror_normal_count", team.mirror_normal_count)
+        end
+
+        local function calculate_time(time_list, elapsed, count)
+            -- 计算新的平均时间
+            local total_avr = 0
+            if time_list and #time_list > 0 then
+                total_avr = time_list[1]
+            end
+            local last_five = 0
+            if time_list and #time_list > 1 then
+                last_five = time_list[2]
+            end
+            local last_ten = 0
+            if time_list and #time_list > 2 then
+                last_ten = time_list[3]
+            end
+
+            local total_time = total_avr * count + elapsed
+            local total_five = last_five * math.min(count, 4) + elapsed
+            local total_ten = last_ten * math.min(count, 9) + elapsed
+
+            total_avr = total_time / (count + 1)
+            last_five = total_five / math.min(count + 1, 5)
+            last_ten = total_ten / math.min(count + 1, 10)
+            return { total_avr, last_five, last_ten }
+        end
+
+        if self.hard_reward_eligible then
+            local team_total_battle_time_hard = team_history.total_mirror_time_hard
+            if team_total_battle_time_hard == nil then
+                team_total_battle_time_hard = { 0.0, 0.0, 0.0 }
+            end
+            local team_total_battle_count = team_history.mirror_hard_count
+            if team_total_battle_count == nil then
+                team_total_battle_count = 0
+            end
+            set_history(
+                "total_mirror_time_hard",
+                calculate_time(team_total_battle_time_hard, elapsed_time, team_total_battle_count)
+            )
+            team_total_battle_count = team_total_battle_count + 1
+            set_history("mirror_hard_count", team_total_battle_count)
+        else
+            local team_total_battle_time_normal = team_history.total_mirror_time_normal
+            if team_total_battle_time_normal == nil then
+                team_total_battle_time_normal = { 0.0, 0.0, 0.0 }
+            end
+            local team_total_battle_count = team_history.mirror_normal_count
+            if team_total_battle_count == nil then
+                team_total_battle_count = 0
+            end
+            set_history(
+                "total_mirror_time_normal",
+                calculate_time(team_total_battle_time_normal, elapsed_time, team_total_battle_count)
+            )
+            team_total_battle_count = team_total_battle_count + 1
+            set_history("mirror_normal_count", team_total_battle_count)
+        end
+        if team_present then
+            local v = team_history.total_mirror_time_hard
+            if v == nil then
+                v = { 0.0, 0.0, 0.0 }
+            end
+            team.total_mirror_time_hard = v
+            local c = team_history.mirror_hard_count
+            if c == nil then
+                c = 0
+            end
+            team.mirror_hard_count = c
+            v = team_history.total_mirror_time_normal
+            if v == nil then
+                v = { 0.0, 0.0, 0.0 }
+            end
+            team.total_mirror_time_normal = v
+            c = team_history.mirror_normal_count
+            if c == nil then
+                c = 0
+            end
+            team.mirror_normal_count = c
+        else
+            log.warning("无法找到编队" .. tostring(self.team_number) .. "的历史记录，无法更新数据")
+        end
+        log.debug(format_history(team_history, history_order))
+    end
+
+    -- 从领奖页中途启动时，同样输出启动后这一段不完整的耗时。
+    if self.current_floor_start_time == nil then
+        self.current_floor_start_time = run_start_time
+    end
+    self:_log_floor_time(end_time, self.floor)
+
+    -- 输出战斗总时间
+    core.to_log_with_time("此次镜牢在战斗", self.battle_total_time)
+
+    -- 输出事件总时间
+    log.info("此次镜牢走的事件次数" .. tostring(self.event_times))
+    -- 输出事件总时间
+    core.to_log_with_time("此次镜牢在事件", self.event_total_time)
+
+    -- 输出商店总时间
+    core.to_log_with_time("此次镜牢中在商店", self.shop_total_time)
+
+    -- 输出寻路总时间
+    core.to_log_with_time("此次镜牢中在寻路", self.find_road_total_time)
+
+    -- debug输出时间
+    log.debug(
+        "战斗时间:" .. tostring(self.battle_total_time)
+        .. " 事件时间:" .. tostring(self.event_total_time)
+        .. " 商店时间:" .. tostring(self.shop_total_time)
+        .. " 寻路时间:" .. tostring(self.find_road_total_time)
+        .. " 总时间:" .. tostring(elapsed_time)
+    )
+
+    -- 输出镜牢总时间
+    core.to_log_with_time("此次镜牢使用" .. tostring(self.system) .. "体系队伍", elapsed_time)
+
+    return true
+end
+M._run_reward_phase = _run_reward_phase
+
+return M

@@ -3,13 +3,13 @@
 const std = @import("std");
 const automation = @import("neo_automation");
 const WinDevice = automation.device_win.WinDevice;
-const aalc_mod = @import("core/aalc_engine.zig");
+const limbus_engine_mod = @import("core/limbus_engine.zig");
 const lua_engine = @import("core/lua_engine.zig");
 pub const template_pack = @import("core/template_pack.zig");
 pub const enemy_skill_detector = @import("core/enemy_skill_detector.zig");
 
 pub const device_win = automation.device_win;
-pub const aalc = aalc_mod;
+pub const engine = limbus_engine_mod;
 pub const runner = lua_engine;
 
 pub const default_exe: [*:0]const u8 = "LimbusCompany.exe";
@@ -26,7 +26,7 @@ pub const GameRuntime = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     device: *WinDevice,
-    limbus_engine: *aalc_mod.Engine,
+    limbus_engine: *limbus_engine_mod.Engine,
     game_dir: []u8,
     lua_root: []u8,
     task_ctx: ?*automation.context.Context = null,
@@ -44,7 +44,7 @@ pub const GameRuntime = struct {
             .input_policy = input_policy,
         };
 
-        const lim_eng = try aalc_mod.Engine.init(allocator, io, image_root, ocr_dir);
+        const lim_eng = try limbus_engine_mod.Engine.init(allocator, io, image_root, ocr_dir);
         errdefer lim_eng.deinit();
 
         self.* = .{
@@ -92,6 +92,8 @@ pub fn installWithRuntime(host: *automation.GameHost, rt: *GameRuntime) void {
     const eng = host.engine;
     eng.custom_device = rt.device.asDevice();
     eng.setLuaTasksDir(rt.game_dir);
+    rt.device.humanizer = eng.humanizer;
+    rt.limbus_engine.setHumanizer(eng.humanizer);
     rt.device.applyInputPolicy();
 
     const defs = lua_engine.scanTaskDefs(rt.allocator, rt.io, rt.game_dir) catch return;

@@ -667,6 +667,34 @@ fn handleRequest(
             return keep_alive;
         };
         jsonResponse(req, .ok, "{\"ok\":true}\n", keep_alive);
+    } else if (method == .GET and std.mem.eql(u8, path, api.input_humanizer_route)) {
+        const body = ctx.cfg.engine.humanizerJson(alloc) catch {
+            respondError(req, alloc, .internal_server_error, "拟人化状态读取失败", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(body);
+        jsonResponse(req, .ok, body, keep_alive);
+    } else if (method == .POST and std.mem.eql(u8, path, api.input_humanizer_route)) {
+        const body = readRequestBody(req, alloc) catch |err| {
+            const st: std.http.Status = if (err == error.PayloadTooLarge) .payload_too_large else .bad_request;
+            respondError(req, alloc, st, if (err == error.PayloadTooLarge) "请求体过大" else "请求体读取失败", false);
+            return false;
+        };
+        defer alloc.free(body);
+        const resp = ctx.cfg.engine.setHumanizerJson(body, alloc) catch |err| {
+            const st: std.http.Status = if (err == error.InvalidArgument) .bad_request else .internal_server_error;
+            respondError(req, alloc, st, if (err == error.InvalidArgument) "拟人化配置必须是 JSON 对象" else "拟人化配置更新失败", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(resp);
+        jsonResponse(req, .ok, resp, keep_alive);
+    } else if (method == .POST and std.mem.eql(u8, path, api.input_humanizer_reroll_route)) {
+        const resp = ctx.cfg.engine.rerollHumanizerJson(alloc) catch {
+            respondError(req, alloc, .internal_server_error, "重摇手部画像失败", keep_alive);
+            return keep_alive;
+        };
+        defer alloc.free(resp);
+        jsonResponse(req, .ok, resp, keep_alive);
     } else if (method == .GET and std.mem.eql(u8, path, api.scheduler_route)) {
         const body = ctx.cfg.engine.schedulerJson(alloc) catch {
             respondError(req, alloc, .internal_server_error, "排程状态读取失败", keep_alive);
@@ -981,6 +1009,8 @@ fn isKnownCoreRoute(path: []const u8) bool {
         std.mem.eql(u8, path, api.task_start_route) or
         std.mem.eql(u8, path, api.task_stop_route) or
         std.mem.eql(u8, path, api.ui_settings_route) or
+        std.mem.eql(u8, path, api.input_humanizer_route) or
+        std.mem.eql(u8, path, api.input_humanizer_reroll_route) or
         std.mem.eql(u8, path, api.scheduler_route) or
         std.mem.eql(u8, path, api.scheduler_job_route) or
         std.mem.eql(u8, path, api.scheduler_delete_route) or

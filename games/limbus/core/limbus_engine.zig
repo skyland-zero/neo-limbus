@@ -1,7 +1,7 @@
 //! AALC-compatible template/OCR/color matching and input engine for Limbus Company.
 //!
 //! Implements the matching semantics of KIYI671/AhabAssistantLimbusCompany
-//! (`module/automation/automation.py`, `utils/image_utils.py`, `utils/path_manager.py`):
+//! (`module/automation/automation`, `utils/image_utils`, `utils/path_manager`):
 //! - Template canvas is 2560x1440; gray-scaled by client_height/1440.
 //! - `*_assets.png` templates carry their screen location as a black-canvas bbox:
 //!   non-zero bbox is cropped and searched with +/-30px (`clam`) or +/-100px (`normal`)
@@ -29,10 +29,25 @@ const stb_mod = automation.stb;
 const ocr_mod = automation.ocr;
 const ort_mod = automation.ort;
 const win32 = automation.win32;
+const humanizer_mod = automation.humanizer;
 const template_pack = @import("template_pack.zig");
+const device_mumu = automation.device_mumu;
+const device_adb = automation.device_adb;
+const device_mod = automation.device;
+const feature_match = @import("feature_match.zig");
 
 const window_class_hint: [*:0]const u8 = "UnityWndClass";
 const window_title_hint: [*:0]const u8 = "LimbusCompany";
+const game_package_name = "com.ProjectMoon.LimbusCompany";
+
+var rng_state: u64 = 0x9E3779B97F4A7C15;
+fn randBelow(bound: u32) u32 {
+    rng_state ^= @as(u64, @intCast(GetTickCount64())) *% 0x9E3779B97F4A7C15;
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 7;
+    rng_state ^= rng_state << 17;
+    return @intCast((rng_state >> 32) % bound);
+}
 
 extern fn LoadLibraryExW(lpLibFileName: [*:0]const u16, hFile: ?*anyopaque, dwFlags: u32) ?*anyopaque;
 extern fn GetModuleHandleW(lpModuleName: [*:0]const u16) ?*anyopaque;
@@ -40,6 +55,10 @@ extern fn GetProcAddress(hModule: *anyopaque, lpProcName: [*:0]const u8) usize;
 
 const FnCcMatchGray = *const fn ([*]const u8, c_int, c_int, [*]const u8, c_int, c_int, c_int, c_int, c_int, c_int, *f64, *c_int, *c_int) callconv(.c) c_int;
 const FnCcMatchAllGray = *const fn ([*]const u8, c_int, c_int, [*]const u8, c_int, c_int, c_int, c_int, c_int, c_int, f64, f64, c_int, [*]f64, [*]c_int, [*]c_int, *c_int) callconv(.c) c_int;
+const FnCcMatchGrayF32 = *const fn ([*]const f32, c_int, c_int, [*]const f32, c_int, c_int, c_int, c_int, c_int, c_int, *f64, *c_int, *c_int) callconv(.c) c_int;
+const FnCcMatchAllGrayF32 = *const fn ([*]const f32, c_int, c_int, [*]const f32, c_int, c_int, c_int, c_int, c_int, c_int, f64, f64, c_int, [*]f64, [*]c_int, [*]c_int, *c_int) callconv(.c) c_int;
+const FnGaussianBlurF32 = *const fn ([*]const f32, c_int, c_int, [*]f32, c_int, f64) callconv(.c) c_int;
+const FnResizeF32Area = *const fn ([*]const f32, c_int, c_int, [*]f32, c_int, c_int) callconv(.c) c_int;
 const FnRedRegionsBgra = *const fn ([*]const u8, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int, c_int, f64, f64, c_int, c_int, c_int, [*]f64, [*]f64, [*]f64, *c_int) callconv(.c) c_int;
 const FnToGray = *const fn ([*]const u8, c_int, c_int, [*]u8) callconv(.c) c_int;
 const FnResizeGray = *const fn ([*]const u8, c_int, c_int, [*]u8, c_int, c_int) callconv(.c) c_int;
@@ -51,6 +70,10 @@ pub const ExtraCv = struct {
     bgra_to_gray: FnToGray,
     rgba_to_gray: FnToGray,
     resize_gray: FnResizeGray,
+    cc_match_gray_f32: ?FnCcMatchGrayF32 = null,
+    cc_all_gray_f32: ?FnCcMatchAllGrayF32 = null,
+    gaussian_blur_f32: ?FnGaussianBlurF32 = null,
+    resize_f32_area: ?FnResizeF32Area = null,
 };
 
 const Theme = enum { dark, default };
@@ -86,13 +109,32 @@ const FrameMatchEntry = struct {
 const FrameOcrEntry = struct {
     rect: vision.Rect,
     scale_x100: u16,
-    bin_thresh: i16,
+    bin_thresh: f32,
     invert: bool,
+    in_range: bool,
+    range_low: u8,
+    range_high: u8,
     lines: []Engine.OcrLine,
 };
 
 pub const Pos = struct { x: i32, y: i32 };
 pub const ColorRegion = struct { x: i32, y: i32, area: f64 };
+pub const InputType = enum { background, foreground, window_move };
+
+const SimState = struct {
+    active: bool = false,
+    connected: bool = false,
+    kind: i32 = 0, // 0 = MuMu, 1 = generic/BlueStacks ADB
+    adb_path: []u8 = &.{},
+    host: []u8 = &.{},
+    port: i32 = 0,
+    mumu_index: i32 = 0,
+    adb_serial: []u8 = &.{},
+    paths: ?device_mumu.Paths = null,
+    mumu: ?*device_mumu.MuMuDevice = null,
+    adb: ?*device_adb.AdbDevice = null,
+    img: vision.RgbaImage = .{ .width = 0, .height = 0, .pix = &.{} },
+};
 
 pub const Engine = struct {
     allocator: std.mem.Allocator,
@@ -108,6 +150,7 @@ pub const Engine = struct {
     ocr_disabled: bool = false,
 
     hwnd: ?*anyopaque = null,
+    sim: SimState = .{},
     bgra: []u8 = &.{}, // tightly packed top-down BGRA8
     gray: []u8 = &.{}, // tightly packed top-down 1-channel GRAY8
     quarter_gray: []u8 = &.{}, // lazily built 1/4-scale GRAY8 for coarse-to-fine pyramid search
@@ -133,8 +176,15 @@ pub const Engine = struct {
     mutex: std.Io.Mutex = .init,
     last_click_ms: i64 = 0,
     click_interval_ms: i64 = 500,
+    input_type: InputType = .background,
+    background_click: bool = true,
+    restore_time_wall_ms: i64 = 0,
     mouse_down_duration: u32 = 0,
-    rand_state: u64 = 0x123456789abcdef0,
+    owned_humanizer: *humanizer_mod.SharedHumanizer,
+    humanizer: *humanizer_mod.SharedHumanizer,
+    cancel_token: ?*const automation.context.CancelToken = null,
+    sim_err_buf: [512]u8 = undefined,
+    sim_err_len: usize = 0,
 
     // Heap-allocated CachedTmpl pointers stay stable across map rehashes (safe as cache keys).
     templates: std.StringHashMap(*CachedTmpl),
@@ -175,9 +225,16 @@ pub const Engine = struct {
         if (f_cc_gray == 0 or f_cc_all_gray == 0 or f_red_bgra == 0 or f_bgra_gray == 0 or f_rgba_gray == 0 or f_rg == 0) {
             return error.OpenCvExtrasMissing;
         }
+        const f_cc_gray_f32 = GetProcAddress(hm, "ocv_ccoeff_match_gray_f32");
+        const f_cc_all_gray_f32 = GetProcAddress(hm, "ocv_ccoeff_match_all_gray_f32");
+        const f_gblur_f32 = GetProcAddress(hm, "ocv_gaussian_blur_f32");
+        const f_resize_f32_area = GetProcAddress(hm, "ocv_resize_f32_area");
 
         const self = try allocator.create(Engine);
         errdefer allocator.destroy(self);
+        const owned_hum = try allocator.create(humanizer_mod.SharedHumanizer);
+        errdefer allocator.destroy(owned_hum);
+        owned_hum.* = humanizer_mod.SharedHumanizer.initRandom(io, humanizer_mod.Config.fromEnv(allocator));
         self.* = .{
             .allocator = allocator,
             .io = io,
@@ -191,7 +248,13 @@ pub const Engine = struct {
                 .bgra_to_gray = @ptrFromInt(f_bgra_gray),
                 .rgba_to_gray = @ptrFromInt(f_rgba_gray),
                 .resize_gray = @ptrFromInt(f_rg),
+                .cc_match_gray_f32 = if (f_cc_gray_f32 != 0) @as(?FnCcMatchGrayF32, @ptrFromInt(f_cc_gray_f32)) else null,
+                .cc_all_gray_f32 = if (f_cc_all_gray_f32 != 0) @as(?FnCcMatchAllGrayF32, @ptrFromInt(f_cc_all_gray_f32)) else null,
+                .gaussian_blur_f32 = if (f_gblur_f32 != 0) @as(?FnGaussianBlurF32, @ptrFromInt(f_gblur_f32)) else null,
+                .resize_f32_area = if (f_resize_f32_area != 0) @as(?FnResizeF32Area, @ptrFromInt(f_resize_f32_area)) else null,
             },
+            .owned_humanizer = owned_hum,
+            .humanizer = owned_hum,
             .templates = std.StringHashMap(*CachedTmpl).init(allocator),
             .path_mask_cache = std.StringHashMap(u8).init(allocator),
             .bbox_cache = std.StringHashMap([4]i32).init(allocator),
@@ -211,6 +274,7 @@ pub const Engine = struct {
     }
 
     pub fn deinit(self: *Engine) void {
+        self.simDisconnect();
         self.clearOcrCache();
         self.clearTemplateCaches();
         self.templates.deinit();
@@ -226,7 +290,12 @@ pub const Engine = struct {
         if (self.ocr_rgba_buf.len > 0) self.allocator.free(self.ocr_rgba_buf);
         if (self.ocr) |o| o.deinit();
         self.allocator.free(self.model);
+        self.allocator.destroy(self.owned_humanizer);
         self.allocator.destroy(self);
+    }
+
+    pub fn setHumanizer(self: *Engine, h: *humanizer_mod.SharedHumanizer) void {
+        self.humanizer = h;
     }
 
     fn freeCachedTmpl(self: *Engine, t: *CachedTmpl) void {
@@ -376,9 +445,22 @@ pub const Engine = struct {
         return o;
     }
 
-    pub fn setInputMode(self: *Engine, bg: bool) void {
-        _ = self;
-        _ = win32.wni_set_input_mode(if (bg) 1 else 0);
+    pub fn setInputType(self: *Engine, mode: []const u8) void {
+        if (std.mem.eql(u8, mode, "foreground")) {
+            self.input_type = .foreground;
+        } else if (std.mem.eql(u8, mode, "window_move")) {
+            self.input_type = .window_move;
+        } else {
+            self.input_type = .background;
+        }
+    }
+
+    pub fn setBackgroundClick(self: *Engine, v: bool) void {
+        self.background_click = v;
+        if (!v) {
+            // Upstream set_window_transparent forces transparent=False when background_click is off.
+            if (self.hwnd) |h| _ = win32.wni_window_set_transparent(h, 0);
+        }
     }
 
     fn clearBboxCache(self: *Engine) void {
@@ -401,8 +483,389 @@ pub const Engine = struct {
         self.clearImageCache();
     }
 
+    pub fn setTheme(self: *Engine, theme_s: []const u8) bool {
+        const next: ?Theme = if (std.mem.eql(u8, theme_s, "dark")) .dark else if (std.mem.eql(u8, theme_s, "default")) .default else null;
+        if (next == null or next == self.theme) return false;
+        self.theme = next;
+        self.clearImageCache();
+        return true;
+    }
+
+    pub fn setLanguage(self: *Engine, lang_s: []const u8) bool {
+        const next: ?Lang = if (std.mem.eql(u8, lang_s, "zh_cn")) .zh_cn else if (std.mem.eql(u8, lang_s, "en")) .en else null;
+        if (next == null or next == self.lang) return false;
+        self.lang = next;
+        self.clearImageCache();
+        return true;
+    }
+
+    pub fn eliminateDarkPaths(self: *Engine) bool {
+        if (self.is_dark_elim) return false;
+        self.is_dark_elim = true;
+        self.clearImageCache();
+        return true;
+    }
+
+    pub fn eliminateZhCnPaths(self: *Engine) bool {
+        if (self.is_zh_cn_elim) return false;
+        self.is_zh_cn_elim = true;
+        if (self.lang == null or self.lang == .zh_cn) self.lang = .en;
+        self.clearImageCache();
+        return true;
+    }
+
+    // ---------------- Simulator (MuMu / generic ADB) ----------------
+
+    fn setSimError(self: *Engine, comptime fmt: []const u8, args: anytype) void {
+        if (std.fmt.bufPrint(&self.sim_err_buf, fmt, args)) |s| {
+            self.sim_err_len = s.len;
+        } else |_| {
+            self.sim_err_len = 0;
+        }
+    }
+
+    pub fn simLastError(self: *const Engine) []const u8 {
+        return self.sim_err_buf[0..self.sim_err_len];
+    }
+
+    pub fn simDisconnect(self: *Engine) void {
+        const s = &self.sim;
+        if (s.mumu) |m| {
+            m.deinit();
+            s.mumu = null;
+        }
+        if (s.adb) |a| {
+            a.deinit();
+            s.adb = null;
+        }
+        if (s.adb_path.len > 0 and s.adb_serial.len > 0) {
+            device_adb.disconnectEndpoint(self.allocator, self.io, s.adb_path, s.adb_serial);
+        }
+        if (s.adb_path.len > 0) {
+            self.allocator.free(s.adb_path);
+            s.adb_path = &.{};
+        }
+        if (s.host.len > 0) {
+            self.allocator.free(s.host);
+            s.host = &.{};
+        }
+        if (s.adb_serial.len > 0) {
+            self.allocator.free(s.adb_serial);
+            s.adb_serial = &.{};
+        }
+        if (s.paths) |*p| {
+            p.deinit(self.allocator);
+            s.paths = null;
+        }
+        if (s.img.pix.len > 0) {
+            self.allocator.free(s.img.pix);
+            s.img = .{ .width = 0, .height = 0, .pix = &.{} };
+        }
+        s.connected = false;
+        s.active = false;
+    }
+
+    fn simDevice(self: *Engine) ?device_mod.Device {
+        const s = &self.sim;
+        if (!s.active) return null;
+        if (s.kind == 0) {
+            if (s.mumu) |m| return m.asDevice();
+        }
+        if (s.adb) |a| return a.asDevice();
+        if (s.mumu) |m| return m.asDevice();
+        return null;
+    }
+
+    fn adbConnectOk(out: []const u8) bool {
+        // adb prints "connected to ..." / "already connected to ..." on success,
+        // "failed to connect" / "cannot connect" on failure.
+        if (std.mem.indexOf(u8, out, "failed") != null) return false;
+        if (std.mem.indexOf(u8, out, "cannot") != null) return false;
+        return containsIgnoreCase(out, "connected");
+    }
+
+    pub fn simulatorConnect(self: *Engine, kind: i32, host_in: []const u8, port_in: i32, mumu_instance: i32, start_timeout: i32, adb_path_in: []const u8) bool {
+        // Already connected with the same settings: avoid relaunching/waiting again.
+        if (self.sim.active and self.sim.connected and self.sim.kind == kind) {
+            var same = false;
+            if (kind == 0) {
+                var idx: i32 = 0;
+                if (port_in == 0 and mumu_instance == -1) {
+                    idx = 0;
+                } else if (port_in != 0) {
+                    if (port_in == 16384) {
+                        idx = 0;
+                    } else if (@mod(port_in - 16384, 32) == 0) {
+                        idx = @divTrunc(port_in - 16384, 32);
+                    } else {
+                        idx = 0;
+                    }
+                } else if (mumu_instance != -1) {
+                    idx = mumu_instance;
+                }
+                same = self.sim.mumu_index == idx;
+            } else {
+                const host = if (host_in.len > 0) host_in else "127.0.0.1";
+                same = self.sim.port == port_in and std.mem.eql(u8, self.sim.host, host);
+            }
+            if (same and (adb_path_in.len == 0 or std.mem.eql(u8, self.sim.adb_path, adb_path_in))) return true;
+        }
+        self.simDisconnect();
+        self.sim_err_len = 0;
+        const alloc = self.allocator;
+        const io = self.io;
+        var adb_buf: []u8 = &.{};
+        if (adb_path_in.len > 0) {
+            adb_buf = alloc.dupe(u8, adb_path_in) catch {
+                self.setSimError("内存不足", .{});
+                return false;
+            };
+        } else if (automation.env.getAlloc(alloc, "AUTOMATION_ADB_PATH")) |env_v| {
+            if (env_v.len > 0) {
+                adb_buf = alloc.dupe(u8, env_v) catch {
+                    alloc.free(env_v);
+                    self.setSimError("内存不足", .{});
+                    return false;
+                };
+            } else {
+                adb_buf = alloc.dupe(u8, "adb") catch {
+                    alloc.free(env_v);
+                    self.setSimError("内存不足", .{});
+                    return false;
+                };
+            }
+            alloc.free(env_v);
+        } else {
+            adb_buf = alloc.dupe(u8, "adb") catch {
+                self.setSimError("内存不足", .{});
+                return false;
+            };
+        }
+
+        if (kind == 0) {
+            // MuMu: instance index derived from simulator_port first, then mumu_instance_number.
+            var idx: i32 = 0;
+            if (port_in == 0 and mumu_instance == -1) {
+                idx = 0;
+            } else if (port_in != 0) {
+                if (port_in == 16384) {
+                    idx = 0;
+                } else if (@mod(port_in - 16384, 32) == 0) {
+                    idx = @divTrunc(port_in - 16384, 32);
+                } else {
+                    idx = 0;
+                }
+            } else if (mumu_instance != -1) {
+                idx = mumu_instance;
+            }
+
+            const paths_opt = device_mumu.findMuMuPaths(alloc, io) catch null;
+            var paths = paths_opt orelse {
+                alloc.free(adb_buf);
+                self.setSimError("未找到 MuMu 模拟器安装路径（external_renderer_ipc.dll）", .{});
+                return false;
+            };
+
+            device_mumu.launchInstance(alloc, io, paths.manager_exe, idx) catch {};
+            const timeout_s: i32 = if (start_timeout > 0) @min(start_timeout, 600) else 120;
+            var adb_port: i32 = 16384 + idx * 32;
+            var waited: i32 = 0;
+            while (waited <= timeout_s) : (waited += 1) {
+                const insts_opt = device_mumu.listInstances(alloc, io, &paths) catch null;
+                if (insts_opt) |list| {
+                    defer device_mumu.freeInstances(alloc, list);
+                    for (list) |inst| {
+                        if (inst.index == idx) {
+                            if (inst.adb_port > 0) adb_port = inst.adb_port;
+                            if (inst.running) break;
+                        }
+                    }
+                }
+                // Probe nemu connect readiness by checking running flag on next loop.
+                if (waited > 0) {
+                    const check_opt = device_mumu.listInstances(alloc, io, &paths) catch null;
+                    if (check_opt) |clist| {
+                        defer device_mumu.freeInstances(alloc, clist);
+                        var is_running = false;
+                        for (clist) |inst| {
+                            if (inst.index == idx) {
+                                if (inst.adb_port > 0) adb_port = inst.adb_port;
+                                is_running = inst.running;
+                            }
+                        }
+                        if (is_running) break;
+                    }
+                }
+                if (waited < timeout_s) win32.nlc_sleep_ms(1000);
+            }
+
+            const mumu = device_mumu.MuMuDevice.init(alloc, io, &paths, idx) catch |err| {
+                paths.deinit(alloc);
+                alloc.free(adb_buf);
+                self.setSimError("无法连接 MuMu 实例 {d}: {s}", .{ idx, @errorName(err) });
+                return false;
+            };
+
+            var serial_buf: [64]u8 = undefined;
+            const serial = std.fmt.bufPrint(&serial_buf, "127.0.0.1:{d}", .{adb_port}) catch "127.0.0.1:16384";
+            var adb_dev: ?*device_adb.AdbDevice = null;
+            var attempt: usize = 0;
+            while (attempt < 3) : (attempt += 1) {
+                if (device_adb.connectEndpoint(alloc, io, adb_buf, serial)) |out| {
+                    defer alloc.free(out);
+                    if (adbConnectOk(out)) {
+                        adb_dev = device_adb.AdbDevice.init(alloc, io, adb_buf, serial) catch null;
+                        break;
+                    }
+                } else |_| {}
+                win32.nlc_sleep_ms(1000);
+            }
+            mumu.setAdb(adb_dev);
+
+            const host_copy: []u8 = alloc.dupe(u8, "127.0.0.1") catch alloc.alloc(u8, 0) catch unreachable;
+            const serial_copy: []u8 = alloc.dupe(u8, serial) catch alloc.alloc(u8, 0) catch unreachable;
+            self.sim = .{
+                .active = true,
+                .connected = true,
+                .kind = 0,
+                .adb_path = adb_buf,
+                .host = host_copy,
+                .port = adb_port,
+                .mumu_index = idx,
+                .adb_serial = serial_copy,
+                .paths = paths,
+                .mumu = mumu,
+                .adb = adb_dev,
+            };
+            return true;
+        }
+
+        const host = if (host_in.len > 0) host_in else "127.0.0.1";
+        if (port_in <= 0 or port_in > 65535) {
+            alloc.free(adb_buf);
+            self.setSimError("模拟器端口无效: {d}", .{port_in});
+            return false;
+        }
+        var endpoint_buf: [320]u8 = undefined;
+        const endpoint = std.fmt.bufPrint(&endpoint_buf, "{s}:{d}", .{ host, port_in }) catch {
+            alloc.free(adb_buf);
+            self.setSimError("模拟器地址过长", .{});
+            return false;
+        };
+        var connected = false;
+        var attempt: usize = 0;
+        while (attempt < 3) : (attempt += 1) {
+            if (device_adb.connectEndpoint(alloc, io, adb_buf, endpoint)) |out| {
+                defer alloc.free(out);
+                if (adbConnectOk(out)) {
+                    connected = true;
+                    break;
+                }
+            } else |_| {}
+            win32.nlc_sleep_ms(1000);
+        }
+        if (!connected) {
+            alloc.free(adb_buf);
+            self.setSimError("无法通过 ADB 连接模拟器 {s}", .{endpoint});
+            return false;
+        }
+        const adb_dev = device_adb.AdbDevice.init(alloc, io, adb_buf, endpoint) catch {
+            alloc.free(adb_buf);
+            self.setSimError("内存不足", .{});
+            return false;
+        };
+        const host_copy: []u8 = alloc.dupe(u8, host) catch alloc.alloc(u8, 0) catch unreachable;
+        const serial_copy: []u8 = alloc.dupe(u8, endpoint) catch alloc.alloc(u8, 0) catch unreachable;
+        self.sim = .{
+            .active = true,
+            .connected = true,
+            .kind = kind,
+            .adb_path = adb_buf,
+            .host = host_copy,
+            .port = port_in,
+            .adb_serial = serial_copy,
+            .adb = adb_dev,
+        };
+        return true;
+    }
+
+    pub fn simulatorConnected(self: *const Engine) bool {
+        return self.sim.active and self.sim.connected;
+    }
+
+    pub fn simulatorGameAlive(self: *Engine) bool {
+        const adb = self.sim.adb orelse return false;
+        const pkg = adb.foregroundPackage() catch return false;
+        defer self.allocator.free(pkg);
+        return std.mem.eql(u8, pkg, game_package_name);
+    }
+
+    pub fn simulatorStartGame(self: *Engine) bool {
+        const adb = self.sim.adb orelse return false;
+        if (self.simulatorGameAlive()) return true;
+        adb.startAppPkg(game_package_name) catch return false;
+        return true;
+    }
+
+    pub fn simulatorCloseApp(self: *Engine) bool {
+        const adb = self.sim.adb orelse return false;
+        adb.stopAppPkg(game_package_name) catch return false;
+        return true;
+    }
+
+    pub fn simulatorShutdown(self: *Engine) bool {
+        const s = &self.sim;
+        if (s.kind == 0) {
+            if (s.paths) |*p| {
+                device_mumu.shutdownInstance(self.allocator, self.io, p.manager_exe, s.mumu_index) catch return false;
+                return true;
+            }
+            return false;
+        }
+        // BlueStacks / generic local emulator: close HD-Player.exe.
+        const host = s.host;
+        const local = host.len == 0 or std.mem.eql(u8, host, "127.0.0.1") or std.mem.eql(u8, host, "localhost") or std.mem.eql(u8, host, "::1");
+        if (!local) return false;
+        _ = win32.wni_kill_process("HD-Player.exe");
+        return true;
+    }
+
+    fn takeScreenshotSim(self: *Engine) bool {
+        const dev = self.simDevice() orelse return false;
+        const alloc = self.allocator;
+        _ = dev.screenshotInto(alloc, &self.sim.img) catch return false;
+        const w: i32 = @intCast(self.sim.img.width);
+        const h: i32 = @intCast(self.sim.img.height);
+        if (w <= 0 or h <= 0) return false;
+        const wu: usize = @intCast(w);
+        const hu: usize = @intCast(h);
+        const need_bgra = wu * hu * 4;
+        const need_gray = wu * hu;
+        if (self.sim.img.pix.len < need_bgra) return false;
+        if (self.bgra.len != need_bgra) {
+            const nb = alloc.alloc(u8, need_bgra) catch return false;
+            if (self.bgra.len > 0) alloc.free(self.bgra);
+            self.bgra = nb;
+        }
+        if (self.gray.len != need_gray) {
+            const ng = alloc.alloc(u8, need_gray) catch return false;
+            if (self.gray.len > 0) alloc.free(self.gray);
+            self.gray = ng;
+        }
+        swizzleCopyRgbaToBgra(self.bgra, self.sim.img.pix[0..need_bgra]);
+        _ = self.cv.bgra_to_gray(self.bgra.ptr, w, h, self.gray.ptr);
+        self.w = w;
+        self.h = h;
+        self.has_frame = true;
+        self.frame_seq += 1;
+        self.invalidateFrameCaches();
+        self.frame_ms = @as(i64, @intCast(GetTickCount64()));
+        return true;
+    }
+
     pub fn takeScreenshot(self: *Engine) bool {
         if (self.offline_frame and self.has_frame) return true;
+        if (self.sim.active) return self.takeScreenshotSim();
         var h: ?*anyopaque = null;
         if (self.hwnd) |ch| {
             if (win32.wni_is_window(ch) != 0) {
@@ -604,13 +1067,20 @@ pub const Engine = struct {
         self.applyBlackOutRed(.{ x1, y1, x2, y2 });
     }
 
-    fn randInt(self: *Engine, lo: i32, hi: i32) i32 {
-        if (hi <= lo) return lo;
-        self.rand_state ^= self.rand_state << 13;
-        self.rand_state ^= self.rand_state >> 7;
-        self.rand_state ^= self.rand_state << 17;
-        const span: u64 = @intCast(hi - lo + 1);
-        return lo + @as(i32, @intCast(self.rand_state % span));
+    fn isCancelled(self: *const Engine) bool {
+        if (self.cancel_token) |t| return t.isCancelled();
+        return false;
+    }
+
+    fn sleepUsCancelable(self: *const Engine, us: u64) bool {
+        var rem = us;
+        while (rem > 0) {
+            if (self.isCancelled()) return true;
+            const slice: u64 = @min(rem, 25_000);
+            win32.wni_sleep_us(@intCast(slice));
+            rem -= slice;
+        }
+        return self.isCancelled();
     }
 
     fn scale(self: *Engine) f64 {
@@ -1388,6 +1858,8 @@ pub const Engine = struct {
         count: usize = 0,
         x: i32 = 0,
         y: i32 = 0,
+        w: i32 = 0,
+        h: i32 = 0,
         score: f64 = 0,
         positions: [128]Pos = undefined,
     };
@@ -1420,6 +1892,8 @@ pub const Engine = struct {
                     res.found = true;
                     res.x = positions[0].x;
                     res.y = positions[0].y;
+                    res.w = t.tw;
+                    res.h = t.th;
                 }
             }
             return res;
@@ -1431,6 +1905,8 @@ pub const Engine = struct {
             score: f64,
             x: i32,
             y: i32,
+            w: i32,
+            h: i32,
             matched: bool,
         };
         var results: [6]MatchResult = undefined;
@@ -1454,7 +1930,7 @@ pub const Engine = struct {
                 const is_zh = (p.kind & 2) != 0;
                 const is_share = (p.kind & 4) != 0;
                 if (nres < results.len) {
-                    results[nres] = .{ .kind = p.kind, .score = m.score, .x = m.x, .y = m.y, .matched = ok };
+                    results[nres] = .{ .kind = p.kind, .score = m.score, .x = m.x, .y = m.y, .w = t.tw, .h = t.th, .matched = ok };
                     nres += 1;
                 }
                 if (is_dark) {
@@ -1483,6 +1959,8 @@ pub const Engine = struct {
                         res.found = true;
                         res.x = m.x;
                         res.y = m.y;
+                        res.w = t.tw;
+                        res.h = t.th;
                         res.score = m.score;
                         return res;
                     }
@@ -1494,6 +1972,8 @@ pub const Engine = struct {
         // AALC `_update_path_state_from_match_results` (MATCH_GAP = 0.15).
         const prev_theme = self.theme;
         const prev_lang = self.lang;
+        const prev_dark_elim = self.is_dark_elim;
+        const prev_zh_elim = self.is_zh_cn_elim;
         const gap = 0.15;
         if (dark_matched and !default_matched) {
             self.theme = .dark;
@@ -1522,8 +2002,10 @@ pub const Engine = struct {
                 self.lang = .zh_cn;
             }
         } else if (share_matched) {}
-        if (self.theme != prev_theme or self.lang != prev_lang) {
-            self.clearBboxCache();
+        if (self.theme != prev_theme or self.lang != prev_lang or
+            self.is_dark_elim != prev_dark_elim or self.is_zh_cn_elim != prev_zh_elim)
+        {
+            self.clearImageCache();
         }
 
         // AALC returns the first matched path in theme/language priority order.
@@ -1532,6 +2014,8 @@ pub const Engine = struct {
                 res.found = true;
                 res.x = r.x;
                 res.y = r.y;
+                res.w = r.w;
+                res.h = r.h;
                 res.score = r.score;
                 return res;
             }
@@ -1628,51 +2112,87 @@ pub const Engine = struct {
         return .{ .width = @intCast(cw), .height = @intCast(chh), .pix = buf };
     }
 
-    /// Multi-scale grayscale feature match fallback (replaces single-scale 0.72 template match).
+    /// AALC-aligned feature matching: normalize screenshot to 1440 height, apply
+    /// `pic_crop` scaling, 2x bilinear resize both images, then ORB-like binary
+    /// feature matching with ratio test + RANSAC inlier ratio (>= 0.3).
     pub fn findFeatureElement(self: *Engine, target: []const u8, my_crop: ?[4]i32, min_matches: i32) ?Pos {
-        if (!self.has_frame) return null;
+        if (!self.has_frame or self.gray.len == 0 or self.w <= 0 or self.h <= 0) return null;
         var paths: [6]PathInfo = undefined;
         const np = self.existingPaths(target, &paths);
         if (np == 0) return null;
         const p = paths[0];
-        const t = self.getTemplateFor(target, p.theme_s, p.lang_s, self.h) orelse return null;
+        const t = self.getTemplateFor(target, p.theme_s, p.lang_s, 1440) orelse return null;
         if (t.tw <= 0 or t.th <= 0 or t.gray.len == 0) return null;
 
-        const bound: [4]i32 = if (my_crop) |c| blk: {
-            const x1 = @max(0, @min(self.w - 1, c[0]));
-            const y1 = @max(0, @min(self.h - 1, c[1]));
-            const x2 = @max(x1 + 1, @min(self.w, c[2]));
-            const y2 = @max(y1 + 1, @min(self.h, c[3]));
-            break :blk .{ x1, y1, x2, y2 };
-        } else .{ 0, 0, self.w, self.h };
-        const rw = bound[2] - bound[0];
-        const rh = bound[3] - bound[1];
-        const thresh: f64 = if (min_matches >= 50) 0.75 else 0.68;
-        const scales = [_]f64{ 0.88, 0.94, 1.0, 1.06, 1.12 };
-        var best_score: f64 = -1.0;
-        var best_pos: ?Pos = null;
-        for (scales) |sc| {
-            const dw: i32 = @max(4, @as(i32, @intFromFloat(@round(@as(f64, @floatFromInt(t.tw)) * sc))));
-            const dh: i32 = @max(4, @as(i32, @intFromFloat(@round(@as(f64, @floatFromInt(t.th)) * sc))));
-            if (dw > rw or dh > rh) continue;
-            var score: f64 = -1.0;
-            var mx: c_int = 0;
-            var my: c_int = 0;
-            if (dw == t.tw and dh == t.th) {
-                if (self.cv.cc_match_gray(self.gray.ptr, self.w, self.h, t.gray.ptr, t.tw, t.th, bound[0], bound[1], rw, rh, &score, &mx, &my) != 0) continue;
-            } else {
-                const buf = self.allocator.alloc(u8, @as(usize, @intCast(dw)) * @as(usize, @intCast(dh))) catch continue;
-                defer self.allocator.free(buf);
-                if (self.cv.resize_gray(t.gray.ptr, t.tw, t.th, buf.ptr, dw, dh) != 0) continue;
-                if (self.cv.cc_match_gray(self.gray.ptr, self.w, self.h, buf.ptr, dw, dh, bound[0], bound[1], rw, rh, &score, &mx, &my) != 0) continue;
+        const src_h: usize = @intCast(self.h);
+        const src_w: usize = @intCast(self.w);
+        var norm_buf: ?[]u8 = null;
+        defer if (norm_buf) |b| self.allocator.free(b);
+        var shot: []const u8 = self.gray;
+        var sw: usize = src_w;
+        var sh: usize = src_h;
+        if (src_h != 1440) {
+            const nw: usize = @max(1, @as(usize, @intFromFloat(@round(@as(f64, @floatFromInt(src_w)) * 1440.0 / @as(f64, @floatFromInt(src_h))))));
+            const nh: usize = 1440;
+            const buf = self.allocator.alloc(u8, nw * nh) catch return null;
+            if (self.cv.resize_gray(self.gray.ptr, @intCast(src_w), @intCast(src_h), buf.ptr, @intCast(nw), @intCast(nh)) != 0) {
+                self.allocator.free(buf);
+                return null;
             }
-            if (score <= 1.5 and score > best_score) {
-                best_score = score;
-                best_pos = .{ .x = mx + @divTrunc(dw, 2), .y = my + @divTrunc(dh, 2) };
-            }
+            norm_buf = buf;
+            shot = buf;
+            sw = nw;
+            sh = nh;
         }
-        if (best_score >= thresh) return best_pos;
-        return null;
+
+        var crop_x: i32 = 0;
+        var crop_y: i32 = 0;
+        var crop_w: usize = sw;
+        var crop_h: usize = sh;
+        if (my_crop) |c| {
+            const sc: f64 = 1440.0 / @as(f64, @floatFromInt(src_h));
+            const x1: i32 = @intFromFloat(@as(f64, @floatFromInt(c[0])) * sc);
+            const y1: i32 = @intFromFloat(@as(f64, @floatFromInt(c[1])) * sc);
+            const x2: i32 = @intFromFloat(@as(f64, @floatFromInt(c[2])) * sc);
+            const y2: i32 = @intFromFloat(@as(f64, @floatFromInt(c[3])) * sc);
+            const cx1 = std.math.clamp(x1, 0, @as(i32, @intCast(sw)));
+            const cy1 = std.math.clamp(y1, 0, @as(i32, @intCast(sh)));
+            const cx2 = std.math.clamp(x2, cx1, @as(i32, @intCast(sw)));
+            const cy2 = std.math.clamp(y2, cy1, @as(i32, @intCast(sh)));
+            if (cx2 <= cx1 or cy2 <= cy1) return null;
+            crop_x = cx1;
+            crop_y = cy1;
+            crop_w = @intCast(cx2 - cx1);
+            crop_h = @intCast(cy2 - cy1);
+        }
+
+        const crop_buf = self.allocator.alloc(u8, crop_w * crop_h) catch return null;
+        defer self.allocator.free(crop_buf);
+        for (0..crop_h) |yy| {
+            const src_off = (@as(usize, @intCast(crop_y)) + yy) * sw + @as(usize, @intCast(crop_x));
+            @memcpy(crop_buf[yy * crop_w .. (yy + 1) * crop_w], shot[src_off .. src_off + crop_w]);
+        }
+
+        // Upstream: cv2.resize(template, None, fx=2, fy=2, INTER_LINEAR) and same for target.
+        const t2w: usize = @as(usize, @intCast(t.tw)) * 2;
+        const t2h: usize = @as(usize, @intCast(t.th)) * 2;
+        const s2w: usize = crop_w * 2;
+        const s2h: usize = crop_h * 2;
+        const t2 = self.allocator.alloc(u8, t2w * t2h) catch return null;
+        defer self.allocator.free(t2);
+        if (self.cv.resize_gray(t.gray.ptr, t.tw, t.th, t2.ptr, @intCast(t2w), @intCast(t2h)) != 0) return null;
+        const s2 = self.allocator.alloc(u8, s2w * s2h) catch return null;
+        defer self.allocator.free(s2);
+        if (self.cv.resize_gray(crop_buf.ptr, @intCast(crop_w), @intCast(crop_h), s2.ptr, @intCast(s2w), @intCast(s2h)) != 0) return null;
+
+        const mr = feature_match.matchGray(self.allocator, t2, t2w, t2h, s2, s2w, s2h, min_matches);
+        if (!mr.matched) return null;
+        const fx: f64 = @as(f64, mr.cx) / 2.0 + @as(f64, @floatFromInt(crop_x));
+        const fy: f64 = @as(f64, mr.cy) / 2.0 + @as(f64, @floatFromInt(crop_y));
+        const back: f64 = @as(f64, @floatFromInt(src_h)) / 1440.0;
+        const ox: i32 = @intFromFloat(@round(fx * back));
+        const oy: i32 = @intFromFloat(@round(fy * back));
+        return .{ .x = std.math.clamp(ox, 0, @max(0, self.w - 1)), .y = std.math.clamp(oy, 0, @max(0, self.h - 1)) };
     }
 
     /// Exposes single-template lookup/matching for RetryMonitor without allocating extra sessions.
@@ -1697,8 +2217,8 @@ pub const Engine = struct {
         return best_pos;
     }
 
-    /// Exact port of AALC `module/ocr/ocr.py:_pad_text_crop`.
-    fn padTextCropAlloc(self: *Engine, gray: []const u8, w: usize, h: usize) ?struct { buf: []u8, pw: usize, ph: usize, pad: usize } {
+    /// Exact port of AALC `module/ocr/ocr:_pad_text_crop`.
+    pub fn padTextCropAlloc(self: *Engine, gray: []const u8, w: usize, h: usize) ?struct { buf: []u8, pw: usize, ph: usize, pad: usize } {
         if (h > 128 or w > 512 or w == 0 or h == 0) {
             const copy = self.allocator.dupe(u8, gray[0 .. w * h]) catch return null;
             return .{ .buf = copy, .pw = w, .ph = h, .pad = 0 };
@@ -1735,8 +2255,8 @@ pub const Engine = struct {
         return .{ .buf = out, .pw = pw, .ph = ph, .pad = pad };
     }
 
-    /// CLAHE (clipLimit=2.0, tileGridSize=(8,8)) matching AALC `module/ocr/ocr.py`.
-    fn applyClaheGrayInPlace(self: *Engine, gray: []u8, w: usize, h: usize) void {
+    /// CLAHE (clipLimit=2.0, tileGridSize=(8,8)) matching AALC `module/ocr/ocr`.
+    pub fn applyClaheGrayInPlace(self: *Engine, gray: []u8, w: usize, h: usize) void {
         if (w == 0 or h == 0) return;
         const tx: usize = @min(@as(usize, 8), w);
         const ty: usize = @min(@as(usize, 8), h);
@@ -1814,11 +2334,159 @@ pub const Engine = struct {
         @memcpy(gray[0 .. w * h], out);
     }
 
+    const PreparedOcr = struct { lines: []OcrLine, pad: usize };
+
+    /// Core det+rec pipeline on an already-prepared grayscale buffer:
+    /// pad (AALC _pad_text_crop) -> CLAHE (always, matching ocr.run) -> areaLines.
+    /// Returned lines are in padded-image coordinates; free with freeOcrLines(self.allocator).
+    fn ocrGrayPrepared(self: *Engine, proc_gray: []const u8, pw_s: usize, ph_s: usize) ?PreparedOcr {
+        const o = self.ensureOcr() orelse return null;
+        const padded = self.padTextCropAlloc(proc_gray, pw_s, ph_s) orelse return null;
+        defer self.allocator.free(padded.buf);
+        self.applyClaheGrayInPlace(padded.buf, padded.pw, padded.ph);
+
+        const rgba = self.ensureOcrRgbaBuf(padded.pw * padded.ph * 4) orelse return null;
+        for (0..padded.pw * padded.ph) |i| {
+            const v = padded.buf[i];
+            const off = i * 4;
+            rgba[off] = v;
+            rgba[off + 1] = v;
+            rgba[off + 2] = v;
+            rgba[off + 3] = 255;
+        }
+        const img = vision.RgbaImage{ .width = @intCast(padded.pw), .height = @intCast(padded.ph), .pix = rgba };
+        const raw_lines = o.asOcr().areaLines(self.allocator, &img, .{
+            .det_max_side = 1600,
+            .det_min_side = 96,
+            .box_thresh = 0.5,
+            .unclip_ratio = 1.6,
+            .use_dilation = true,
+            .min_text_score = 0.5,
+        }) catch return null;
+        defer ocr_mod.freeLines(self.allocator, raw_lines);
+        const out = self.allocator.alloc(OcrLine, raw_lines.len) catch return null;
+        for (raw_lines, 0..) |ln, i| {
+            out[i] = .{
+                .text = self.allocator.dupe(u8, ln.text) catch "",
+                .x = ln.rect.x,
+                .y = ln.rect.y,
+                .w = ln.rect.w,
+                .h = ln.rect.h,
+            };
+        }
+        return .{ .lines = out, .pad = padded.pad };
+    }
+
+    fn morph3x3(self: *Engine, src: []const u8, w: usize, h: usize, erode: bool) []u8 {
+        const dst = self.allocator.alloc(u8, w * h) catch return &.{};
+        for (0..h) |y| {
+            const y0 = if (y > 0) y - 1 else 0;
+            const y1 = if (y + 1 < h) y + 1 else h - 1;
+            for (0..w) |x| {
+                const x0 = if (x > 0) x - 1 else 0;
+                const x1 = if (x + 1 < w) x + 1 else w - 1;
+                var best: u8 = if (erode) 255 else 0;
+                var yy = y0;
+                while (yy <= y1) : (yy += 1) {
+                    var xx = x0;
+                    while (xx <= x1) : (xx += 1) {
+                        const v = src[yy * w + xx];
+                        if (erode) {
+                            if (v < best) best = v;
+                        } else {
+                            if (v > best) best = v;
+                        }
+                    }
+                }
+                dst[y * w + x] = best;
+            }
+        }
+        return dst;
+    }
+
+    /// AALC team_formation.deal_with_spills OCR helper: crop gray, optional strict
+    /// threshold (invert → THRESH_BINARY_INV), optional 3x3 erode/dilate, then paste
+    /// centered into a 300x300 black canvas and run pad+CLAHE+det+rec OCR.
+    /// Returned lines are in canvas coordinates; caller frees via freeOcrLines(eng.allocator).
+    pub fn ocrCanvasLines(self: *Engine, crop: ?[4]i32, threshold: ?f64, invert: bool, erode_iters: i32, dilate_iters: i32) []OcrLine {
+        if (!self.has_frame or self.gray.len == 0) return &.{};
+        var rect: vision.Rect = .{ .x = 0, .y = 0, .w = self.w, .h = self.h };
+        if (crop) |c| {
+            const x1 = @max(0, @min(self.w - 1, c[0]));
+            const y1 = @max(0, @min(self.h - 1, c[1]));
+            const x2 = @max(x1 + 1, @min(self.w, c[2]));
+            const y2 = @max(y1 + 1, @min(self.h, c[3]));
+            rect = .{ .x = x1, .y = y1, .w = x2 - x1, .h = y2 - y1 };
+        }
+        const cw: usize = @intCast(rect.w);
+        const chh: usize = @intCast(rect.h);
+        if (cw == 0 or chh == 0) return &.{};
+        var cur = self.allocator.alloc(u8, cw * chh) catch return &.{};
+        defer self.allocator.free(cur);
+        const fw: usize = @intCast(self.w);
+        const rx: usize = @intCast(rect.x);
+        const ry: usize = @intCast(rect.y);
+        for (0..chh) |yy| {
+            const grow = self.gray[(ry + yy) * fw + rx ..];
+            const drow = cur[yy * cw .. (yy + 1) * cw];
+            if (threshold) |t| {
+                for (0..cw) |xx| {
+                    const gf: f64 = @floatFromInt(grow[xx]);
+                    if (invert) {
+                        drow[xx] = if (gf <= t) 255 else 0;
+                    } else {
+                        drow[xx] = if (gf > t) 255 else 0;
+                    }
+                }
+            } else {
+                @memcpy(drow, grow[0..cw]);
+            }
+        }
+        var iter: i32 = 0;
+        while (iter < @max(0, erode_iters)) : (iter += 1) {
+            const next = self.morph3x3(cur, cw, chh, true);
+            if (next.len == 0) break;
+            self.allocator.free(cur);
+            cur = next;
+        }
+        iter = 0;
+        while (iter < @max(0, dilate_iters)) : (iter += 1) {
+            const next = self.morph3x3(cur, cw, chh, false);
+            if (next.len == 0) break;
+            self.allocator.free(cur);
+            cur = next;
+        }
+
+        const canvas: usize = 300;
+        const canvas_buf = self.allocator.alloc(u8, canvas * canvas) catch return &.{};
+        defer self.allocator.free(canvas_buf);
+        @memset(canvas_buf, 0);
+        const x_off: i32 = @divTrunc(@as(i32, @intCast(canvas)) - @as(i32, @intCast(cw)), 2);
+        const y_off: i32 = @divTrunc(@as(i32, @intCast(canvas)) - @as(i32, @intCast(chh)), 2);
+        for (0..chh) |yy| {
+            const dy = y_off + @as(i32, @intCast(yy));
+            if (dy < 0 or dy >= @as(i32, @intCast(canvas))) continue;
+            for (0..cw) |xx| {
+                const dx = x_off + @as(i32, @intCast(xx));
+                if (dx < 0 or dx >= @as(i32, @intCast(canvas))) continue;
+                canvas_buf[@as(usize, @intCast(dy)) * canvas + @as(usize, @intCast(dx))] = cur[yy * cw + xx];
+            }
+        }
+        const prep = self.ocrGrayPrepared(canvas_buf, canvas, canvas) orelse return &.{};
+        const pad_i: i32 = @intCast(prep.pad);
+        for (prep.lines) |*ln| {
+            ln.x -= pad_i;
+            ln.y -= pad_i;
+        }
+        return prep.lines;
+    }
+
     /// Runs AALC-aligned det+rec OCR on grayscale crop (with CLAHE, small-crop padding,
-    /// optional scale upscaling and binarization, det_max_side=1600, min_side=96, box_thresh=0.5,
-    /// unclip_ratio=1.6, use_dilation=true, min_text_score=0.5).
-    pub fn ocrLinesEx(self: *Engine, my_crop: ?[4]i32, scale_opt: f64, bin_thresh: ?u8, invert: bool) []const OcrLine {
-        const o = self.ensureOcr() orelse return &.{};
+    /// optional scale upscaling and binarization/inRange, det_max_side=1600, min_side=96,
+    /// box_thresh=0.5, unclip_ratio=1.6, use_dilation=true, min_text_score=0.5).
+    /// `bin_thresh`: cv2.threshold strict `>` (THRESH_BINARY; invert → THRESH_BINARY_INV).
+    /// `in_range`: cv2.inRange inclusive [low, high].
+    pub fn ocrLinesEx(self: *Engine, my_crop: ?[4]i32, scale_opt: f64, bin_thresh: ?f64, invert: bool, in_range: ?[2]u8) []const OcrLine {
         if (!self.has_frame or self.gray.len == 0) return &.{};
         var rect: vision.Rect = .{ .x = 0, .y = 0, .w = self.w, .h = self.h };
         if (my_crop) |c| {
@@ -1830,14 +2498,18 @@ pub const Engine = struct {
         }
         const scale_eff = if (scale_opt > 0.25 and scale_opt <= 4.0) scale_opt else 1.0;
         const scale_x100: u16 = @intFromFloat(@round(scale_eff * 100.0));
-        const bin_key: i16 = if (bin_thresh) |t| @intCast(t) else -1;
+        const th_key: f32 = if (bin_thresh) |t| @floatCast(t) else -1.0;
+        const has_range = in_range != null;
+        const range_low: u8 = if (in_range) |r| r[0] else 0;
+        const range_high: u8 = if (in_range) |r| r[1] else 0;
         if (self.ocr_cache_seq != self.frame_seq) {
             self.clearOcrCache();
             self.ocr_cache_seq = self.frame_seq;
         }
         for (self.ocr_cache[0..self.ocr_cache_count]) |e| {
             if (e.rect.x == rect.x and e.rect.y == rect.y and e.rect.w == rect.w and e.rect.h == rect.h and
-                e.scale_x100 == scale_x100 and e.bin_thresh == bin_key and e.invert == invert)
+                e.scale_x100 == scale_x100 and e.bin_thresh == th_key and e.invert == invert and
+                e.in_range == has_range and e.range_low == range_low and e.range_high == range_high)
             {
                 return e.lines;
             }
@@ -1853,11 +2525,22 @@ pub const Engine = struct {
         for (0..ch0) |yy| {
             const grow = self.gray[(ry + yy) * fw + rx ..];
             const drow = base_gray[yy * cw0 .. (yy + 1) * cw0];
-            if (bin_thresh) |bt| {
+            if (in_range) |rng| {
                 for (0..cw0) |xx| {
-                    const g = if (invert) 255 - grow[xx] else grow[xx];
-                    drow[xx] = if (g >= bt) 255 else 0;
+                    const g = grow[xx];
+                    drow[xx] = if (g >= rng[0] and g <= rng[1]) 255 else 0;
                 }
+            } else if (bin_thresh) |bt| {
+                for (0..cw0) |xx| {
+                    const gf: f64 = @floatFromInt(grow[xx]);
+                    if (invert) {
+                        drow[xx] = if (gf <= bt) 255 else 0;
+                    } else {
+                        drow[xx] = if (gf > bt) 255 else 0;
+                    }
+                }
+            } else if (invert) {
+                for (0..cw0) |xx| drow[xx] = 255 - grow[xx];
             } else {
                 @memcpy(drow, grow[0..cw0]);
             }
@@ -1882,39 +2565,17 @@ pub const Engine = struct {
             }
         }
 
-        const padded = self.padTextCropAlloc(proc_gray, pw_s, ph_s) orelse return &.{};
-        defer self.allocator.free(padded.buf);
-        if (bin_thresh == null) {
-            self.applyClaheGrayInPlace(padded.buf, padded.pw, padded.ph);
-        }
-
-        const rgba = self.ensureOcrRgbaBuf(padded.pw * padded.ph * 4) orelse return &.{};
-        for (0..padded.pw * padded.ph) |i| {
-            const v = padded.buf[i];
-            const off = i * 4;
-            rgba[off] = v;
-            rgba[off + 1] = v;
-            rgba[off + 2] = v;
-            rgba[off + 3] = 255;
-        }
-        const img = vision.RgbaImage{ .width = @intCast(padded.pw), .height = @intCast(padded.ph), .pix = rgba };
-        const raw_lines = o.asOcr().areaLines(self.allocator, &img, .{
-            .det_max_side = 1600,
-            .det_min_side = 96,
-            .box_thresh = 0.5,
-            .unclip_ratio = 1.6,
-            .use_dilation = true,
-            .min_text_score = 0.5,
-        }) catch return &.{};
-        defer ocr_mod.freeLines(self.allocator, raw_lines);
+        const prep = self.ocrGrayPrepared(proc_gray, pw_s, ph_s) orelse return &.{};
+        defer self.freeOcrLines(prep.lines, self.allocator);
+        const raw_lines = prep.lines;
         const out = self.allocator.alloc(OcrLine, raw_lines.len) catch return &.{};
-        const pad_f: f64 = @floatFromInt(padded.pad);
+        const pad_f: f64 = @floatFromInt(prep.pad);
         for (raw_lines, 0..) |ln, i| {
             const txt = self.allocator.dupe(u8, ln.text) catch "";
-            const bx0 = std.math.clamp((@as(f64, @floatFromInt(ln.rect.x)) - pad_f) / scale_eff, 0.0, @as(f64, @floatFromInt(rect.w - 1)));
-            const by0 = std.math.clamp((@as(f64, @floatFromInt(ln.rect.y)) - pad_f) / scale_eff, 0.0, @as(f64, @floatFromInt(rect.h - 1)));
-            const bx1 = std.math.clamp((@as(f64, @floatFromInt(ln.rect.x + ln.rect.w)) - pad_f) / scale_eff, bx0, @as(f64, @floatFromInt(rect.w)));
-            const by1 = std.math.clamp((@as(f64, @floatFromInt(ln.rect.y + ln.rect.h)) - pad_f) / scale_eff, by0, @as(f64, @floatFromInt(rect.h)));
+            const bx0 = std.math.clamp((@as(f64, @floatFromInt(ln.x)) - pad_f) / scale_eff, 0.0, @as(f64, @floatFromInt(rect.w - 1)));
+            const by0 = std.math.clamp((@as(f64, @floatFromInt(ln.y)) - pad_f) / scale_eff, 0.0, @as(f64, @floatFromInt(rect.h - 1)));
+            const bx1 = std.math.clamp((@as(f64, @floatFromInt(ln.x + ln.w)) - pad_f) / scale_eff, bx0, @as(f64, @floatFromInt(rect.w)));
+            const by1 = std.math.clamp((@as(f64, @floatFromInt(ln.y + ln.h)) - pad_f) / scale_eff, by0, @as(f64, @floatFromInt(rect.h)));
             const lw = @max(1, @as(i32, @intFromFloat(@round(bx1 - bx0))));
             const lh = @max(1, @as(i32, @intFromFloat(@round(by1 - by0))));
             out[i] = .{
@@ -1936,8 +2597,11 @@ pub const Engine = struct {
         self.ocr_cache[self.ocr_cache_count] = .{
             .rect = rect,
             .scale_x100 = scale_x100,
-            .bin_thresh = bin_key,
+            .bin_thresh = th_key,
             .invert = invert,
+            .in_range = has_range,
+            .range_low = range_low,
+            .range_high = range_high,
             .lines = out,
         };
         self.ocr_cache_count += 1;
@@ -1947,7 +2611,7 @@ pub const Engine = struct {
     /// Runs det+rec on my_crop (or full frame) with intra-frame caching.
     /// Returned slice is borrowed from the engine's intra-frame OCR cache (valid until next frame).
     pub fn ocrLinesBorrowed(self: *Engine, my_crop: ?[4]i32) []const OcrLine {
-        return self.ocrLinesEx(my_crop, 1.0, null, false);
+        return self.ocrLinesEx(my_crop, 1.0, null, false, null);
     }
 
     /// Runs det+rec on my_crop (or full frame). Returns caller-owned list of lines (freed via freeOcrLines).
@@ -2046,8 +2710,10 @@ pub const Engine = struct {
         return res.text;
     }
 
-    pub fn recTextFullFrameGrayBinarize(self: *Engine, crop: [4]i32, threshold_gray: ?u8, invert: bool, allocator: std.mem.Allocator) ?[]const u8 {
+    pub fn recTextFullFrameGrayBinarize(self: *Engine, crop: [4]i32, threshold_gray: ?f64, invert: bool, allocator: std.mem.Allocator) ?[]const u8 {
         // Used by AALC turn_ocr / enkephalin OCR: threshold on gray crop before rec-only OCR.
+        // cv2.threshold(THRESH_BINARY) is strict `>`; THRESH_BINARY_INV = (g>t?255:0) inverted;
+        // without a threshold, invert is a plain 255-g.
         const o = self.ensureOcr() orelse return null;
         if (!self.has_frame) return null;
         const x1 = @max(0, @min(self.w - 1, crop[0]));
@@ -2065,8 +2731,12 @@ pub const Engine = struct {
             const drow = rgba[yy * cw * 4 ..];
             for (0..cw) |xx| {
                 var g = grow[xx];
-                if (invert) g = 255 - g;
-                if (threshold_gray) |t| g = if (g > t) 255 else 0;
+                if (threshold_gray) |t| {
+                    const b: u8 = if (@as(f64, @floatFromInt(g)) > t) 255 else 0;
+                    g = if (invert) 255 - b else b;
+                } else if (invert) {
+                    g = 255 - g;
+                }
                 const off = xx * 4;
                 drow[off] = g;
                 drow[off + 1] = g;
@@ -2136,45 +2806,322 @@ pub const Engine = struct {
         return true;
     }
 
-    pub fn mouseClick(self: *Engine, x: i32, y: i32, times: i32) bool {
-        if (!self.ensureHwnd()) return false;
-        self.last_click_ms = @as(i64, @intCast(GetTickCount64()));
-        return win32.wni_tap(self.hwnd, x, y, times) != 0;
+    fn clientW(self: *Engine) i32 {
+        return if (self.w > 0) self.w else 1920;
     }
 
-    pub fn mouseClickPos(self: *Engine, x: i32, y: i32, offset: bool, times: i32, dx: i32, dy: i32, action: []const u8, drag_ms: i32) void {
-        if (!self.ensureHwnd()) return;
-        const ox = if (offset) x + self.randInt(-10, 10) else x;
-        const oy = if (offset) y + self.randInt(-10, 10) else y;
-        if (std.mem.eql(u8, action, "drag")) {
-            const dt = if (drag_ms > 0) drag_ms else 100;
-            const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
-            self.sleepMs(200);
-            _ = win32.wni_drag(self.hwnd, ox, oy, ox + dx, oy + dy, dt, hold);
-        } else if (std.mem.eql(u8, action, "drag_down")) {
-            _ = win32.wni_drag(self.hwnd, ox, oy, ox, oy + @as(i32, @intFromFloat(300.0 * (@as(f64, @floatFromInt(self.clientH())) / 1080.0))), 400, 0);
-        } else if (std.mem.eql(u8, action, "scroll")) {
-            const dir = if (dx != 0) dx else -3;
-            _ = win32.wni_scroll(self.hwnd, ox, oy, dir * 120);
-        } else {
-            _ = self.mouseClick(ox, oy, times);
+    fn clientScale1080(self: *Engine) f64 {
+        return @as(f64, @floatFromInt(self.clientH())) / 1080.0;
+    }
+
+    fn offsetPoint(self: *Engine, x: i32, y: i32, offset: bool) Pos {
+        if (!offset) return .{ .x = x, .y = y };
+        const w = self.clientW();
+        const h = self.clientH();
+        const dx: i32 = @intCast(randBelow(21));
+        const dy: i32 = @intCast(randBelow(21));
+        var nx = x + dx - 10;
+        var ny = y + dy - 10;
+        if (nx < 0) nx = 0;
+        if (nx > w) nx = w;
+        if (ny < 0) ny = 0;
+        if (ny > h) ny = h;
+        return .{ .x = nx, .y = ny };
+    }
+
+    fn saveCursor(self: *Engine) ?Pos {
+        if (self.sim.active) return null;
+        var cx: c_int = 0;
+        var cy: c_int = 0;
+        if (win32.wni_cursor_screen(&cx, &cy) == 0) return null;
+        return .{ .x = cx, .y = cy };
+    }
+
+    fn restoreCursor(self: *Engine, p: ?Pos) void {
+        if (self.sim.active) return;
+        if (p) |pt| _ = win32.wni_set_cursor_screen(pt.x, pt.y);
+    }
+
+    fn simNorm(self: *Engine, x: i32, y: i32) struct { x: f64, y: f64 } {
+        const w: f64 = @floatFromInt(@max(1, self.clientW()));
+        const h: f64 = @floatFromInt(@max(1, self.clientH()));
+        return .{ .x = @as(f64, @floatFromInt(x)) / w, .y = @as(f64, @floatFromInt(y)) / h };
+    }
+
+    fn resolveMoveBack(self: *Engine, override: ?bool, default_bg: bool, default_fg: bool, default_wm: bool) bool {
+        if (override) |b| return b;
+        return switch (self.input_type) {
+            .background => default_bg,
+            .foreground => default_fg,
+            .window_move => default_wm,
+        };
+    }
+
+    fn simTap(self: *Engine, x: i32, y: i32, times: i32) bool {
+        const dev = self.simDevice() orelse return false;
+        const n = self.simNorm(x, y);
+        const cnt: i32 = @max(1, @min(times, 20));
+        var i: i32 = 0;
+        while (i < cnt) : (i += 1) {
+            dev.tap(n.x, n.y) catch return false;
+            if (i + 1 < cnt) self.sleepMs(60);
+        }
+        return true;
+    }
+
+    fn simSwipe(self: *Engine, x0: i32, y0: i32, x1: i32, y1: i32, dur_ms: i32, hold_ms: i32) bool {
+        const dev = self.simDevice() orelse return false;
+        const a = self.simNorm(x0, y0);
+        const b = self.simNorm(x1, y1);
+        dev.swipe(a.x, a.y, b.x, b.y, @max(1, dur_ms)) catch return false;
+        if (hold_ms > 0) self.sleepMs(hold_ms);
+        return true;
+    }
+
+    /// Click-interval throttle (AALC automation.mouse_action_with_pos / click_element).
+    pub fn throttleClick(self: *Engine, interval_ms: i64) bool {
+        if (interval_ms <= 0) return true;
+        const now = @as(i64, @intCast(GetTickCount64()));
+        if (self.last_click_ms == 0) self.last_click_ms = now;
+        const eff = if (self.humanizer.isEnabled()) self.humanizer.jitterIntervalMs(interval_ms) else interval_ms;
+        const wait = eff - (now - self.last_click_ms);
+        if (wait > 0) {
+            if (self.sleepUsCancelable(@intCast(@min(wait, 60_000) * 1000))) return false;
+        }
+        return true;
+    }
+
+    pub fn markClickNow(self: *Engine) void {
+        self.last_click_ms = @as(i64, @intCast(GetTickCount64()));
+    }
+
+    fn execMoveCursor(self: *Engine, to_x: i32, to_y: i32, target_w: f64, left_down: bool) bool {
+        const win_w = self.clientW();
+        const win_h = self.clientH();
+        var cur_x: c_int = 0;
+        var cur_y: c_int = 0;
+        const in_client = win32.wni_get_cursor_client(self.hwnd, &cur_x, &cur_y) != 0;
+        const start = if (in_client) blk: {
+            self.humanizer.syncCursor(cur_x, cur_y);
+            break :blk humanizer_mod.Point{ .x = cur_x, .y = cur_y };
+        } else if (self.humanizer.lastCursor()) |lc| lc else self.humanizer.pickBlankPoint(win_w, win_h, self.clientScale1080());
+
+        const plan = self.humanizer.planMove(start.x, start.y, to_x, to_y, target_w, win_w, win_h);
+        const ld: c_int = if (left_down) 1 else 0;
+        for (plan.slice()) |s| {
+            if (self.isCancelled()) return false;
+            _ = win32.wni_mouse_move_raw(self.hwnd, s.x, s.y, ld);
+            self.humanizer.recordCursor(s.x, s.y);
+            if (self.sleepUsCancelable(s.dt_us)) return false;
+        }
+        self.humanizer.recordCursor(to_x, to_y);
+        return true;
+    }
+
+    fn execHumanSwipePlan(self: *Engine, plan: *const humanizer_mod.SwipePlan, target_w: f64) void {
+        if (win32.wni_activate_window(self.hwnd) == 0) return;
+        if (!self.execMoveCursor(plan.start_x, plan.start_y, target_w, false)) return;
+        if (win32.wni_mouse_down_raw(self.hwnd, plan.start_x, plan.start_y) == 0) return;
+        var last_x = plan.start_x;
+        var last_y = plan.start_y;
+        // Always release left button even if cancelled mid-gesture.
+        defer {
+            _ = win32.wni_mouse_up_raw(self.hwnd, last_x, last_y);
+            self.humanizer.recordCursor(last_x, last_y);
+        }
+        if (plan.pre_hold_us > 0) {
+            if (self.sleepUsCancelable(plan.pre_hold_us)) return;
+        }
+        for (plan.steps.slice()) |s| {
+            if (self.isCancelled()) return;
+            _ = win32.wni_mouse_move_raw(self.hwnd, s.x, s.y, 1);
+            last_x = s.x;
+            last_y = s.y;
+            if (self.sleepUsCancelable(s.dt_us)) return;
+        }
+        if (plan.end_hold_us > 0) {
+            _ = self.sleepUsCancelable(plan.end_hold_us);
         }
     }
 
-    pub fn mouseDrag(self: *Engine, x: i32, y: i32, drag_time_ms: i32, dx: i32, dy: i32) void {
-        if (!self.ensureHwnd()) return;
-        const dt = if (drag_time_ms >= 0) drag_time_ms else 100;
-        const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
-        self.sleepMs(200);
-        _ = win32.wni_drag(self.hwnd, x, y, x + dx, y + dy, dt, hold);
+    pub fn mouseClickEx(self: *Engine, x: i32, y: i32, box_w: i32, box_h: i32, allow_offset: bool, times: i32, move_back: ?bool) bool {
+        const mb = self.resolveMoveBack(move_back, true, false, false);
+        if (self.sim.active) {
+            const tgt = self.offsetPoint(x, y, allow_offset);
+            const ok = self.simTap(tgt.x, tgt.y, times);
+            if (ok) self.markClickNow();
+            return ok;
+        }
+        if (!self.ensureHwnd()) return false;
+        const saved = if (mb) self.saveCursor() else null;
+        defer self.restoreCursor(saved);
+        if (self.humanizer.isEnabled()) {
+            const pause = self.humanizer.maybeMicroPauseUs();
+            if (pause > 0 and self.sleepUsCancelable(pause)) return false;
+
+            const win_w = self.clientW();
+            const win_h = self.clientH();
+            const sc = self.clientScale1080();
+            const tgt = self.humanizer.sampleTargetPoint(x, y, box_w, box_h, sc, allow_offset, win_w, win_h);
+            const eff_w: f64 = if (box_w > 0) @floatFromInt(box_w) else 64.0 * sc;
+            if (win32.wni_activate_window(self.hwnd) == 0) return false;
+            if (!self.execMoveCursor(tgt.x, tgt.y, eff_w, false)) return false;
+            const cp = self.humanizer.planClick(false, times, sc, tgt.x, tgt.y, box_w, box_h, win_w, win_h);
+            for (cp.slice()) |a| {
+                if (self.isCancelled()) return false;
+                if (a.pre_us > 0 and self.sleepUsCancelable(a.pre_us)) return false;
+                if (win32.wni_mouse_down_raw(self.hwnd, a.down_x, a.down_y) == 0) return false;
+                win32.wni_sleep_us(a.hold_us);
+                if (a.up_x != a.down_x or a.up_y != a.down_y) {
+                    _ = win32.wni_mouse_move_raw(self.hwnd, a.up_x, a.up_y, 1);
+                }
+                _ = win32.wni_mouse_up_raw(self.hwnd, a.up_x, a.up_y);
+                self.humanizer.recordCursor(a.up_x, a.up_y);
+                if (a.post_us > 0 and self.sleepUsCancelable(a.post_us)) return false;
+            }
+            self.markClickNow();
+            return true;
+        }
+        const tgt = self.offsetPoint(x, y, allow_offset);
+        const ok = win32.wni_tap(self.hwnd, tgt.x, tgt.y, times) != 0;
+        if (ok) self.markClickNow();
+        return ok;
     }
 
-    pub fn mouseDragDown(self: *Engine, x: i32, y: i32, reverse: i32) void {
+    pub fn mouseClick(self: *Engine, x: i32, y: i32, times: i32) bool {
+        return self.mouseClickEx(x, y, 0, 0, false, times, null);
+    }
+
+    pub fn mouseClickPosEx(self: *Engine, x: i32, y: i32, box_w: i32, box_h: i32, offset: bool, times: i32, dx: i32, dy: i32, action: []const u8, drag_ms: i32, move_back: ?bool) void {
+        if (std.mem.eql(u8, action, "drag")) {
+            const dt = if (drag_ms > 0) drag_ms else 100;
+            const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
+            const mb = self.resolveMoveBack(move_back, true, true, true);
+            if (self.sim.active) {
+                const p = self.offsetPoint(x, y, offset);
+                _ = self.simSwipe(p.x, p.y, p.x + dx, p.y + dy, dt, hold);
+                self.markClickNow();
+                return;
+            }
+            if (!self.ensureHwnd()) return;
+            const saved = if (mb) self.saveCursor() else null;
+            defer self.restoreCursor(saved);
+            if (self.humanizer.isEnabled()) {
+                const win_w = self.clientW();
+                const win_h = self.clientH();
+                const sc = self.clientScale1080();
+                const p = self.humanizer.sampleTargetPoint(x, y, box_w, box_h, sc, offset, win_w, win_h);
+                const plan = self.humanizer.planSwipe(p.x, p.y, p.x + dx, p.y + dy, .drag_map, dt, hold, sc, win_w, win_h);
+                self.execHumanSwipePlan(&plan, 56.0 * sc);
+                self.markClickNow();
+                return;
+            }
+            const p = self.offsetPoint(x, y, offset);
+            self.sleepMs(200);
+            _ = win32.wni_drag(self.hwnd, p.x, p.y, p.x + dx, p.y + dy, dt, hold);
+            self.markClickNow();
+        } else if (std.mem.eql(u8, action, "drag_down")) {
+            const dist: i32 = @intFromFloat(300.0 * self.clientScale1080());
+            const mb = self.resolveMoveBack(move_back, true, true, true);
+            if (self.sim.active) {
+                const p = self.offsetPoint(x, y, offset);
+                _ = self.simSwipe(p.x, p.y, p.x, p.y + dist, 400, 0);
+                self.markClickNow();
+                return;
+            }
+            if (!self.ensureHwnd()) return;
+            const saved = if (mb) self.saveCursor() else null;
+            defer self.restoreCursor(saved);
+            if (self.humanizer.isEnabled()) {
+                const win_w = self.clientW();
+                const win_h = self.clientH();
+                const sc = self.clientScale1080();
+                const p = self.humanizer.sampleTargetPoint(x, y, box_w, box_h, sc, offset, win_w, win_h);
+                const plan = self.humanizer.planSwipe(p.x, p.y, p.x, p.y + dist, .drag_card, 400, 0, sc, win_w, win_h);
+                self.execHumanSwipePlan(&plan, 80.0 * sc);
+                self.markClickNow();
+                return;
+            }
+            const p = self.offsetPoint(x, y, offset);
+            _ = win32.wni_drag(self.hwnd, p.x, p.y, p.x, p.y + dist, 400, 0);
+            self.markClickNow();
+        } else if (std.mem.eql(u8, action, "scroll")) {
+            const dir = if (dx != 0) dx else -3;
+            if (self.sim.active) return;
+            if (!self.ensureHwnd()) return;
+            if (self.humanizer.isEnabled()) {
+                const win_w = self.clientW();
+                const win_h = self.clientH();
+                const sc = self.clientScale1080();
+                const p = self.humanizer.sampleTargetPoint(x, y, box_w, box_h, sc, offset, win_w, win_h);
+                if (win32.wni_activate_window(self.hwnd) == 0) return;
+                if (!self.execMoveCursor(p.x, p.y, 64.0 * sc, false)) return;
+                const sp = self.humanizer.planScroll(dir);
+                for (0..sp.len) |i| {
+                    if (self.isCancelled()) return;
+                    _ = win32.wni_wheel_raw(self.hwnd, p.x, p.y, sp.deltas[i]);
+                    if (i + 1 < sp.len and self.sleepUsCancelable(sp.gaps_us[i])) return;
+                }
+                self.markClickNow();
+                return;
+            }
+            const p = self.offsetPoint(x, y, offset);
+            _ = win32.wni_scroll(self.hwnd, p.x, p.y, dir * 120);
+            self.markClickNow();
+        } else {
+            _ = self.mouseClickEx(x, y, box_w, box_h, offset, times, move_back);
+        }
+    }
+
+    pub fn mouseClickPos(self: *Engine, x: i32, y: i32, offset: bool, times: i32, dx: i32, dy: i32, action: []const u8, drag_ms: i32, move_back: ?bool) void {
+        self.mouseClickPosEx(x, y, 0, 0, offset, times, dx, dy, action, drag_ms, move_back);
+    }
+
+    pub fn mouseDrag(self: *Engine, x: i32, y: i32, drag_time_ms: i32, dx: i32, dy: i32, move_back: ?bool) void {
+        const mb = self.resolveMoveBack(move_back, true, true, true);
+        const dt = if (drag_time_ms >= 0) drag_time_ms else 100;
+        const hold = @max(@as(i32, 500), @divTrunc(dt * 3, 10));
+        if (self.sim.active) {
+            _ = self.simSwipe(x, y, x + dx, y + dy, dt, hold);
+            self.markClickNow();
+            return;
+        }
         if (!self.ensureHwnd()) return;
-        const s = @as(f64, @floatFromInt(self.clientH())) / 1080.0;
+        const saved = if (mb) self.saveCursor() else null;
+        defer self.restoreCursor(saved);
+        if (self.humanizer.isEnabled()) {
+            const sc = self.clientScale1080();
+            const plan = self.humanizer.planSwipe(x, y, x + dx, y + dy, .drag_map, dt, hold, sc, self.clientW(), self.clientH());
+            self.execHumanSwipePlan(&plan, 56.0 * sc);
+            self.markClickNow();
+            return;
+        }
+        self.sleepMs(200);
+        _ = win32.wni_drag(self.hwnd, x, y, x + dx, y + dy, dt, hold);
+        self.markClickNow();
+    }
+
+    pub fn mouseDragDown(self: *Engine, x: i32, y: i32, reverse: i32, move_back: ?bool) void {
+        const mb = self.resolveMoveBack(move_back, true, true, true);
+        const s = self.clientScale1080();
         const dist: i32 = @intFromFloat(@round(300.0 * s * @as(f64, @floatFromInt(reverse))));
+        if (self.sim.active) {
+            _ = self.simSwipe(x, y, x, y + dist, 400, 0);
+            self.markClickNow();
+            return;
+        }
+        if (!self.ensureHwnd()) return;
+        const saved = if (mb) self.saveCursor() else null;
+        defer self.restoreCursor(saved);
+        if (self.humanizer.isEnabled()) {
+            const plan = self.humanizer.planSwipe(x, y, x, y + dist, .drag_card, 400, 0, s, self.clientW(), self.clientH());
+            self.execHumanSwipePlan(&plan, 80.0 * s);
+            self.markClickNow();
+            return;
+        }
         self.sleepMs(100);
         _ = win32.wni_drag(self.hwnd, x, y, x, y + dist, 400, 0);
+        self.markClickNow();
     }
 
     fn dragLinearSteps(self: *Engine, x0: i32, y0: i32, x1: i32, y1: i32, dur_ms: i32) void {
@@ -2195,14 +3142,32 @@ pub const Engine = struct {
         }
     }
 
-    /// 1:1 port of AALC `build_windows_scroll_swipe_plan` (`scroll_swipe.py`).
-    pub fn mouseSwipeForScroll(self: *Engine, x: i32, y: i32, duration_ms: i32, dx: i32, dy: i32) void {
+    /// 1:1 port of AALC `build_windows_scroll_swipe_plan` (`scroll_swipe`).
+    pub fn mouseSwipeForScroll(self: *Engine, x: i32, y: i32, duration_ms: i32, dx: i32, dy: i32, move_back: ?bool, team_scroll: bool) void {
+        _ = team_scroll;
+        const mb = self.resolveMoveBack(move_back, true, true, true);
+        if (self.sim.active) {
+            const dur = @max(1, duration_ms);
+            _ = self.simSwipe(x, y, x + dx, y + dy, dur, 0);
+            self.markClickNow();
+            return;
+        }
         if (!self.ensureHwnd()) return;
+        const saved = if (mb) self.saveCursor() else null;
+        defer self.restoreCursor(saved);
         const fdx: f64 = @floatFromInt(dx);
         const fdy: f64 = @floatFromInt(dy);
         const dist = @sqrt(fdx * fdx + fdy * fdy);
         if (dist <= 0.0) return;
         const dur = @max(0, duration_ms);
+        if (self.humanizer.isEnabled()) {
+            const sc = self.clientScale1080();
+            const hold_ms: i32 = if (dist > 60.0) 140 else 0;
+            const plan = self.humanizer.planSwipe(x, y, x + dx, y + dy, .scroll_list, dur, hold_ms, sc, self.clientW(), self.clientH());
+            self.execHumanSwipePlan(&plan, 64.0 * sc);
+            self.markClickNow();
+            return;
+        }
         _ = win32.wni_move(self.hwnd, x, y);
         self.sleepMs(40);
         _ = win32.wni_down(self.hwnd, x, y);
@@ -2235,40 +3200,157 @@ pub const Engine = struct {
             }
         }
         _ = win32.wni_up(self.hwnd, ex, ey);
+        self.markClickNow();
     }
 
     pub fn mouseMove(self: *Engine, x: i32, y: i32) void {
+        if (self.sim.active) return;
         if (!self.ensureHwnd()) return;
+        if (self.humanizer.isEnabled()) {
+            if (win32.wni_activate_window(self.hwnd) == 0) return;
+            const sc = self.clientScale1080();
+            _ = self.execMoveCursor(x, y, 64.0 * sc, false);
+            _ = self.sleepUsCancelable(@intCast(self.humanizer.jitterIntervalMs(90) * 1000));
+            return;
+        }
         _ = win32.wni_move(self.hwnd, x, y);
         self.sleepMs(150);
     }
 
-    pub fn mouseClickBlank(self: *Engine, times: i32, coord_opt: ?Pos) void {
+    pub fn mouseClickBlank(self: *Engine, times: i32, coord_opt: ?Pos, move_back: ?bool) void {
+        const mb = self.resolveMoveBack(move_back, true, false, false);
+        var x: i32 = 1;
+        var y: i32 = 1;
         if (coord_opt) |c| {
-            _ = self.mouseClick(c.x, c.y, times);
-        } else {
-            _ = self.mouseClick(self.randInt(1, 11), self.randInt(1, 11), times);
+            x = c.x;
+            y = c.y;
+        } else if (!self.sim.active and self.humanizer.isEnabled()) {
+            const pt = self.humanizer.pickBlankPoint(self.clientW(), self.clientH(), self.clientScale1080());
+            _ = self.mouseClickEx(pt.x, pt.y, 0, 0, false, times, mb);
+            return;
         }
+        // MuMu mouse_click_blank does not add jitter; PC inputs / SimulatorControl do.
+        if (!(self.sim.active and self.sim.kind == 0)) {
+            x += @intCast(randBelow(11));
+            y += @intCast(randBelow(11));
+        }
+        _ = self.mouseClickEx(x, y, 0, 0, false, times, mb);
     }
 
-    pub fn mouseToBlank(self: *Engine, coord_opt: ?Pos) void {
-        if (coord_opt) |c| {
-            self.mouseMove(c.x, c.y);
-        } else {
-            self.mouseMove(1, 1);
-        }
-    }
-
-    pub fn mouseScroll(self: *Engine, direction: i32) void {
+    pub fn mouseToBlank(self: *Engine, coord_opt: ?Pos, move_back: ?bool) void {
+        if (self.sim.active) return; // MuMu / SimulatorControl mouse_to_blank placeholder
         if (!self.ensureHwnd()) return;
-        const cx = if (self.w > 0) @divTrunc(self.w, 2) else 640;
-        const cy = if (self.h > 0) @divTrunc(self.h, 2) else 360;
+        const mb = self.resolveMoveBack(move_back, true, false, false);
+        var x: i32 = 1;
+        var y: i32 = 1;
+        if (coord_opt) |c| {
+            x = c.x;
+            y = c.y;
+        }
+        switch (self.input_type) {
+            .background => {
+                if (mb and win32.wni_cursor_in_window(self.hwnd) == 0) return;
+                if (coord_opt == null and self.humanizer.isEnabled()) {
+                    const pt = self.humanizer.pickBlankPoint(self.clientW(), self.clientH(), self.clientScale1080());
+                    x = pt.x;
+                    y = pt.y;
+                }
+                self.mouseMove(x, y);
+            },
+            .foreground => {
+                if (coord_opt == null and self.humanizer.isEnabled()) {
+                    const pt = self.humanizer.pickBlankPoint(self.clientW(), self.clientH(), self.clientScale1080());
+                    x = pt.x;
+                    y = pt.y;
+                }
+                const saved = if (mb) self.saveCursor() else null;
+                defer self.restoreCursor(saved);
+                self.mouseMove(x, y);
+            },
+            .window_move => {
+                var minimized: c_int = 0;
+                var active: c_int = 0;
+                var ox: c_int = 0;
+                var oy: c_int = 0;
+                var cw: c_int = 0;
+                var chh: c_int = 0;
+                if (win32.wni_window_state(self.hwnd, &minimized, &active, &ox, &oy, &cw, &chh) == 0 or active == 0) return;
+                if (win32.wni_cursor_in_window(self.hwnd) == 0) return;
+                var cx: c_int = 0;
+                var cy: c_int = 0;
+                if (win32.wni_get_cursor_client(self.hwnd, &cx, &cy) != 0 and cx == x and cy == y) return;
+                _ = win32.wni_set_cursor_client(self.hwnd, x, y);
+            },
+        }
+    }
+
+    pub fn mouseScroll(self: *Engine, direction: i32) bool {
+        if (self.sim.active) return true; // simulator placeholder returns True
+        if (self.input_type != .foreground) return false;
+        if (!self.ensureHwnd()) return false;
+        const win_w = self.clientW();
+        const win_h = self.clientH();
+        const cx = @divTrunc(win_w, 2);
+        const cy = @divTrunc(win_h, 2);
+        if (self.humanizer.isEnabled()) {
+            const sc = self.clientScale1080();
+            const pt = self.humanizer.sampleTargetPoint(cx, cy, @divTrunc(win_w, 4), @divTrunc(win_h, 4), sc, true, win_w, win_h);
+            if (win32.wni_activate_window(self.hwnd) == 0) return true;
+            if (!self.execMoveCursor(pt.x, pt.y, 120.0 * sc, false)) return true;
+            const sp = self.humanizer.planScroll(direction);
+            for (0..sp.len) |i| {
+                if (self.isCancelled()) return true;
+                _ = win32.wni_wheel_raw(self.hwnd, pt.x, pt.y, sp.deltas[i]);
+                if (i + 1 < sp.len and self.sleepUsCancelable(sp.gaps_us[i])) return true;
+            }
+            return true;
+        }
         _ = win32.wni_scroll(self.hwnd, cx, cy, direction * 120);
+        return true;
     }
 
     /// Mouse drag connecting multiple waypoints (skill chain in battle).
-    pub fn mouseDragLink(self: *Engine, pts: []const i32) void {
-        if (!self.ensureHwnd() or pts.len < 4) return;
+    pub fn mouseDragLink(self: *Engine, pts: []const i32, drag_ms: i32, move_back: ?bool) void {
+        if (pts.len < 4) return;
+        const mb = self.resolveMoveBack(move_back, true, false, false);
+        if (self.sim.active) {
+            const dev = self.simDevice() orelse return;
+            const dt = if (drag_ms > 0) drag_ms else 100;
+            if (self.sim.kind != 0) {
+                var i: usize = 2;
+                while (i + 1 < pts.len) : (i += 2) {
+                    const a = self.simNorm(pts[i - 2], pts[i - 1]);
+                    const b = self.simNorm(pts[i], pts[i + 1]);
+                    dev.swipe(a.x, a.y, b.x, b.y, @max(1, dt)) catch return;
+                }
+                self.markClickNow();
+                return;
+            }
+            const p0 = self.simNorm(pts[0], pts[1]);
+            _ = dev.touchDown(p0.x, p0.y) catch return;
+            defer {
+                _ = dev.touchUp() catch {};
+            }
+            var i: usize = 2;
+            while (i + 1 < pts.len) : (i += 2) {
+                const n = self.simNorm(pts[i], pts[i + 1]);
+                _ = dev.touchMove(n.x, n.y) catch {};
+                self.sleepMs(@max(10, @divTrunc(dt, 4)));
+            }
+            self.sleepMs(120);
+            self.markClickNow();
+            return;
+        }
+        if (!self.ensureHwnd()) return;
+        const saved = if (mb) self.saveCursor() else null;
+        defer self.restoreCursor(saved);
+        if (self.humanizer.isEnabled()) {
+            const sc = self.clientScale1080();
+            const plan = self.humanizer.planDragLink(pts, sc, self.clientW(), self.clientH());
+            self.execHumanSwipePlan(&plan, 48.0 * sc);
+            self.markClickNow();
+            return;
+        }
         self.sleepMs(200);
         _ = win32.wni_down(self.hwnd, pts[0], pts[1]);
         var i: usize = 2;
@@ -2286,9 +3368,10 @@ pub const Engine = struct {
         }
         self.sleepMs(120);
         _ = win32.wni_up(self.hwnd, pts[pts.len - 2], pts[pts.len - 1]);
+        self.markClickNow();
     }
 
-    /// Exact port of AALC `utils/utils.py:find_skill3`.
+    /// Exact port of AALC `utils/utils:find_skill3`.
     /// Note: `mirror_const.sins` is BGR and `self.bgra` is BGRA (`[0]=B, [1]=G, [2]=R`).
     pub fn findSkill3Centers(self: *Engine, box: [4]i32, b0: i32, g0: i32, r0: i32, threshold: i32, min_pixels: i32, out: []i32) usize {
         if (!self.has_frame or self.bgra.len == 0 or out.len < 2) return 0;
@@ -2487,9 +3570,26 @@ pub const Engine = struct {
 
     pub fn saveFullFrame(self: *Engine, path_utf8: []const u8) bool {
         if (!self.has_frame) return false;
-        // Write uncompressed 24-bit BMP directly from native BGRA (already BGR order).
         const w: usize = @intCast(self.w);
         const h: usize = @intCast(self.h);
+        if (std.ascii.endsWithIgnoreCase(path_utf8, ".png")) {
+            // Write a real PNG (stb_image_write) from native BGRA.
+            const rgb = self.allocator.alloc(u8, w * h * 3) catch return false;
+            defer self.allocator.free(rgb);
+            for (0..w * h) |i| {
+                rgb[i * 3] = self.bgra[i * 4 + 2];
+                rgb[i * 3 + 1] = self.bgra[i * 4 + 1];
+                rgb[i * 3 + 2] = self.bgra[i * 4];
+            }
+            var sink = stb_mod.WriteSink{ .allocator = self.allocator };
+            defer sink.deinit();
+            if (self.stb.write_png_to_func(stb_mod.writeCallback, &sink, @intCast(w), @intCast(h), 3, rgb.ptr, @intCast(w * 3)) == 0 or sink.failed) return false;
+            const f = std.Io.Dir.cwd().createFile(self.io, path_utf8, .{}) catch return false;
+            defer f.close(self.io);
+            f.writeStreamingAll(self.io, sink.buf.items) catch return false;
+            return true;
+        }
+        // Write uncompressed 24-bit BMP directly from native BGRA (already BGR order).
         const row_size = ((w * 3 + 3) / 4) * 4;
         const file_size: u32 = @intCast(54 + row_size * h);
         var hdr: [54]u8 = @splat(0);
@@ -2523,14 +3623,32 @@ pub const Engine = struct {
     }
 
     pub fn keyPress(self: *Engine, key_name: []const u8) bool {
+        if (self.sim.active) {
+            const dev = self.simDevice() orelse return false;
+            const code = androidKeyFromName(key_name) orelse return false;
+            dev.key(code) catch return false;
+            return true;
+        }
         if (!self.ensureHwnd()) return false;
         const vk = vkFromName(key_name) orelse return false;
+        if (self.humanizer.isEnabled()) {
+            const hold_ms: c_int = @intCast(@max(@as(u32, 20), self.humanizer.planKeyHoldUs() / 1000));
+            const ok = win32.wni_key_press(self.hwnd, vk, hold_ms) != 0;
+            _ = self.sleepUsCancelable(self.humanizer.planKeyPostUs());
+            return ok;
+        }
         const ok = win32.wni_key_press(self.hwnd, vk, 35) != 0;
         self.sleepMs(80);
         return ok;
     }
 
     pub fn inputText(self: *Engine, text: []const u8) void {
+        if (self.sim.active) {
+            if (self.simDevice()) |dev| {
+                dev.text(text) catch {};
+            }
+            return;
+        }
         if (!self.ensureHwnd()) return;
         const z = self.allocator.dupeSentinel(u8, text, 0) catch return;
         defer self.allocator.free(z);
@@ -2620,6 +3738,25 @@ pub fn vkFromName(name: []const u8) ?i32 {
         .{ "up", 0x26 },          .{ "down", 0x28 },         .{ "left", 0x25 },
         .{ "right", 0x27 },       .{ "backspace", 0x08 },    .{ "delete", 0x2E },
         .{ "p", 0x50 },
+    };
+    inline for (map) |kv| {
+        if (std.ascii.eqlIgnoreCase(name, kv[0])) return kv[1];
+    }
+    return null;
+}
+
+pub fn androidKeyFromName(name: []const u8) ?i32 {
+    if (name.len == 1) {
+        const c = std.ascii.toLower(name[0]);
+        if (c >= 'a' and c <= 'z') return 29 + @as(i32, c - 'a');
+        if (c >= '0' and c <= '9') return 7 + @as(i32, c - '0');
+    }
+    const map = .{
+        .{ "enter", 66 },     .{ "esc", 111 },      .{ "escape", 111 },
+        .{ "up", 19 },        .{ "down", 20 },      .{ "left", 21 },
+        .{ "right", 22 },     .{ "space", 62 },     .{ "tab", 61 },
+        .{ "shift", 59 },     .{ "ctrl", 113 },     .{ "control", 113 },
+        .{ "alt", 57 },
     };
     inline for (map) |kv| {
         if (std.ascii.eqlIgnoreCase(name, kv[0])) return kv[1];

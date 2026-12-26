@@ -600,8 +600,14 @@ const Builder = struct {
 
     // ------------------------------------------------------ require scanning
 
-    fn scanRequires(self: *Builder, file: []const u8, src: []const u8) anyerror![]const []const u8 {
+    const ScanResult = struct {
+        strong: []const []const u8,
+        weak: []const []const u8,
+    };
+
+    fn scanRequires(self: *Builder, file: []const u8, src: []const u8) anyerror!ScanResult {
         var specs: std.ArrayList([]const u8) = .empty;
+        var weak_specs: std.ArrayList([]const u8) = .empty;
         var i: usize = 0;
         const n = src.len;
         while (i < n) {
@@ -643,39 +649,75 @@ const Builder = struct {
                 var j = i + 7;
                 while (j < n and isSpace(src[j])) j += 1;
                 if (j < n and src[j] == '(') {
+                    const spec = try self.scanStringCall(file, src, j + 1);
+                    try specs.append(self.alloc, spec.spec);
+                    i = spec.next;
+                    continue;
+                }
+            }
+            // `util.mod("name")` is a lazy registry lookup used for function-local
+            // cross-module references (upstream function-level imports). Treat it as
+            // a static dependency edge so the target module is bundled.
+            if (ch == 'u' and i + 4 <= n and std.mem.eql(u8, src[i .. i + 4], "util") and
+                (i == 0 or !isIdentCont(src[i - 1])) and (i + 4 >= n or !isIdentCont(src[i + 4])))
+            {
+                var j = i + 4;
+                while (j < n and isSpace(src[j])) j += 1;
+                if (j < n and src[j] == '.') {
                     j += 1;
                     while (j < n and isSpace(src[j])) j += 1;
-                    if (j >= n or (src[j] != '"' and src[j] != '\'')) {
-                        return self.fail("{s}: require() 仅允许字符串字面量参数（位置 {d}）", .{ file, i });
-                    }
-                    const q = src[j];
-                    j += 1;
-                    var lit: std.ArrayList(u8) = .empty;
-                    while (j < n and src[j] != q) {
-                        if (src[j] == '\\') {
-                            if (j + 1 < n) {
-                                try lit.append(self.alloc, src[j + 1]);
-                                j += 2;
-                            } else {
-                                j += 1;
-                            }
-                        } else {
-                            try lit.append(self.alloc, src[j]);
-                            j += 1;
+                    if (j + 3 <= n and std.mem.eql(u8, src[j .. j + 3], "mod") and
+                        (j + 3 >= n or !isIdentCont(src[j + 3])))
+                    {
+                        j += 3;
+                        while (j < n and isSpace(src[j])) j += 1;
+                        if (j < n and src[j] == '(') {
+                            const spec = try self.scanStringCall(file, src, j + 1);
+                            try weak_specs.append(self.alloc, spec.spec);
+                            i = spec.next;
+                            continue;
                         }
                     }
-                    if (j >= n or src[j] != q) return self.fail("{s}: require 字符串未闭合", .{file});
-                    j += 1;
-                    while (j < n and isSpace(src[j])) j += 1;
-                    if (j >= n or src[j] != ')') return self.fail("{s}: require() 仅支持单个字符串字面量参数", .{file});
-                    try specs.append(self.alloc, try lit.toOwnedSlice(self.alloc));
-                    i = j + 1;
-                    continue;
                 }
             }
             i += 1;
         }
-        return try specs.toOwnedSlice(self.alloc);
+        return .{
+            .strong = try specs.toOwnedSlice(self.alloc),
+            .weak = try weak_specs.toOwnedSlice(self.alloc),
+        };
+    }
+
+    const StringCall = struct { spec: []const u8, next: usize };
+
+    fn scanStringCall(self: *Builder, file: []const u8, src: []const u8, start: usize) anyerror!StringCall {
+        var j = start;
+        const n = src.len;
+        while (j < n and isSpace(src[j])) j += 1;
+        if (j >= n or (src[j] != '"' and src[j] != '\'')) {
+            return self.fail("{s}: require()/util.mod() 仅允许字符串字面量参数（位置 {d}）", .{ file, start });
+        }
+        const q = src[j];
+        j += 1;
+        var lit: std.ArrayList(u8) = .empty;
+        while (j < n and src[j] != q) {
+            if (src[j] == '\\') {
+                if (j + 1 < n) {
+                    try lit.append(self.alloc, src[j + 1]);
+                    j += 2;
+                } else {
+                    j += 1;
+                }
+            } else {
+                try lit.append(self.alloc, src[j]);
+                j += 1;
+            }
+        }
+        if (j >= n or src[j] != q) return self.fail("{s}: 模块名/require 字符串未闭合", .{file});
+        j += 1;
+        while (j < n and isSpace(src[j])) j += 1;
+        if (j >= n or src[j] != ')') return self.fail("{s}: require()/util.mod() 仅支持单个字符串字面量参数", .{file});
+        return .{ .spec = try lit.toOwnedSlice(self.alloc), .next = j + 1 };
     }
 
     fn resolveModuleSpec(self: *Builder, from_layer: Layer, from_task: ?[]const u8, spec: []const u8) anyerror!Resolved {
@@ -759,6 +801,13 @@ const Builder = struct {
         
     }
 
+    const PendingEdge = struct {
+        rel: []const u8,
+        key: []const u8,
+        layer: Layer,
+        task: ?[]const u8,
+    };
+
     fn visitModule(
         self: *Builder,
         rel: []const u8,
@@ -768,6 +817,7 @@ const Builder = struct {
         cache: *std.StringHashMap(*ModuleInfo),
         visiting: *std.StringHashMap(void),
         order: *std.ArrayList(*ModuleInfo),
+        weak_pending: *std.ArrayList(PendingEdge),
     ) anyerror!void {
         if (cache.contains(key)) return;
         if (visiting.contains(key)) return self.fail("检测到 require 循环：{s}", .{key});
@@ -776,14 +826,27 @@ const Builder = struct {
         const path = try std.fmt.allocPrint(self.alloc, "{s}/{s}.lua", .{ game_root, rel });
         const raw = try self.readFile(path, 16 * 1024 * 1024);
         const source = try normalizeNewlines(self.alloc, raw);
-        const specs = try self.scanRequires(path, source);
+        const scanned = try self.scanRequires(path, source);
         const info = try self.alloc.create(ModuleInfo);
         info.* = .{ .key = key, .layer = layer, .task_id = task, .file_rel = path, .source = source };
-        for (specs) |spec| {
+        for (scanned.strong) |spec| {
             const target = try self.resolveModuleSpec(layer, task, spec);
             try self.validateLayerEdge(key, layer, task, target);
             try info.requires.append(self.alloc, .{ .spec = spec, .key = target.key });
-            try self.visitModule(target.rel, target.key, target.layer, target.task_id, cache, visiting, order);
+            try self.visitModule(target.rel, target.key, target.layer, target.task_id, cache, visiting, order, weak_pending);
+        }
+        for (scanned.weak) |spec| {
+            const target = try self.resolveModuleSpec(layer, task, spec);
+            try self.validateLayerEdge(key, layer, task, target);
+            try info.requires.append(self.alloc, .{ .spec = spec, .key = target.key });
+            if (!std.mem.eql(u8, target.key, key)) {
+                try weak_pending.append(self.alloc, .{
+                    .rel = target.rel,
+                    .key = target.key,
+                    .layer = target.layer,
+                    .task = target.task_id,
+                });
+            }
         }
         try cache.put(key, info);
         try order.append(self.alloc, info);
@@ -796,8 +859,16 @@ const Builder = struct {
         var cache = std.StringHashMap(*ModuleInfo).init(self.alloc);
         var visiting = std.StringHashMap(void).init(self.alloc);
         var order: std.ArrayList(*ModuleInfo) = .empty;
+        var weak_pending: std.ArrayList(PendingEdge) = .empty;
         const entry_key = try std.fmt.allocPrint(self.alloc, "{s}.init", .{task_id});
-        try self.visitModule(entry_rel, entry_key, .task, task_id, &cache, &visiting, &order);
+        try self.visitModule(entry_rel, entry_key, .task, task_id, &cache, &visiting, &order, &weak_pending);
+        var wi: usize = 0;
+        while (wi < weak_pending.items.len) : (wi += 1) {
+            const p = weak_pending.items[wi];
+            if (!cache.contains(p.key)) {
+                try self.visitModule(p.rel, p.key, p.layer, p.task, &cache, &visiting, &order, &weak_pending);
+            }
+        }
         return .{ .ordered = try order.toOwnedSlice(self.alloc), .entry_key = entry_key };
     }
 
@@ -808,8 +879,16 @@ const Builder = struct {
         var cache = std.StringHashMap(*ModuleInfo).init(self.alloc);
         var visiting = std.StringHashMap(void).init(self.alloc);
         var order: std.ArrayList(*ModuleInfo) = .empty;
+        var weak_pending: std.ArrayList(PendingEdge) = .empty;
         const entry_key = "battle.battle";
-        try self.visitModule(entry_rel, entry_key, .battle, null, &cache, &visiting, &order);
+        try self.visitModule(entry_rel, entry_key, .battle, null, &cache, &visiting, &order, &weak_pending);
+        var wi: usize = 0;
+        while (wi < weak_pending.items.len) : (wi += 1) {
+            const p = weak_pending.items[wi];
+            if (!cache.contains(p.key)) {
+                try self.visitModule(p.rel, p.key, p.layer, p.task, &cache, &visiting, &order, &weak_pending);
+            }
+        }
         return .{ .ordered = try order.toOwnedSlice(self.alloc), .entry_key = entry_key };
     }
 
@@ -845,6 +924,7 @@ const Builder = struct {
         try out.appendSlice(a,
             "local __mods = {}\n" ++
                 "local __reqmap = {}\n" ++
+                "local __all_reqmap = {}\n" ++
                 "local __loaded = {}\n\n" ++
                 "local __load\n" ++
                 "__load = function(name)\n" ++
@@ -870,6 +950,13 @@ const Builder = struct {
                 try out.appendSlice(a, ",\n");
             }
             try out.appendSlice(a, "}\n");
+            for (m.requires.items) |r| {
+                try out.appendSlice(a, "__all_reqmap[");
+                try self.appendLuaQuoted(&out, r.spec);
+                try out.appendSlice(a, "] = ");
+                try self.appendLuaQuoted(&out, r.key);
+                try out.appendSlice(a, "\n");
+            }
         }
         try out.append(a, '\n');
         for (ordered) |m| {
@@ -883,6 +970,7 @@ const Builder = struct {
             try self.appendLuaQuoted(&out, m.key);
             try out.appendSlice(a,
                 "][spec]\n" ++
+                    "    if not key then key = __all_reqmap[spec] end\n" ++
                     "    if not key then error(\"disallowed/unknown require: \" .. tostring(spec), 2) end\n" ++
                     "    return __load(key)\n" ++
                     "  end\n",

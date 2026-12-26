@@ -37,18 +37,21 @@ pub const Node = struct {
 
 pub const Detector = struct {
     allocator: std.mem.Allocator,
-    ort_ocr: *ort.OrtOcr,
+    own_env: ort.OrtEnv,
     sess: ?*c.OrtSession = null,
     opts: ?*c.OrtSessionOptions = null,
     run_options: ?*c.OrtRunOptions = null,
     in_name: ?[*:0]const u8 = null,
     out_name: ?[*:0]const u8 = null,
 
-    pub fn init(allocator: std.mem.Allocator, ocr: *ort.OrtOcr, model_path: []const u8) ?*Detector {
+    pub fn init(allocator: std.mem.Allocator, io: std.Io, ocr_dir: []const u8, model_path: []const u8) ?*Detector {
         const self = allocator.create(Detector) catch return null;
-        errdefer allocator.destroy(self);
-        self.* = .{ .allocator = allocator, .ort_ocr = ocr };
-        const api = ocr.api;
+        const own_env = ort.OrtEnv.init(allocator, io, ocr_dir) catch {
+            allocator.destroy(self);
+            return null;
+        };
+        self.* = .{ .allocator = allocator, .own_env = own_env };
+        const api = own_env.api;
 
         var opts: ?*c.OrtSessionOptions = null;
         if (api.CreateSessionOptions.?(&opts) != null) {
@@ -90,7 +93,7 @@ pub const Detector = struct {
         };
         defer allocator.free(path16);
         var sess: ?*c.OrtSession = null;
-        if (api.CreateSession.?(ocr.env, path16.ptr, opts, &sess) != null or sess == null) {
+        if (api.CreateSession.?(own_env.env, path16.ptr, opts, &sess) != null or sess == null) {
             self.deinit();
             return null;
         }
@@ -98,12 +101,12 @@ pub const Detector = struct {
 
         var in_ptr: [*c]u8 = null;
         var out_ptr: [*c]u8 = null;
-        if (api.SessionGetInputName.?(sess.?, 0, ocr.ort_alloc, &in_ptr) != null) {
+        if (api.SessionGetInputName.?(sess.?, 0, own_env.ort_alloc, &in_ptr) != null) {
             self.deinit();
             return null;
         }
-        if (api.SessionGetOutputName.?(sess.?, 0, ocr.ort_alloc, &out_ptr) != null) {
-            _ = api.AllocatorFree.?(ocr.ort_alloc, @constCast(@ptrCast(in_ptr)));
+        if (api.SessionGetOutputName.?(sess.?, 0, own_env.ort_alloc, &out_ptr) != null) {
+            _ = api.AllocatorFree.?(own_env.ort_alloc, @constCast(@ptrCast(in_ptr)));
             self.deinit();
             return null;
         }
@@ -113,20 +116,21 @@ pub const Detector = struct {
     }
 
     pub fn deinit(self: *Detector) void {
-        const api = self.ort_ocr.api;
+        const api = self.own_env.api;
         if (self.sess) |s| api.ReleaseSession.?(s);
         if (self.run_options) |ro| {
             if (api.ReleaseRunOptions) |rel| rel(ro);
         }
         if (self.opts) |o| api.ReleaseSessionOptions.?(o);
-        if (self.in_name) |p| _ = api.AllocatorFree.?(self.ort_ocr.ort_alloc, @constCast(@ptrCast(p)));
-        if (self.out_name) |p| _ = api.AllocatorFree.?(self.ort_ocr.ort_alloc, @constCast(@ptrCast(p)));
+        if (self.in_name) |p| _ = api.AllocatorFree.?(self.own_env.ort_alloc, @constCast(@ptrCast(p)));
+        if (self.out_name) |p| _ = api.AllocatorFree.?(self.own_env.ort_alloc, @constCast(@ptrCast(p)));
+        self.own_env.deinit();
         self.allocator.destroy(self);
     }
 
     fn checkStatus(self: *Detector, st: ?*c.OrtStatus) bool {
         if (st) |s| {
-            self.ort_ocr.api.ReleaseStatus.?(s);
+            self.own_env.api.ReleaseStatus.?(s);
             return false;
         }
         return true;
@@ -245,11 +249,11 @@ pub const Detector = struct {
             }
         }
 
-        const api = self.ort_ocr.api;
+        const api = self.own_env.api;
         var input_val: ?*c.OrtValue = null;
         var shape = [4]i64{ 1, 3, @intCast(model_h), @intCast(model_w) };
         if (!self.checkStatus(api.CreateTensorWithDataAsOrtValue.?(
-            self.ort_ocr.meminfo,
+            self.own_env.meminfo,
             tensor.ptr,
             tensor.len * @sizeOf(f32),
             &shape,
@@ -300,7 +304,7 @@ pub const Detector = struct {
                     best_c = ci;
                 }
             }
-            if (best_s < conf_th) continue;
+            if (best_s <= conf_th) continue; // NMSBoxes score_threshold filter is strict `>`
             if (nb >= boxes.len) break;
             boxes[nb] = .{
                 .cx = data[i],
@@ -313,7 +317,8 @@ pub const Detector = struct {
             nb += 1;
         }
 
-        // Greedy NMS sorted by score desc.
+        // Soft-NMS-like NMSBoxes(eta=0.5, nms_threshold=0.4): overlapping boxes decay
+        // their score by eta; boxes whose decayed score drops <= threshold are dropped.
         var order: [1024]usize = undefined;
         for (0..nb) |i| order[i] = i;
         // insertion sort by score descending
@@ -327,13 +332,20 @@ pub const Detector = struct {
         }
         var keep: [256]usize = undefined;
         var nkeep: usize = 0;
+        var scores_live: [1024]f32 = undefined;
+        for (0..nb) |i| scores_live[i] = boxes[i].score;
         for (0..nb) |oi| {
             const idx = order[oi];
-            var suppressed = false;
-            for (0..nkeep) |ki| {
-                const other = boxes[keep[ki]];
-                // Class-agnostic NMS matching AALC's cv2.dnn.NMSBoxes.
-                const a = boxes[idx];
+            if (scores_live[idx] <= conf_th) continue;
+            if (nkeep < keep.len) {
+                keep[nkeep] = idx;
+                nkeep += 1;
+            }
+            const a = boxes[idx];
+            for (oi + 1..nb) |oj| {
+                const other_idx = order[oj];
+                if (scores_live[other_idx] <= 0.0) continue;
+                const other = boxes[other_idx];
                 const ix1 = @max(a.cx - a.w / 2, other.cx - other.w / 2);
                 const iy1 = @max(a.cy - a.h / 2, other.cy - other.h / 2);
                 const ix2 = @min(a.cx + a.w / 2, other.cx + other.w / 2);
@@ -345,13 +357,9 @@ pub const Detector = struct {
                 const area_b = other.w * other.h;
                 const iou = inter / @max(1e-6, area_a + area_b - inter);
                 if (iou > nms_th) {
-                    suppressed = true;
-                    break;
+                    scores_live[other_idx] *= 0.5;
+                    if (scores_live[other_idx] <= conf_th) scores_live[other_idx] = 0.0;
                 }
-            }
-            if (!suppressed and nkeep < keep.len) {
-                keep[nkeep] = idx;
-                nkeep += 1;
             }
         }
 
@@ -367,7 +375,7 @@ pub const Detector = struct {
             const oy = (b.cy - @as(f32, @floatFromInt(pad_y))) / @as(f32, @floatCast(scale));
             const cx_i: i32 = @intFromFloat(ox);
             const cy_i: i32 = @intFromFloat(oy);
-            if (ox >= min_cx and cy_i >= 0 and cy_i < h and count < out.len) {
+            if (@as(f32, @floatFromInt(cx_i)) >= min_cx and cy_i >= 0 and cy_i < h and count < out.len) {
                 out[count] = .{
                     .class_name = class_names[b.class_id],
                     .cx = cx_i,

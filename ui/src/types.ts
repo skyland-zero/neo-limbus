@@ -10,6 +10,18 @@ export type CompactTaskTab = "config" | "monitor";
 export type ColorSchemePref = "light" | "dark" | "system";
 export type DataMode = "mock" | "real";
 export type LanguagePref = "zhCn" | "enUs";
+export type HumanInputPreset = "fast" | "balanced" | "relaxed";
+
+export interface HumanPersonaSummary {
+  id: string;
+  speedFactor: number;
+  arcBias: number;
+  arcAmp: number;
+  overshootRate: number;
+  clickHoldMeanMs: number;
+  tremorFreqHz: number;
+  sampleHz: number;
+}
 
 export type TaskGroup = "镜牢与战斗" | "日常与资源" | "工具与控制";
 
@@ -206,6 +218,8 @@ export interface AppSettings {
   memoryProtection: boolean;
   minimizeToTray: boolean;
   autostart: boolean;
+  humanInputEnabled: boolean;
+  humanInputPreset: HumanInputPreset;
   keepScreenAwake: boolean;
   hdrWarning: boolean;
   templateBlur: boolean;

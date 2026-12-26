@@ -4,10 +4,11 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <mmsystem.h>
+#include <tlhelp32.h>
 #include <stdio.h>
 #include <string.h>
 
-static int g_bg_mode = 0;
 static int g_mouse_backend = WNI_BACKEND_SEND_INPUT;
 static int g_key_backend = WNI_BACKEND_SEND_INPUT;
 static int g_lbutton_down = 0;
@@ -38,15 +39,6 @@ int wni_set_key_backend(int backend) {
 
 int wni_get_key_backend(void) {
     return g_key_backend;
-}
-
-int wni_set_input_mode(int bg_mode) {
-    g_bg_mode = bg_mode ? 1 : 0;
-    return g_bg_mode;
-}
-
-int wni_get_input_mode(void) {
-    return g_bg_mode;
 }
 
 int wni_client_size(void *hwnd_v, int *w_out, int *h_out) {
@@ -387,6 +379,171 @@ int wni_scroll(void *hwnd_v, int x, int y, int delta) {
     return 1;
 }
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+static _Thread_local HANDLE g_hr_timer = NULL;
+static _Thread_local int g_hr_timer_tried = 0;
+
+static HANDLE get_hr_timer(void) {
+    if (!g_hr_timer_tried) {
+        g_hr_timer_tried = 1;
+        g_hr_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!g_hr_timer) {
+            g_hr_timer = CreateWaitableTimerW(NULL, TRUE, NULL);
+        }
+    }
+    return g_hr_timer;
+}
+
+void wni_sleep_us(int64_t us) {
+    if (us <= 0) return;
+    static LARGE_INTEGER s_freq = {0};
+    if (s_freq.QuadPart == 0) QueryPerformanceFrequency(&s_freq);
+    if (s_freq.QuadPart <= 0) {
+        DWORD ms = (DWORD)((us + 999) / 1000);
+        if (ms > 0) Sleep(ms);
+        return;
+    }
+
+    LARGE_INTEGER now, target;
+    QueryPerformanceCounter(&now);
+    target.QuadPart = now.QuadPart + (us * s_freq.QuadPart) / 1000000LL;
+
+    if (us >= 1000) {
+        HANDLE timer = get_hr_timer();
+        int64_t wait_us = us - 600;
+        if (timer && wait_us > 0) {
+            LARGE_INTEGER due;
+            due.QuadPart = -(wait_us * 10LL); /* 100ns relative units */
+            if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) {
+                WaitForSingleObject(timer, (DWORD)((wait_us / 1000) + 50));
+            } else {
+                DWORD ms = (DWORD)((wait_us) / 1000);
+                if (ms > 0) Sleep(ms);
+            }
+        } else if (us >= 2000) {
+            Sleep((DWORD)((us - 1000) / 1000));
+        }
+    }
+
+    for (;;) {
+        QueryPerformanceCounter(&now);
+        int64_t rem_ticks = target.QuadPart - now.QuadPart;
+        if (rem_ticks <= 0) break;
+        int64_t rem_us = (rem_ticks * 1000000LL) / s_freq.QuadPart;
+        if (rem_us > 200) {
+            SwitchToThread();
+        } else {
+            YieldProcessor();
+        }
+    }
+}
+
+int wni_get_cursor_client(void *hwnd_v, int *x_out, int *y_out) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd) || !x_out || !y_out) return 0;
+    int w = 0, h = 0;
+    if (!wni_client_size(hwnd, &w, &h)) return 0;
+    POINT p = {0, 0};
+    if (!GetCursorPos(&p)) return 0;
+    if (!ScreenToClient(hwnd, &p)) return 0;
+    *x_out = p.x;
+    *y_out = p.y;
+    return (p.x >= 0 && p.y >= 0 && p.x < w && p.y < h) ? 1 : 0;
+}
+
+int wni_cursor_screen(int *x_out, int *y_out) {
+    POINT p = {0, 0};
+    if (!GetCursorPos(&p)) return 0;
+    if (x_out) *x_out = p.x;
+    if (y_out) *y_out = p.y;
+    return 1;
+}
+
+int wni_set_cursor_screen(int x, int y) {
+    return SetCursorPos(x, y) ? 1 : 0;
+}
+
+int wni_cursor_in_window(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    POINT p = {0, 0};
+    if (!GetCursorPos(&p)) return 0;
+    RECT r;
+    if (!GetClientRect(hwnd, &r)) return 0;
+    POINT tl = {0, 0};
+    if (!ClientToScreen(hwnd, &tl)) return 0;
+    return (p.x >= tl.x && p.y >= tl.y && p.x < tl.x + (r.right - r.left) && p.y < tl.y + (r.bottom - r.top)) ? 1 : 0;
+}
+
+int wni_set_cursor_client(void *hwnd_v, int x, int y) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    POINT p = { x, y };
+    if (!ClientToScreen(hwnd, &p)) return 0;
+    return SetCursorPos(p.x, p.y) ? 1 : 0;
+}
+
+int wni_activate_window(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
+        return 1;
+    }
+    activate_window(hwnd);
+    return 1;
+}
+
+int wni_mouse_move_raw(void *hwnd_v, int x, int y, int left_down) {
+    HWND hwnd = (HWND)hwnd_v;
+    int w = 0, h = 0;
+    if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_MOUSEMOVE, x, y, left_down ? MK_LBUTTON : 0);
+    }
+    send_mouse_abs(hwnd, x, y, 0, 0);
+    return 1;
+}
+
+int wni_mouse_down_raw(void *hwnd_v, int x, int y) {
+    HWND hwnd = (HWND)hwnd_v;
+    int w = 0, h = 0;
+    if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
+    }
+    send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
+    return 1;
+}
+
+int wni_mouse_up_raw(void *hwnd_v, int x, int y) {
+    HWND hwnd = (HWND)hwnd_v;
+    int w = 0, h = 0;
+    if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        return post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
+    }
+    send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
+    return 1;
+}
+
+int wni_wheel_raw(void *hwnd_v, int x, int y, int delta) {
+    HWND hwnd = (HWND)hwnd_v;
+    int w = 0, h = 0;
+    if (!wni_client_size(hwnd, &w, &h)) return 0;
+    if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        int sx = x, sy = y;
+        client_to_screen_pt(hwnd, x, y, &sx, &sy);
+        return PostMessageW(hwnd, WM_MOUSEWHEEL, (WPARAM)(short)delta, MAKELPARAM(sx & 0xFFFF, sy & 0xFFFF)) ? 1 : 0;
+    }
+    send_mouse_abs(hwnd, x, y, 0, 0);
+    send_mouse(MOUSEEVENTF_WHEEL, 0, 0, (DWORD)(int)delta);
+    return 1;
+}
+
 void wni_ensure_us_layout(void) {
     HWND fg = GetForegroundWindow();
     DWORD tid = GetWindowThreadProcessId(fg, NULL);
@@ -561,4 +718,458 @@ int wni_kill_process(const char *exe_name_utf8) {
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
     return 1;
+}
+
+static int run_cmd_wide(const WCHAR *cmdline) {
+    WCHAR buf[1024];
+    lstrcpynW(buf, cmdline, 1024);
+    STARTUPINFOW si;
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi;
+    ZeroMemory(&pi, sizeof pi);
+    if (!CreateProcessW(NULL, buf, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        return -1;
+    }
+    WaitForSingleObject(pi.hProcess, 10000);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return (int)code;
+}
+
+static int get_monitor_rect(HWND hwnd, int work_area, RECT *out) {
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi;
+    ZeroMemory(&mi, sizeof mi);
+    mi.cbSize = sizeof mi;
+    if (!mon || !GetMonitorInfoW(mon, &mi)) return 0;
+    *out = work_area ? mi.rcWork : mi.rcMonitor;
+    return 1;
+}
+
+int wni_monitor_size(void *hwnd_v, int *w_out, int *h_out, int work_area) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd) || !w_out || !h_out) return 0;
+    RECT area;
+    if (!get_monitor_rect(hwnd, work_area, &area)) return 0;
+    *w_out = area.right - area.left;
+    *h_out = area.bottom - area.top;
+    return 1;
+}
+
+static void switch_full_screen_mode(HWND hwnd) {
+    if (!hwnd || !IsWindow(hwnd)) return;
+    if (IsIconic(hwnd)) {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Sleep(500);
+    }
+    PostMessageW(hwnd, WM_SYSKEYDOWN, VK_RETURN, 0x00000001);
+    Sleep(50);
+    PostMessageW(hwnd, WM_SYSKEYUP, VK_RETURN, (LPARAM)0xC0000001);
+}
+
+static void apply_adjust_win_size(HWND hwnd, int client_w, int client_h) {
+    RECT wr, cr;
+    if (!GetWindowRect(hwnd, &wr) || !GetClientRect(hwnd, &cr)) return;
+    POINT p0 = {0, 0};
+    ClientToScreen(hwnd, &p0);
+    int ww = wr.right - wr.left;
+    int wh = wr.bottom - wr.top;
+    int cw = cr.right - cr.left;
+    int ch = cr.bottom - cr.top;
+    int req_w, req_h;
+    if (p0.x != wr.left || p0.y != wr.top) {
+        req_w = client_w + (ww - cw);
+        req_h = client_h + (wh - ch);
+    } else {
+        req_w = client_w;
+        req_h = client_h;
+    }
+    SetWindowPos(hwnd, NULL, 0, 0, req_w, req_h, SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE);
+}
+
+static void apply_adjust_win_position(HWND hwnd, const WCHAR *style, int background_click) {
+    if (!style || wcscmp(style, L"free") == 0) return;
+    RECT area;
+    if (!get_monitor_rect(hwnd, background_click ? 0 : 1, &area)) return;
+    RECT cr;
+    if (!GetClientRect(hwnd, &cr)) return;
+    int width = cr.right - cr.left;
+    int height = cr.bottom - cr.top;
+    int x, y;
+    if (wcscmp(style, L"left_top") == 0) {
+        x = area.left; y = area.top;
+    } else if (wcscmp(style, L"right_top") == 0) {
+        x = area.right - width; y = area.top;
+    } else if (wcscmp(style, L"left_bottom") == 0) {
+        x = area.left; y = area.bottom - height;
+    } else if (wcscmp(style, L"right_bottom") == 0) {
+        x = area.right - width; y = area.bottom - height;
+    } else if (wcscmp(style, L"center") == 0) {
+        x = area.left + (area.right - area.left - width) / 2;
+        y = area.top + (area.bottom - area.top - height) / 2;
+    } else {
+        return;
+    }
+    SetWindowPos(hwnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+int wni_window_set_win(void *hwnd_v, int win_size, const char *pos_style_utf8,
+                       int background_click, int reduce_miscontact) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    if (win_size <= 0) win_size = 1080;
+    int target_cw = (int)((long long)win_size * 16 / 9);
+    int target_ch = win_size;
+    WCHAR style_w[32] = {0};
+    if (pos_style_utf8 && *pos_style_utf8) {
+        if (!to_wide(pos_style_utf8, style_w, 32)) lstrcpynW(style_w, L"free", 32);
+    } else {
+        lstrcpynW(style_w, L"free", 32);
+    }
+
+    /* check_win_size: monitor/work area must fit the requested client size. */
+    RECT area;
+    if (get_monitor_rect(hwnd, background_click ? 0 : 1, &area)) {
+        int sw = area.right - area.left;
+        int sh = area.bottom - area.top;
+        if (sw < target_cw || sh < target_ch) return 2;
+    }
+
+    /* check_win_size: if the window currently covers the whole monitor, toggle
+     * fullscreen off with Alt+Enter (retry once), then restore free position. */
+    RECT mrect;
+    if (get_monitor_rect(hwnd, 0, &mrect)) {
+        RECT wr;
+        if (GetWindowRect(hwnd, &wr)) {
+            int mw = mrect.right - mrect.left;
+            int mh = mrect.bottom - mrect.top;
+            if ((wr.right - wr.left) == mw && (wr.bottom - wr.top) == mh) {
+                int saved_x = wr.left, saved_y = wr.top;
+                switch_full_screen_mode(hwnd);
+                Sleep(500);
+                GetWindowRect(hwnd, &wr);
+                if ((wr.right - wr.left) == mw && (wr.bottom - wr.top) == mh) {
+                    switch_full_screen_mode(hwnd);
+                    Sleep(500);
+                }
+                if (wcscmp(style_w, L"free") == 0) {
+                    SetWindowPos(hwnd, NULL, saved_x, saved_y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    Sleep(100);
+                }
+            }
+        }
+    }
+
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        if (IsIconic(hwnd) || (!background_click && GetForegroundWindow() != hwnd)) {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        if (!background_click) SetForegroundWindow(hwnd);
+        if (reduce_miscontact) {
+            if (!background_click) {
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            }
+            LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            style &= ~(LONG_PTR)(WS_THICKFRAME | WS_SIZEBOX | WS_MAXIMIZEBOX);
+            if (wcscmp(style_w, L"free") != 0) style &= ~(LONG_PTR)(WS_CAPTION | WS_BORDER);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+            SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE);
+            Sleep(100);
+        }
+        apply_adjust_win_size(hwnd, target_cw, target_ch);
+        apply_adjust_win_position(hwnd, style_w, background_click);
+        int cw = 0, ch = 0;
+        if (wni_client_size(hwnd, &cw, &ch) && cw == target_cw && ch == target_ch) return 1;
+        Sleep(300);
+    }
+    return 3;
+}
+
+int wni_window_set_transparent(void *hwnd_v, int transparent) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (transparent) {
+        ex |= WS_EX_LAYERED;
+        ex |= WS_EX_TRANSPARENT;
+        SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+    } else {
+        ex &= ~(LONG_PTR)WS_EX_LAYERED;
+        ex &= ~(LONG_PTR)WS_EX_TRANSPARENT;
+    }
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    return 1;
+}
+
+int wni_window_reset(void *hwnd_v, int activate) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    style |= (WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    ex &= ~(LONG_PTR)WS_EX_TOPMOST;
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+    /* set_window_transparent(False) */
+    ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    ex &= ~(LONG_PTR)(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+
+    UINT flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER;
+    if (!activate) flags |= SWP_NOACTIVATE;
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0, flags);
+    ShowWindow(hwnd, activate ? SW_RESTORE : SW_SHOWNOACTIVATE);
+    UINT pflags = SWP_NOMOVE | SWP_NOSIZE;
+    if (!activate) pflags |= SWP_NOACTIVATE;
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, pflags);
+
+    /* Keep the current client area while restoring the frame: upstream expands
+     * the outer window by (outer - client) to compensate the newly restored
+     * borders. */
+    int cw = 0, ch = 0;
+    RECT wr;
+    if (!wni_client_size(hwnd, &cw, &ch) || !GetWindowRect(hwnd, &wr)) return 0;
+    int ww = wr.right - wr.left;
+    int wh = wr.bottom - wr.top;
+    UINT sflags = SWP_NOMOVE;
+    if (!activate) sflags |= SWP_NOACTIVATE;
+    SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, ww * 2 - cw, wh * 2 - ch, sflags);
+    return 1;
+}
+
+int wni_monitor_hdr_enabled(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return -1;
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mi;
+    ZeroMemory(&mi, sizeof mi);
+    mi.cbSize = sizeof mi;
+    if (!mon || !GetMonitorInfoW(mon, (MONITORINFO *)&mi)) return -1;
+    UINT32 path_count = 0, mode_count = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) != ERROR_SUCCESS) return -1;
+    if (path_count == 0 || path_count > 64 || mode_count > 256) return -1;
+    DISPLAYCONFIG_PATH_INFO paths[64];
+    DISPLAYCONFIG_MODE_INFO modes[256];
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths, &mode_count, modes, NULL) != ERROR_SUCCESS) {
+        return -1;
+    }
+    for (UINT32 i = 0; i < path_count; i++) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME src;
+        ZeroMemory(&src, sizeof src);
+        src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        src.header.size = sizeof src;
+        src.header.adapterId = paths[i].sourceInfo.adapterId;
+        src.header.id = paths[i].sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS) continue;
+        if (src.viewGdiDeviceName[0] && wcscmp(src.viewGdiDeviceName, mi.szDevice) == 0) {
+            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO info;
+            ZeroMemory(&info, sizeof info);
+            info.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+            info.header.size = sizeof info;
+            info.header.adapterId = paths[i].targetInfo.adapterId;
+            info.header.id = paths[i].targetInfo.id;
+            if (DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS) {
+                return info.advancedColorEnabled ? 1 : 0;
+            }
+            return -1;
+        }
+    }
+    return -1;
+}
+
+int wni_reg_read_game_option(unsigned char *out, int cap) {
+    if (!out || cap <= 0) return -1;
+    HKEY hkey;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\ProjectMoon\\LimbusCompany", 0, KEY_READ, &hkey) != ERROR_SUCCESS) {
+        return -1;
+    }
+    DWORD type = 0;
+    DWORD size = (DWORD)cap;
+    LONG rc = RegQueryValueExW(hkey, L"LocalSave.LocalGameOptionData_h467498167", NULL, &type, out, &size);
+    RegCloseKey(hkey);
+    if (rc != ERROR_SUCCESS || type != REG_BINARY) return -1;
+    while (size > 0 && out[size - 1] == 0) size--;
+    return (int)size;
+}
+
+int wni_power_action(const char *action_utf8) {
+    if (!action_utf8) return 0;
+    if (strcmp(action_utf8, "none") == 0) return 0;
+    if (strcmp(action_utf8, "lock") == 0) return LockWorkStation() ? 1 : 0;
+    if (strcmp(action_utf8, "sleep") == 0) {
+        return run_cmd_wide(L"rundll32.exe powrprof.dll,SetSuspendState Sleep") == 0 ? 1 : 0;
+    }
+    if (strcmp(action_utf8, "hibernate") == 0) {
+        return run_cmd_wide(L"rundll32.exe powrprof.dll,SetSuspendState Hibernate") == 0 ? 1 : 0;
+    }
+    if (strcmp(action_utf8, "shutdown") == 0) {
+        return run_cmd_wide(L"shutdown /s /t 30") == 0 ? 1 : 0;
+    }
+    return 0;
+}
+
+int wni_play_sound(const char *path_utf8) {
+    WCHAR wbuf[1024];
+    if (!to_wide(path_utf8, wbuf, 1024)) return 0;
+    return PlaySoundW(wbuf, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) ? 1 : 0;
+}
+
+static __declspec(thread) int g_keep_awake_depth = 0;
+
+int wni_keep_awake(int enable, int *out_prev, int *out_cur) {
+    int prev = g_keep_awake_depth;
+    int cur = prev;
+    if (enable) {
+        cur = prev + 1;
+        if (prev == 0) {
+            if (SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) == 0) {
+                return 0;
+            }
+        }
+        g_keep_awake_depth = cur;
+    } else {
+        cur = prev > 0 ? prev - 1 : 0;
+        if (prev > 0 && cur == 0) {
+            if (SetThreadExecutionState(ES_CONTINUOUS) == 0) {
+                return 0;
+            }
+        }
+        g_keep_awake_depth = cur;
+    }
+    if (out_prev) *out_prev = prev;
+    if (out_cur) *out_cur = cur;
+    return 1;
+}
+
+int wni_window_is_valid(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    return (hwnd && IsWindow(hwnd)) ? 1 : 0;
+}
+
+int wni_window_state(void *hwnd_v, int *out_minimized, int *out_active, int *out_x, int *out_y, int *out_w, int *out_h) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (out_minimized) *out_minimized = 0;
+    if (out_active) *out_active = 0;
+    if (out_x) *out_x = 0;
+    if (out_y) *out_y = 0;
+    if (out_w) *out_w = 0;
+    if (out_h) *out_h = 0;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    if (out_minimized) *out_minimized = IsIconic(hwnd) ? 1 : 0;
+    if (out_active) {
+        HWND fg = GetForegroundWindow();
+        HWND act = GetActiveWindow();
+        *out_active = (fg == hwnd || act == hwnd) ? 1 : 0;
+    }
+    POINT origin = {0, 0};
+    ClientToScreen(hwnd, &origin);
+    RECT cr;
+    GetClientRect(hwnd, &cr);
+    if (out_x) *out_x = origin.x;
+    if (out_y) *out_y = origin.y;
+    if (out_w) *out_w = cr.right - cr.left;
+    if (out_h) *out_h = cr.bottom - cr.top;
+    return 1;
+}
+
+int wni_window_restore(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    ShowWindow(hwnd, SW_RESTORE);
+    return 1;
+}
+
+int wni_window_set_foreground(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    return SetForegroundWindow(hwnd) ? 1 : 0;
+}
+
+static int wcs_contains_ci(const WCHAR *haystack, const WCHAR *needle) {
+    if (!needle || !*needle) return 1;
+    size_t nlen = wcslen(needle);
+    for (const WCHAR *p = haystack; *p; ++p) {
+        size_t i = 0;
+        while (i < nlen && p[i]) {
+            WCHAR a = p[i], b = needle[i];
+            if (a >= L'A' && a <= L'Z') a = (WCHAR)(a + 32);
+            if (b >= L'A' && b <= L'Z') b = (WCHAR)(b + 32);
+            if (a != b) break;
+            ++i;
+        }
+        if (i == nlen) return 1;
+    }
+    return 0;
+}
+
+/* Lists processes whose executable name contains filter_utf8 (case-insensitive,
+ * empty filter = all). Writes a JSON array [{"pid":N,"name":"..."},...] to out. */
+int wni_list_processes(const char *filter_utf8, char *out, int cap) {
+    if (!out || cap <= 0) return -1;
+    out[0] = 0;
+    WCHAR filter[256] = {0};
+    int has_filter = (filter_utf8 && *filter_utf8 && to_wide(filter_utf8, filter, 256));
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return -1;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof pe);
+    pe.dwSize = sizeof pe;
+    int pos = 0;
+    out[pos++] = '[';
+    int first = 1;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (has_filter && !wcs_contains_ci(pe.szExeFile, filter)) continue;
+            char name_utf8[512];
+            int n = WideCharToMultiByte(CP_UTF8, 0, pe.szExeFile, -1, name_utf8, sizeof name_utf8, NULL, NULL);
+            if (n <= 0) continue;
+            char entry[1200];
+            int el = _snprintf_s(entry, sizeof entry, _TRUNCATE, "%s{\"pid\":%lu,\"name\":\"",
+                                 first ? "" : ",", (unsigned long)pe.th32ProcessID);
+            if (el <= 0) continue;
+            for (int i = 0; name_utf8[i] && el < (int)sizeof entry - 8; ++i) {
+                unsigned char c = (unsigned char)name_utf8[i];
+                if (c == '"' || c == '\\') {
+                    entry[el++] = '\\';
+                    entry[el++] = (char)c;
+                } else if (c < 0x20) {
+                    el += _snprintf_s(entry + el, sizeof entry - el, _TRUNCATE, "\\u%04x", c);
+                } else {
+                    entry[el++] = (char)c;
+                }
+            }
+            el += _snprintf_s(entry + el, sizeof entry - el, _TRUNCATE, "\"}");
+            if (pos + el >= cap - 2) break;
+            memcpy(out + pos, entry, (size_t)el);
+            pos += el;
+            first = 0;
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    out[pos++] = ']';
+    out[pos] = 0;
+    return pos;
+}
+
+int wni_process_alive(int pid) {
+    if (pid <= 0) return 0;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!h) return 0;
+    DWORD code = 0;
+    int alive = (GetExitCodeProcess(h, &code) && code == STILL_ACTIVE) ? 1 : 0;
+    CloseHandle(h);
+    return alive;
+}
+
+int wni_process_terminate(int pid) {
+    if (pid <= 0) return 0;
+    HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)pid);
+    if (!h) return 0;
+    int ok = TerminateProcess(h, 1) ? 1 : 0;
+    CloseHandle(h);
+    return ok;
 }

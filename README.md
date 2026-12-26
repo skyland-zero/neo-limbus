@@ -20,7 +20,7 @@ neo-limbus/
 ├─ ui/                         NSH 前端（App.tsx、nsh.json）
 │  └─ native/neo-limbus-native/  native 组件 neo-limbus.preview（Rust）
 ├─ tools/viewer/               neo-limbus-viewer（C，根 build.zig 编译）
-├─ dev/                        部署/离线校验脚本（deploy_public、lua_check、aalc_bridge）
+├─ dev/                        部署/离线校验脚本（deploy_public、lua_check、lua/tests）
 ├─ docs/                       neo-limbus-plan.md
 ├─ assets/ocr/                 共享 OCR 模型与 onnxruntime.dll
 └─ third_party/                vendored（stb / opencv-shim / websocket）

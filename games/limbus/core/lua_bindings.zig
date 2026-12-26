@@ -8,16 +8,23 @@
 const std = @import("std");
 extern fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn GetSystemTimeAsFileTime(lpSystemTimeAsFileTime: *u64) callconv(.winapi) void;
-const aalc_mod = @import("aalc_engine.zig");
+const engine_mod = @import("limbus_engine.zig");
 const yolo_mod = @import("yolo_nodes.zig");
 const enemy_det_mod = @import("enemy_skill_detector.zig");
+const sc_ops = @import("schemacraft_ops.zig");
 const automation = @import("neo_automation");
 const context_mod = automation.context;
+
+fn dupeZ(a: std.mem.Allocator, s: []const u8) ![:0]u8 {
+    const buf = try a.allocSentinel(u8, s.len, 0);
+    @memcpy(buf, s);
+    return buf;
+}
 
 pub const TaskHost = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
-    engine: *aalc_mod.Engine,
+    engine: *engine_mod.Engine,
     ctx: *context_mod.Context,
     rpc_arena: std.heap.ArenaAllocator,
     opts_json: []u8 = &.{},
@@ -31,6 +38,7 @@ pub const TaskHost = struct {
     crop_h: i32 = 0,
     yolo: ?*yolo_mod.Detector = null,
     yolo_tried: bool = false,
+    yolo_last_try_ms: i64 = 0,
     yolo_last_used_ms: i64 = 0,
     enemy_det: ?*enemy_det_mod.Detector = null,
     enemy_det_tried: bool = false,
@@ -40,10 +48,11 @@ pub const TaskHost = struct {
     retry_mon_last_click_ms: i64 = 0,
     retry_mon_handling: bool = false,
     retry_mon_clear_frames: u32 = 0,
+    sc_ctx: ?*sc_ops.Ctx = null,
     game_dir: []u8 = &.{},
 };
 
-pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *aalc_mod.Engine, ctx: *context_mod.Context, game_dir: []const u8) !*TaskHost {
+pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *engine_mod.Engine, ctx: *context_mod.Context, game_dir: []const u8) !*TaskHost {
     const th = try allocator.create(TaskHost);
     errdefer allocator.destroy(th);
     th.* = .{
@@ -55,6 +64,7 @@ pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *aalc_mo
         .game_dir = try allocator.dupe(u8, game_dir),
     };
     th.model = try allocator.dupe(u8, "clam");
+    engine.cancel_token = ctx.deps.token;
     return th;
 }
 
@@ -63,6 +73,7 @@ pub fn destroyTaskHost(th: *TaskHost) void {
     // Destroy YOLO/enemy detector before `releaseAllRefs()` so they finish using `eng`
     // before `trimIdle()` unloads the idle OrtOcr session.
     th.engine.mutex.lockUncancelable(th.io);
+    th.engine.cancel_token = null;
     if (th.yolo) |y| {
         y.deinit();
         th.yolo = null;
@@ -70,6 +81,11 @@ pub fn destroyTaskHost(th: *TaskHost) void {
     if (th.enemy_det) |d| {
         d.deinit();
         th.enemy_det = null;
+        th.enemy_det_tried = false;
+    }
+    if (th.sc_ctx) |c| {
+        sc_ops.deinit(c);
+        th.sc_ctx = null;
     }
     th.engine.releaseAllRefs();
     th.engine.mutex.unlock(th.io);
@@ -88,50 +104,85 @@ fn unixWallMs() i64 {
     return @intCast((ft - epoch_offset) / 10000);
 }
 
+const SYSTEMTIME = extern struct {
+    wYear: u16,
+    wMonth: u16,
+    wDayOfWeek: u16,
+    wDay: u16,
+    wHour: u16,
+    wMinute: u16,
+    wSecond: u16,
+    wMilliseconds: u16,
+};
+extern "kernel32" fn GetLocalTime(lpSystemTime: *SYSTEMTIME) callconv(.winapi) void;
+
+fn localTimestamp(buf: *[15]u8) []const u8 {
+    var st: SYSTEMTIME = undefined;
+    GetLocalTime(&st);
+    return std.fmt.bufPrint(buf, "{d:0>4}{d:0>2}{d:0>2}_{d:0>2}{d:0>2}{d:0>2}", .{
+        st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+    }) catch "00000000_000000";
+}
+
 fn retryMonitorMain(th: *TaskHost) void {
+    const eng = th.engine;
     while (!th.retry_mon_stop.load(.acquire) and !isCancelled(th)) {
         _ = th.ctx.sleepMs(500);
         if (th.retry_mon_stop.load(.acquire) or isCancelled(th)) break;
-        const eng = th.engine;
-        eng.mutex.lockUncancelable(th.io);
-        defer eng.mutex.unlock(th.io);
-        if (eng.offline_frame) continue;
-        const now = @as(i64, @intCast(GetTickCount64()));
-        if (!eng.has_frame or now - eng.frame_ms >= 3000) {
-            _ = eng.takeScreenshot();
-        }
-        if (!eng.has_frame) continue;
-        const hit = eng.matchRetryTemplate(0.9);
-        if (hit == null) {
-            if (th.retry_mon_handling) {
-                th.retry_mon_clear_frames += 1;
-                if (th.retry_mon_clear_frames >= 2) {
-                    th.retry_mon_handling = false;
-                    th.retry_mon_clear_frames = 0;
-                    th.interactions_suspended.store(false, .release);
-                    th.ctx.log("debug", "服务器错误弹窗已消失，恢复业务点击");
-                }
+        var hit_pos: ?engine_mod.Pos = null;
+        {
+            // Keep the engine lock scoped to capture+match only; never hold it
+            // across sleeps or humanized click waits so business RPCs stay responsive.
+            eng.mutex.lockUncancelable(th.io);
+            defer eng.mutex.unlock(th.io);
+            if (eng.offline_frame) continue;
+            const now = @as(i64, @intCast(GetTickCount64()));
+            if (!eng.has_frame or now - eng.frame_ms >= 3000) {
+                _ = eng.takeScreenshot();
             }
-            continue;
+            if (!eng.has_frame) continue;
+            hit_pos = eng.matchRetryTemplate(0.9);
+            if (hit_pos == null) {
+                if (th.retry_mon_handling) {
+                    th.retry_mon_clear_frames += 1;
+                    if (th.retry_mon_clear_frames >= 2) {
+                        th.retry_mon_handling = false;
+                        th.retry_mon_clear_frames = 0;
+                        th.interactions_suspended.store(false, .release);
+                        eng.restore_time_wall_ms = unixWallMs();
+                        th.ctx.log("debug", "服务器错误弹窗已消失，恢复业务点击");
+                    }
+                }
+                continue;
+            }
+            th.retry_mon_clear_frames = 0;
+            if (!th.retry_mon_handling) {
+                th.retry_mon_handling = true;
+                th.interactions_suspended.store(true, .release);
+                th.ctx.log("debug", "服务器错误弹窗处理中，暂时阻止业务点击");
+            }
         }
-        th.retry_mon_clear_frames = 0;
-        if (!th.retry_mon_handling) {
-            th.retry_mon_handling = true;
-            th.interactions_suspended.store(true, .release);
-            th.ctx.log("debug", "服务器错误弹窗处理中，暂时阻止业务点击");
-        }
-        if (now - th.retry_mon_last_click_ms >= 2000) {
-            _ = eng.mouseClick(hit.?.x, hit.?.y, 1);
-            eng.last_wgc_seq = 0;
-            th.retry_mon_last_click_ms = now;
+        const hit = hit_pos orelse continue;
+        const now_click = @as(i64, @intCast(GetTickCount64()));
+        if (now_click - th.retry_mon_last_click_ms >= 2000) {
+            {
+                eng.mutex.lockUncancelable(th.io);
+                defer eng.mutex.unlock(th.io);
+                _ = eng.mouseClick(hit.x, hit.y, 1);
+                eng.last_wgc_seq = 0;
+            }
+            th.retry_mon_last_click_ms = now_click;
             var buf: [96]u8 = undefined;
-            const msg = std.fmt.bufPrint(&buf, "检测到服务器错误弹窗，监控线程已点击重试: ({d},{d})", .{ hit.?.x, hit.?.y }) catch "检测到服务器错误弹窗，监控线程已点击重试";
+            const msg = std.fmt.bufPrint(&buf, "检测到服务器错误弹窗，监控线程已点击重试: ({d},{d})", .{ hit.x, hit.y }) catch "检测到服务器错误弹窗，监控线程已点击重试";
             th.ctx.log("warn", msg);
         }
     }
     th.retry_mon_handling = false;
     th.retry_mon_clear_frames = 0;
     th.interactions_suspended.store(false, .release);
+    eng.mutex.lockUncancelable(th.io);
+    eng.restore_time_wall_ms = unixWallMs();
+    eng.mutex.unlock(th.io);
 }
 
 fn startRetryMonitor(th: *TaskHost) void {
@@ -155,9 +206,13 @@ fn stopRetryMonitor(th: *TaskHost) void {
 }
 
 fn waitIfSuspended(th: *TaskHost) !void {
+    var was_suspended = false;
     while (th.interactions_suspended.load(.acquire)) {
+        was_suspended = true;
         if (sleepUnlocked(th, 100)) return error.Cancelled;
+        th.engine.restore_time_wall_ms = unixWallMs();
     }
+    if (was_suspended) th.engine.restore_time_wall_ms = unixWallMs();
 }
 
 fn takeScreenshotWithInterval(th: *TaskHost, interval_ms: i32) !bool {
@@ -173,6 +228,16 @@ fn takeScreenshotWithInterval(th: *TaskHost, interval_ms: i32) !bool {
     const ok = eng.takeScreenshot();
     th.last_shot_ms = @as(i64, @intCast(GetTickCount64()));
     return ok;
+}
+
+/// AALC semantics: `while take_screenshot() is None: continue` — keep retrying
+/// capture (yielding briefly) until a frame arrives or the task is cancelled.
+fn captureUntilOk(th: *TaskHost, interval_ms: i32) !bool {
+    while (true) {
+        if (try takeScreenshotWithInterval(th, interval_ms)) return true;
+        if (th.engine.offline_frame) return th.engine.has_frame;
+        if (sleepUnlocked(th, 50)) return error.Cancelled;
+    }
 }
 
 fn writeStr(w: *std.Io.Writer, s: []const u8) !void {
@@ -295,6 +360,22 @@ pub fn hostRpc(
         out_len_ptr.* = s.len;
         return 0;
     }
+    if (std.mem.eql(u8, op, "local_timestamp")) {
+        var ts_buf: [15]u8 = undefined;
+        const ts = localTimestamp(&ts_buf);
+        const s = std.fmt.bufPrint(out_ptr[0..out_cap], "{{\"ok\":true,\"text\":\"{s}\"}}", .{ts}) catch return -4;
+        out_len_ptr.* = s.len;
+        return 0;
+    }
+    if (std.mem.eql(u8, op, "retry_monitor_stop")) {
+        // Must run without holding eng.mutex: the monitor thread may be waiting on
+        // that mutex, and joining it while holding the lock would deadlock.
+        stopRetryMonitor(th);
+        const s = "{\"ok\":true}";
+        @memcpy(out_ptr[0..s.len], s);
+        out_len_ptr.* = s.len;
+        return 0;
+    }
 
     th.engine.mutex.lockUncancelable(th.io);
     defer th.engine.mutex.unlock(th.io);
@@ -365,7 +446,7 @@ fn findOneInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, ou
     const take_ss = getBool(obj, "take_screenshot", false);
     const ss_iv_ms = getI32(obj, "screenshot_interval_ms", 0);
     if (take_ss or !eng.has_frame) {
-        _ = try takeScreenshotWithInterval(th, if (take_ss) ss_iv_ms else 0);
+        _ = try captureUntilOk(th, if (take_ss) ss_iv_ms else 0);
     }
     const target = obj.get("target") orelse std.json.Value{ .string = "" };
     const find_type = getStr(obj, "find_type", "image");
@@ -418,11 +499,11 @@ fn findOneInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, ou
     }
     const max_retries = getI32(obj, "max_retries", 1);
     const loops: i32 = if (take_ss and max_retries > 1) max_retries else 1;
-    var r = aalc_mod.Engine.FindImageResult{};
+    var r = engine_mod.Engine.FindImageResult{};
     for (0..@intCast(loops)) |attempt| {
         if (attempt > 0) {
             if (sleepUnlocked(th, 1000)) return error.Cancelled;
-            _ = try takeScreenshotWithInterval(th, 0);
+            _ = try captureUntilOk(th, 0);
         }
         r = eng.findImage(target.string, .{ .threshold = threshold, .model = model, .my_crop = crop }, false, min_dist);
         if (r.found) break;
@@ -441,7 +522,7 @@ fn findTextInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, o
     const take_ss = getBool(obj, "take_screenshot", false);
     const ss_iv_ms = getI32(obj, "screenshot_interval_ms", 0);
     if (take_ss or !eng.has_frame) {
-        _ = try takeScreenshotWithInterval(th, if (take_ss) ss_iv_ms else 0);
+        _ = try captureUntilOk(th, if (take_ss) ss_iv_ms else 0);
     }
     const crop = parseCrop(obj.get("my_crop"));
     const only_text = getBool(obj, "only_text", false);
@@ -469,7 +550,7 @@ fn findTextInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, o
     while (attempt < loops) : (attempt += 1) {
         if (attempt > 0) {
             if (sleepUnlocked(th, 1000)) return error.Cancelled;
-            _ = try takeScreenshotWithInterval(th, 0);
+            _ = try captureUntilOk(th, 0);
         }
         const lines = eng.ocrLinesBorrowed(crop);
         if (lines.len == 0) continue;
@@ -477,7 +558,7 @@ fn findTextInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, o
         if (target_val == .object) {
             const wm = try writeKeyArray(a, target_val);
             for (wm.keys, 0..) |key, idx| {
-                if (aalc_mod.Engine.findInOcrLines(lines, key)) |p| {
+                if (engine_mod.Engine.findInOcrLines(lines, key)) |p| {
                     try out.print("{{\"ok\":true,\"found\":true,\"text_match\":true,\"key\":", .{});
                     try writeStr(out, key);
                     try out.print(",\"idx\":{},\"weight\":{},\"pos\":", .{ idx, wm.weights[idx] });
@@ -495,7 +576,7 @@ fn findTextInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, o
         }
         var all_ok = true;
         for (wm.keys) |key| {
-            const p = aalc_mod.Engine.findInOcrLines(lines, key);
+            const p = engine_mod.Engine.findInOcrLines(lines, key);
             if (p == null) {
                 all_ok = false;
                 if (all_text) break;
@@ -507,7 +588,7 @@ fn findTextInner(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap, o
             }
         }
         if (all_text and all_ok) {
-            const p = aalc_mod.Engine.findInOcrLines(lines, wm.keys[0]).?;
+            const p = engine_mod.Engine.findInOcrLines(lines, wm.keys[0]).?;
             try out.writeAll("{\"ok\":true,\"found\":true,\"all_true\":true,\"pos\":");
             try writePoint(out, p.x, p.y);
             try out.print(",\"x\":{},\"y\":{}}}", .{ p.x, p.y });
@@ -521,6 +602,7 @@ const win32 = automation.win32;
 
 fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.ObjectMap, out: *std.Io.Writer) !void {
     const eng = th.engine;
+    if (try sc_ops.handle(th.allocator, th.io, eng, &th.sc_ctx, op, obj, out)) return;
 
     if (std.mem.eql(u8, op, "now_ms")) {
         try out.print("{{\"ok\":true,\"ms\":{}}}", .{@as(i64, @intCast(GetTickCount64()))});
@@ -556,6 +638,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "retry_monitor_stop")) {
+        // Handled before the engine lock in hostRpc; kept for direct dispatch callers.
         stopRetryMonitor(th);
         try out.writeAll("{\"ok\":true}");
         return;
@@ -567,7 +650,18 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     }
     if (std.mem.eql(u8, op, "resume_interactions")) {
         th.interactions_suspended.store(false, .release);
+        eng.restore_time_wall_ms = unixWallMs();
         try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "restore_time")) {
+        const t_ms = eng.restore_time_wall_ms;
+        if (t_ms <= 0) {
+            try out.writeAll("{\"ok\":true,\"t\":0}");
+        } else {
+            const secs: f64 = @as(f64, @floatFromInt(t_ms)) / 1000.0;
+            try out.print("{{\"ok\":true,\"t\":{d:.3}}}", .{secs});
+        }
         return;
     }
     if (std.mem.eql(u8, op, "clear_img_cache")) {
@@ -589,7 +683,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "find_feature")) {
-        if (!eng.has_frame) _ = eng.takeScreenshot();
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
         const tname = getStr(obj, "target", "");
         const crop = parseCrop(obj.get("my_crop"));
         const min_matches = getI32(obj, "min_matches", 8);
@@ -605,7 +699,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "screenshot")) {
-        // Always sleep remaining interval and capture a fresh frame (matching AALC automation.py).
+        // Always sleep remaining interval and capture a fresh frame (matching AALC automation).
         const interval_ms = getI32(obj, "interval_ms", 0);
         const ok = try takeScreenshotWithInterval(th, interval_ms);
         try out.print("{{\"ok\":{s},\"w\":{},\"h\":{}}}", .{ if (ok) "true" else "false", eng.w, eng.h });
@@ -629,6 +723,11 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "game_running")) {
+        if (eng.sim.active) {
+            const running = eng.simulatorGameAlive();
+            try out.print("{{\"ok\":true,\"running\":{}}}", .{@intFromBool(running)});
+            return;
+        }
         // AALC `utils.utils.check_game_running` checks whether the game process
         // exists, not whether a window is visible or a capture succeeds. The
         // window-based check produced false negatives (Steam relaunch attempts)
@@ -644,7 +743,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "set_input_mode")) {
-        eng.setInputMode(getBool(obj, "background", false));
+        eng.setInputType(getStr(obj, "mode", "background"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
@@ -656,6 +755,24 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
                 else => -1,
             };
             if (s >= 0) eng.click_interval_ms = @intFromFloat(s * 1000);
+        }
+        if (obj.get("input_type")) |v| {
+            if (v == .string) eng.setInputType(v.string);
+        }
+        if (obj.get("background_click")) |v| {
+            switch (v) {
+                .bool => |b| eng.setBackgroundClick(b),
+                .integer => |n| eng.setBackgroundClick(n != 0),
+                else => {},
+            }
+        }
+        if (obj.get("human_input_enabled")) |v| {
+            if (v == .bool) eng.humanizer.setEnabled(v.bool);
+        }
+        if (obj.get("human_input_preset")) |v| {
+            if (v == .string) {
+                if (automation.humanizer.Preset.fromStr(v.string)) |p| eng.humanizer.setPreset(p);
+            }
         }
         try out.writeAll("{\"ok\":true}");
         return;
@@ -676,17 +793,22 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         const dy = getI32(obj, "dy", 0);
         const drag_ms = getI32(obj, "drag_ms", 100);
         const action = getStr(obj, "action", "click");
-        const interval = getF64(obj, "interval", 0.5);
+        const interval_s = getF64(obj, "interval", 0.5);
+        const interval_ms: i64 = blk: {
+            if (interval_s == 0.5) break :blk eng.click_interval_ms;
+            break :blk @intFromFloat(interval_s * 1000.0);
+        };
 
+        const TargetHit = struct { x: i32, y: i32, w: i32 = 0, h: i32 = 0 };
         const loops: i32 = if (take_ss and max_retries > 1) max_retries else 1;
-        var hits: [128]aalc_mod.Pos = undefined;
+        var hits: [128]TargetHit = undefined;
         var nhits: usize = 0;
         for (0..@intCast(loops)) |attempt| {
             if (attempt > 0) {
                 if (sleepUnlocked(th, 1000)) return error.Cancelled;
-                _ = try takeScreenshotWithInterval(th, 0);
+                _ = try captureUntilOk(th, 0);
             } else if (take_ss or !eng.has_frame) {
-                _ = try takeScreenshotWithInterval(th, if (take_ss) ss_iv_ms else 0);
+                _ = try captureUntilOk(th, if (take_ss) ss_iv_ms else 0);
             }
             if (std.mem.eql(u8, ft, "image_with_multiple_targets")) {
                 const target = obj.get("target") orelse break;
@@ -696,11 +818,11 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
                         .model = getStr(obj, "model", eng.model),
                         .my_crop = parseCrop(obj.get("my_crop")),
                     }, true, getF64(obj, "min_dist", 10));
-                    for (0..r.count) |i| hits[i] = r.positions[i];
+                    for (0..r.count) |i| hits[i] = .{ .x = r.positions[i].x, .y = r.positions[i].y, .w = r.w, .h = r.h };
                     nhits = r.count;
                 }
             } else if (findPosOfTarget(th, a, obj)) |p| {
-                hits[0] = .{ .x = p.x, .y = p.y };
+                hits[0] = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
                 nhits = 1;
             }
             if (nhits > 0) break;
@@ -709,17 +831,14 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
             try out.writeAll("{\"ok\":true,\"clicked\":false}");
             return;
         }
+        const is_multi = std.mem.eql(u8, ft, "image_with_multiple_targets");
         for (hits[0..nhits], 0..) |p, idx| {
             try waitIfSuspended(th);
-            if (idx > 0 and interval > 0) {
-                if (sleepUnlocked(th, @intCast(@max(0, @as(i64, @intFromFloat(interval * 1000)))))) return error.Cancelled;
-            } else if (idx == 0 and interval > 0) {
-                const wait = @as(i64, @intFromFloat(interval * 1000)) - (@as(i64, @intCast(GetTickCount64())) - eng.last_click_ms);
-                if (wait > 0) {
-                    if (sleepUnlocked(th, @intCast(wait))) return error.Cancelled;
-                }
-            }
-            eng.mouseClickPos(p.x, p.y, offset, times, dx, dy, action, drag_ms);
+            // Multi-target recursion in AALC passes interval=1 for every target.
+            const use_iv: i64 = if (is_multi) 1000 else interval_ms;
+            if (!eng.throttleClick(use_iv)) return error.Cancelled;
+            eng.mouseClickPosEx(p.x, p.y, p.w, p.h, offset, times, dx, dy, action, drag_ms, null);
+            _ = idx;
         }
         try out.writeAll("{\"ok\":true,\"clicked\":true}");
         return;
@@ -729,7 +848,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         const x = getI32(obj, "x", 1);
         const y = getI32(obj, "y", 1);
         const times = getI32(obj, "times", 1);
-        const ok = eng.mouseClick(x, y, times);
+        const ok = eng.mouseClickEx(x, y, 0, 0, false, times, parseOptBool(obj, "move_back"));
         try out.print("{{\"ok\":{s},\"clicked\":{s}}}", .{ if (ok) "true" else "false", if (ok) "true" else "false" });
         return;
     }
@@ -743,25 +862,29 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         const dx = getI32(obj, "dx", 0);
         const dy = getI32(obj, "dy", 0);
         const drag_ms = getI32(obj, "drag_ms", 100);
-        eng.mouseClickPos(x, y, offset, times, dx, dy, action, drag_ms);
+        const interval_ms: i64 = getI32(obj, "interval_ms", 0);
+        if (interval_ms > 0) {
+            if (!eng.throttleClick(interval_ms)) return error.Cancelled;
+        }
+        eng.mouseClickPosEx(x, y, 0, 0, offset, times, dx, dy, action, drag_ms, parseOptBool(obj, "move_back"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, op, "mouse_drag")) {
         try waitIfSuspended(th);
-        eng.mouseDrag(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "duration_ms", 100), getI32(obj, "dx", 0), getI32(obj, "dy", 0));
+        eng.mouseDrag(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "duration_ms", 100), getI32(obj, "dx", 0), getI32(obj, "dy", 0), parseOptBool(obj, "move_back"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, op, "mouse_drag_down")) {
         try waitIfSuspended(th);
-        eng.mouseDragDown(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "reverse", 1));
+        eng.mouseDragDown(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "reverse", 1), parseOptBool(obj, "move_back"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, op, "mouse_swipe_for_scroll")) {
         try waitIfSuspended(th);
-        eng.mouseSwipeForScroll(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "duration_ms", 300), getI32(obj, "dx", 0), getI32(obj, "dy", 0));
+        eng.mouseSwipeForScroll(getI32(obj, "x", 0), getI32(obj, "y", 0), getI32(obj, "duration_ms", 300), getI32(obj, "dx", 0), getI32(obj, "dy", 0), parseOptBool(obj, "move_back"), getBool(obj, "team_scroll", false));
         try out.writeAll("{\"ok\":true}");
         return;
     }
@@ -773,20 +896,20 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     if (std.mem.eql(u8, op, "mouse_click_blank")) {
         try waitIfSuspended(th);
         const coord = parseOptPos(obj.get("coordinate"));
-        eng.mouseClickBlank(getI32(obj, "times", 1), coord);
+        eng.mouseClickBlank(getI32(obj, "times", 1), coord, parseOptBool(obj, "move_back"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, op, "mouse_to_blank")) {
         const coord = parseOptPos(obj.get("coordinate"));
-        eng.mouseToBlank(coord);
+        eng.mouseToBlank(coord, parseOptBool(obj, "move_back"));
         try out.writeAll("{\"ok\":true}");
         return;
     }
     if (std.mem.eql(u8, op, "mouse_scroll")) {
         try waitIfSuspended(th);
-        eng.mouseScroll(getI32(obj, "direction", -3));
-        try out.writeAll("{\"ok\":true}");
+        const ok = eng.mouseScroll(getI32(obj, "direction", -3));
+        try out.print("{{\"ok\":true,\"scrolled\":{s}}}", .{if (ok) "true" else "false"});
         return;
     }
     if (std.mem.eql(u8, op, "mouse_drag_link")) {
@@ -805,7 +928,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
                         n += 1;
                     }
                 }
-                eng.mouseDragLink(flat[0..n]);
+                eng.mouseDragLink(flat[0..n], getI32(obj, "drag_ms", 100), parseOptBool(obj, "move_back"));
             }
         }
         try out.writeAll("{\"ok\":true}");
@@ -852,7 +975,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     if (std.mem.eql(u8, op, "find_language_text")) {
         const crop = parseCrop(obj.get("my_crop"));
         const all_text = getBool(obj, "all_text", false);
-        if (!eng.has_frame) _ = eng.takeScreenshot();
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
         const lines = eng.ocrLinesBorrowed(crop);
 
         const cur_lang = eng.lang;
@@ -879,18 +1002,35 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     }
     if (std.mem.eql(u8, op, "get_text_from_screenshot")) {
         const crop = parseCrop(obj.get("my_crop"));
-        if (!eng.has_frame) _ = eng.takeScreenshot();
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
         const scale_opt = getF64(obj, "scale", 1.0);
         const invert = getBool(obj, "invert", false);
-        var thresh_opt: ?u8 = null;
+        var thresh_opt: ?f64 = null;
         if (obj.get("threshold")) |tv| {
             switch (tv) {
-                .integer => |n| thresh_opt = @intCast(@max(0, @min(255, n))),
-                .float => |f| thresh_opt = @intCast(@max(0, @min(255, @as(i64, @intFromFloat(@round(f)))))),
+                .integer => |n| thresh_opt = @floatFromInt(n),
+                .float => |f| thresh_opt = f,
                 else => {},
             }
         }
-        const lines = eng.ocrLinesEx(crop, scale_opt, thresh_opt, invert);
+        var in_range_opt: ?[2]u8 = null;
+        if (obj.get("range_low")) |lv| {
+            const lo: i64 = switch (lv) {
+                .integer => |n| n,
+                .float => |f| @intFromFloat(@round(f)),
+                else => 0,
+            };
+            const hi: i64 = switch (obj.get("range_high") orelse std.json.Value{ .integer = 255 }) {
+                .integer => |n| n,
+                .float => |f| @intFromFloat(@round(f)),
+                else => 255,
+            };
+            in_range_opt = .{
+                @intCast(@max(0, @min(255, lo))),
+                @intCast(@max(0, @min(255, hi))),
+            };
+        }
+        const lines = eng.ocrLinesEx(crop, scale_opt, thresh_opt, invert, in_range_opt);
         try out.writeAll("{\"ok\":true,\"items\":[");
         for (lines, 0..) |ln, i| {
             if (i > 0) try out.writeByte(',');
@@ -900,12 +1040,16 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "ocr_rec_text")) {
-        if (!eng.has_frame) _ = eng.takeScreenshot();
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
         const crop = parseCrop(obj.get("crop")) orelse [4]i32{ 0, 0, eng.w, eng.h };
         const invert = getBool(obj, "invert", false);
-        var thresh_opt: ?u8 = null;
+        var thresh_opt: ?f64 = null;
         if (obj.get("threshold")) |tv| {
-            if (tv == .integer) thresh_opt = @intCast(@max(0, @min(255, @as(i64, @intCast(tv.integer)))));
+            switch (tv) {
+                .integer => |n| thresh_opt = @floatFromInt(n),
+                .float => |f| thresh_opt = f,
+                else => {},
+            }
         }
         if (eng.recTextFullFrameGrayBinarize(crop, thresh_opt, invert, th.allocator)) |txt| {
             defer th.allocator.free(txt);
@@ -917,20 +1061,47 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         }
         return;
     }
-    if (std.mem.eql(u8, op, "find_regions_by_color")) {
-        const retry_ss = getBool(obj, "retry_screenshot", true);
-        var captured = false;
-        const max_ss: usize = if (retry_ss) 3 else 1;
-        for (0..max_ss) |att| {
-            if (att > 0) {
-                if (sleepUnlocked(th, 200)) return error.Cancelled;
-            }
-            if (if (eng.offline_frame) eng.has_frame else eng.takeScreenshot()) {
-                captured = true;
-                break;
+    if (std.mem.eql(u8, op, "ocr_canvas")) {
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
+        const crop = parseCrop(obj.get("crop"));
+        var thresh_opt: ?f64 = null;
+        if (obj.get("threshold")) |tv| {
+            switch (tv) {
+                .integer => |n| thresh_opt = @floatFromInt(n),
+                .float => |f| thresh_opt = f,
+                else => {},
             }
         }
-        if (!captured) {
+        const invert = getBool(obj, "invert", false);
+        const erode = getI32(obj, "erode_iters", 0);
+        const dilate = getI32(obj, "dilate_iters", 0);
+        const lines = eng.ocrCanvasLines(crop, thresh_opt, invert, erode, dilate);
+        defer eng.freeOcrLines(lines, eng.allocator);
+        try out.writeAll("{\"ok\":true,\"txts\":[");
+        for (lines, 0..) |ln, i| {
+            if (i > 0) try out.writeByte(',');
+            try writeStr(out, ln.text);
+        }
+        try out.writeAll("],\"lines\":[");
+        for (lines, 0..) |ln, i| {
+            if (i > 0) try out.writeByte(',');
+            try out.writeAll("{\"text\":");
+            try writeStr(out, ln.text);
+            try out.print(",\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", .{ ln.x, ln.y, ln.w, ln.h });
+        }
+        try out.writeAll("]}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "find_regions_by_color")) {
+        const retry_ss = getBool(obj, "retry_screenshot", true);
+        if (retry_ss) {
+            _ = try captureUntilOk(th, 0);
+        } else if (!eng.offline_frame) {
+            if (!eng.takeScreenshot()) {
+                try out.writeAll("{\"ok\":false,\"items\":[]}");
+                return;
+            }
+        } else if (!eng.has_frame) {
             try out.writeAll("{\"ok\":false,\"items\":[]}");
             return;
         }
@@ -943,7 +1114,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         const b_max: c_int = getI32(obj, "b_max", 30);
         const close_size: c_int = getI32(obj, "close_size", 3);
         const close_iter: c_int = getI32(obj, "close_iter", 2);
-        var regs: [64]aalc_mod.ColorRegion = undefined;
+        var regs: [64]engine_mod.ColorRegion = undefined;
         const n_opt = eng.findColorRegions(roi, r_min, rg_diff_min, g_max, b_max, min_area, min_dist, close_size, close_iter, &regs);
         if (n_opt == null) {
             try out.writeAll("{\"ok\":false,\"items\":[]}");
@@ -1009,14 +1180,41 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     }
     if (std.mem.eql(u8, op, "set_language")) {
         const l = getStr(obj, "lang", "");
-        if (std.mem.eql(u8, l, "zh_cn")) {
-            eng.lang = .zh_cn;
-            eng.is_zh_cn_elim = false;
-        } else if (std.mem.eql(u8, l, "en")) {
-            eng.lang = .en;
-            eng.is_zh_cn_elim = true;
-        }
+        _ = eng.setLanguage(l);
         try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "set_theme")) {
+        const t = getStr(obj, "theme", "");
+        _ = eng.setTheme(t);
+        try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "eliminate_dark_paths")) {
+        _ = eng.eliminateDarkPaths();
+        try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "eliminate_zh_cn_paths")) {
+        _ = eng.eliminateZhCnPaths();
+        try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "get_path_state")) {
+        const theme_s: []const u8 = if (eng.theme) |t| switch (t) {
+            .dark => "dark",
+            .default => "default",
+        } else "";
+        const lang_s: []const u8 = if (eng.lang) |l| switch (l) {
+            .zh_cn => "zh_cn",
+            .en => "en",
+        } else "";
+        try out.print("{{\"ok\":true,\"theme\":\"{s}\",\"lang\":\"{s}\",\"is_dark_elim\":{s},\"is_zh_cn_elim\":{s}}}", .{
+            theme_s,
+            lang_s,
+            if (eng.is_dark_elim) "true" else "false",
+            if (eng.is_zh_cn_elim) "true" else "false",
+        });
         return;
     }
     if (std.mem.eql(u8, op, "reset_paths")) {
@@ -1026,7 +1224,7 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
     }
     if (std.mem.eql(u8, op, "save_frame")) {
         const p = getStr(obj, "path", "");
-        if (!eng.has_frame) _ = eng.takeScreenshot();
+        if (!eng.has_frame) _ = try captureUntilOk(th, 0);
         const ok = if (p.len > 0) eng.saveFullFrame(p) else false;
         try out.print("{{\"ok\":{s},\"saved\":{s}}}", .{ if (ok) "true" else "false", if (ok) "true" else "false" });
         return;
@@ -1037,12 +1235,238 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "kill_game")) {
-        eng.killGame();
+        if (eng.sim.active) {
+            _ = eng.simulatorCloseApp();
+        } else {
+            eng.killGame();
+        }
         try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_connect")) {
+        const kind = getI32(obj, "type", 0);
+        const host = getStr(obj, "host", "127.0.0.1");
+        const port = getI32(obj, "port", 0);
+        const mumu_instance = getI32(obj, "mumu_instance", -1);
+        const start_timeout = getI32(obj, "start_timeout", 120);
+        const adb_path = getStr(obj, "adb_path", "");
+        const ok = eng.simulatorConnect(kind, host, port, mumu_instance, start_timeout, adb_path);
+        if (ok) {
+            try out.writeAll("{\"ok\":true}");
+        } else {
+            try out.writeAll("{\"ok\":false,\"error\":");
+            try writeStr(out, eng.simLastError());
+            try out.writeByte('}');
+        }
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_cleanup")) {
+        eng.simDisconnect();
+        try out.writeAll("{\"ok\":true}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_alive")) {
+        const alive = eng.simulatorConnected() and eng.simulatorGameAlive();
+        try out.print("{{\"ok\":true,\"alive\":{s},\"connected\":{s}}}", .{
+            if (alive) "true" else "false",
+            if (eng.simulatorConnected()) "true" else "false",
+        });
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_start_game")) {
+        const ok = eng.simulatorStartGame();
+        try out.print("{{\"ok\":{s},\"started\":{s}}}", .{ if (ok) "true" else "false", if (ok) "true" else "false" });
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_close_app")) {
+        const ok = eng.simulatorCloseApp();
+        try out.print("{{\"ok\":{s},\"closed\":{s}}}", .{ if (ok) "true" else "false", if (ok) "true" else "false" });
+        return;
+    }
+    if (std.mem.eql(u8, op, "simulator_close_emulator")) {
+        const ok = eng.simulatorShutdown();
+        try out.print("{{\"ok\":{s},\"closed\":{s}}}", .{ if (ok) "true" else "false", if (ok) "true" else "false" });
+        return;
+    }
+    if (std.mem.eql(u8, op, "list_processes")) {
+        const filter = getStr(obj, "filter", "");
+        const filter_z = try dupeZ(a, filter);
+        var buf: [512 * 1024]u8 = undefined;
+        const n = win32.wni_list_processes(filter_z.ptr, &buf, buf.len);
+        if (n < 0) {
+            try out.writeAll("{\"ok\":false,\"items\":[]}");
+        } else {
+            try out.writeAll("{\"ok\":true,\"items\":");
+            try out.writeAll(buf[0..@intCast(n)]);
+            try out.writeByte('}');
+        }
+        return;
+    }
+    if (std.mem.eql(u8, op, "process_alive")) {
+        const pid = getI32(obj, "pid", 0);
+        const alive = win32.wni_process_alive(pid) != 0;
+        try out.print("{{\"ok\":true,\"alive\":{s}}}", .{if (alive) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "process_terminate")) {
+        const pid = getI32(obj, "pid", 0);
+        const ok = win32.wni_process_terminate(pid) != 0;
+        try out.print("{{\"ok\":true,\"done\":{s}}}", .{if (ok) "true" else "false"});
         return;
     }
     if (std.mem.eql(u8, op, "width")) {
         try out.print("{{\"ok\":true,\"w\":{},\"h\":{}}}", .{ eng.w, eng.h });
+        return;
+    }
+    if (std.mem.eql(u8, op, "is_suspended")) {
+        const s = th.interactions_suspended.load(.acquire);
+        try out.print("{{\"ok\":true,\"suspended\":{s}}}", .{if (s) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "window_state")) {
+        if (eng.hwnd == null) {
+            var fh: ?*anyopaque = null;
+            if (win32.wni_find_window(eng.exe_name.ptr, "UnityWndClass", "LimbusCompany", &fh) != 0 and fh != null) eng.hwnd = fh;
+        }
+        if (eng.hwnd) |h| {
+            var minimized: c_int = 0;
+            var active: c_int = 0;
+            var ox: c_int = 0;
+            var oy: c_int = 0;
+            var cw: c_int = 0;
+            var chh: c_int = 0;
+            const ok = win32.wni_window_state(h, &minimized, &active, &ox, &oy, &cw, &chh) != 0;
+            const valid = ok and win32.wni_window_is_valid(h) != 0;
+            try out.print("{{\"ok\":true,\"valid\":{s},\"minimized\":{s},\"active\":{s},\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", .{
+                if (valid) "true" else "false",
+                if (minimized != 0) "true" else "false",
+                if (active != 0) "true" else "false",
+                ox,
+                oy,
+                cw,
+                chh,
+            });
+        } else {
+            try out.writeAll("{\"ok\":true,\"valid\":false,\"minimized\":false,\"active\":false,\"x\":0,\"y\":0,\"w\":0,\"h\":0}");
+        }
+        return;
+    }
+    if (std.mem.eql(u8, op, "window_restore")) {
+        const rc = if (eng.hwnd) |h| win32.wni_window_restore(h) else 0;
+        try out.print("{{\"ok\":true,\"done\":{s}}}", .{if (rc != 0) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "window_set_foreground")) {
+        const rc = if (eng.hwnd) |h| win32.wni_window_set_foreground(h) else 0;
+        try out.print("{{\"ok\":true,\"done\":{s}}}", .{if (rc != 0) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "init_handle")) {
+        var hwnd: ?*anyopaque = null;
+        if (win32.wni_find_window(eng.exe_name.ptr, "UnityWndClass", "LimbusCompany", &hwnd) != 0 and hwnd != null) {
+            eng.hwnd = hwnd;
+        }
+        const h: usize = if (eng.hwnd) |ptr| @intFromPtr(ptr) else 0;
+        try out.print("{{\"ok\":true,\"hwnd\":{}}}", .{h});
+        return;
+    }
+    if (std.mem.eql(u8, op, "set_win")) {
+        if (eng.hwnd == null) {
+            var hwnd: ?*anyopaque = null;
+            if (win32.wni_find_window(eng.exe_name.ptr, "UnityWndClass", "LimbusCompany", &hwnd) != 0 and hwnd != null) {
+                eng.hwnd = hwnd;
+            }
+        }
+        const win_size = getI32(obj, "win_size", 1080);
+        const pos_style = try dupeZ(a, getStr(obj, "pos_style", "free"));
+        const bg = getBool(obj, "background_click", true);
+        const reduce = getBool(obj, "reduce_miscontact", true);
+        const rc = win32.wni_window_set_win(eng.hwnd, win_size, pos_style.ptr, @intFromBool(bg), @intFromBool(reduce));
+        if (rc == 2) {
+            var sw: c_int = 0;
+            var sh: c_int = 0;
+            if (eng.hwnd) |h| _ = win32.wni_monitor_size(h, &sw, &sh, @intFromBool(!bg));
+            th.ctx.log("error", "屏幕分辨率过低，请重新设定分辨率，或考虑使用后台增强模式");
+            var dbg_buf: [128]u8 = undefined;
+            const dbg = std.fmt.bufPrint(&dbg_buf, "窗口所在的屏幕分辨率: {d}x{d}", .{ sw, sh }) catch "窗口所在的屏幕分辨率不足";
+            th.ctx.log("debug", dbg);
+        }
+        try out.print("{{\"ok\":true,\"applied\":{s},\"code\":{}}}", .{ if (rc == 1) "true" else "false", rc });
+        return;
+    }
+    if (std.mem.eql(u8, op, "reset_win")) {
+        const activate = getBool(obj, "activate", true);
+        const rc = win32.wni_window_reset(eng.hwnd, @intFromBool(activate));
+        try out.print("{{\"ok\":true,\"reset\":{s}}}", .{if (rc != 0) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "hdr_enabled")) {
+        const rc = win32.wni_monitor_hdr_enabled(eng.hwnd);
+        if (rc < 0) {
+            try out.writeAll("{\"ok\":true,\"known\":false,\"enabled\":false}");
+        } else {
+            try out.print("{{\"ok\":true,\"known\":true,\"enabled\":{s}}}", .{if (rc != 0) "true" else "false"});
+        }
+        return;
+    }
+    if (std.mem.eql(u8, op, "rendering_scale")) {
+        var buf: [65536]u8 = undefined;
+        const n = win32.wni_reg_read_game_option(&buf, buf.len);
+        if (n <= 0) {
+            try out.writeAll("{\"ok\":true,\"found\":false}");
+            return;
+        }
+        var found = false;
+        var scale: i64 = 0;
+        if (std.json.parseFromSlice(std.json.Value, a, buf[0..@intCast(n)], .{})) |parsed| {
+            defer parsed.deinit();
+            if (parsed.value == .object) {
+                if (parsed.value.object.get("_renderingScale")) |sv| {
+                    switch (sv) {
+                        .integer => |iv| {
+                            found = true;
+                            scale = iv;
+                        },
+                        .float => |fv| {
+                            found = true;
+                            scale = @intFromFloat(fv);
+                        },
+                        else => {},
+                    }
+                }
+            }
+        } else |_| {}
+        if (found) {
+            try out.print("{{\"ok\":true,\"found\":true,\"scale\":{}}}", .{scale});
+        } else {
+            try out.writeAll("{\"ok\":true,\"found\":false}");
+        }
+        return;
+    }
+    if (std.mem.eql(u8, op, "power_action")) {
+        const act = try dupeZ(a, getStr(obj, "action", "none"));
+        const rc = win32.wni_power_action(act.ptr);
+        try out.print("{{\"ok\":true,\"done\":{s}}}", .{if (rc != 0) "true" else "false"});
+        return;
+    }
+    if (std.mem.eql(u8, op, "keep_awake")) {
+        var prev: c_int = 0;
+        var cur: c_int = 0;
+        const enable = getBool(obj, "enable", true);
+        const rc = win32.wni_keep_awake(@intFromBool(enable), &prev, &cur);
+        try out.print("{{\"ok\":true,\"applied\":{s},\"prev\":{},\"cur\":{}}}", .{
+            if (rc != 0) "true" else "false", prev, cur,
+        });
+        return;
+    }
+    if (std.mem.eql(u8, op, "play_sound")) {
+        const raw = getStr(obj, "path", "");
+        const resolved: []const u8 = if (raw.len > 0 and !std.fs.path.isAbsolute(raw)) blk: {
+            break :blk try std.fs.path.join(a, &.{ th.game_dir, raw });
+        } else raw;
+        const p = try dupeZ(a, resolved);
+        const rc = win32.wni_play_sound(p.ptr);
+        try out.print("{{\"ok\":true,\"played\":{s}}}", .{if (rc != 0) "true" else "false"});
         return;
     }
     try out.writeAll("{\"ok\":true}");
@@ -1056,7 +1480,16 @@ fn jsonToRoundedI32(v: std.json.Value) i32 {
     };
 }
 
-fn parseOptPos(v: ?std.json.Value) ?aalc_mod.Pos {
+fn parseOptBool(obj: std.json.ObjectMap, key: []const u8) ?bool {
+    const v = obj.get(key) orelse return null;
+    return switch (v) {
+        .bool => |b| b,
+        .integer => |n| n != 0,
+        else => null,
+    };
+}
+
+fn parseOptPos(v: ?std.json.Value) ?engine_mod.Pos {
     const val = v orelse return null;
     if (val == .array and val.array.items.len >= 2) {
         return .{ .x = jsonToRoundedI32(val.array.items[0]), .y = jsonToRoundedI32(val.array.items[1]) };
@@ -1075,7 +1508,17 @@ fn isOrderedPairsArray(tv: std.json.Value) bool {
     return first == .array and first.array.items.len >= 2 and first.array.items[0] == .string;
 }
 
-fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.OcrLine, target_opt: ?std.json.Value, all_text: bool, out: *std.Io.Writer, allocator: std.mem.Allocator, set_lang: []const u8) !bool {
+fn matchOcrTargetWrite(eng: *engine_mod.Engine, lines: []const engine_mod.Engine.OcrLine, target_opt: ?std.json.Value, all_text: bool, out: *std.Io.Writer, allocator: std.mem.Allocator, set_lang: []const u8) !bool {
+    const prev_lang = eng.lang;
+    const prev_zh_elim = eng.is_zh_cn_elim;
+    const found = try matchOcrTargetWriteInner(eng, lines, target_opt, all_text, out, allocator, set_lang);
+    if (found and (eng.lang != prev_lang or eng.is_zh_cn_elim != prev_zh_elim)) {
+        eng.clearImageCache();
+    }
+    return found;
+}
+
+fn matchOcrTargetWriteInner(eng: *engine_mod.Engine, lines: []const engine_mod.Engine.OcrLine, target_opt: ?std.json.Value, all_text: bool, out: *std.Io.Writer, allocator: std.mem.Allocator, set_lang: []const u8) !bool {
     const tv = target_opt orelse return false;
     if (isOrderedPairsArray(tv)) {
         for (tv.array.items, 0..) |pair, idx| {
@@ -1086,7 +1529,7 @@ fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.Ocr
                 .float => |f| f,
                 else => 0,
             };
-            if (aalc_mod.Engine.findInOcrLines(lines, key)) |p| {
+            if (engine_mod.Engine.findInOcrLines(lines, key)) |p| {
                 if (std.mem.eql(u8, set_lang, "zh_cn")) {
                     eng.lang = .zh_cn;
                 } else if (eng.lang == null) {
@@ -1108,7 +1551,7 @@ fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.Ocr
     if (wm.keys.len == 0) return false;
     if (tv == .object) {
         for (wm.keys, 0..) |key, idx| {
-            if (aalc_mod.Engine.findInOcrLines(lines, key)) |p| {
+            if (engine_mod.Engine.findInOcrLines(lines, key)) |p| {
                 if (std.mem.eql(u8, set_lang, "zh_cn")) {
                     eng.lang = .zh_cn;
                 } else if (eng.lang == null) {
@@ -1129,7 +1572,7 @@ fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.Ocr
     if (all_text) {
         var all_ok = true;
         for (wm.keys) |key| {
-            if (aalc_mod.Engine.findInOcrLines(lines, key) == null) all_ok = false;
+            if (engine_mod.Engine.findInOcrLines(lines, key) == null) all_ok = false;
         }
         if (!all_ok) return false;
         if (std.mem.eql(u8, set_lang, "zh_cn")) {
@@ -1143,7 +1586,7 @@ fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.Ocr
         return true;
     }
     for (wm.keys) |key| {
-        if (aalc_mod.Engine.findInOcrLines(lines, key)) |p| {
+        if (engine_mod.Engine.findInOcrLines(lines, key)) |p| {
             if (std.mem.eql(u8, set_lang, "zh_cn")) {
                 eng.lang = .zh_cn;
             } else if (eng.lang == null) {
@@ -1160,7 +1603,17 @@ fn matchOcrTargetWrite(eng: *aalc_mod.Engine, lines: []const aalc_mod.Engine.Ocr
     return false;
 }
 
-fn findPosOfTarget(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap) ?struct { x: i32, y: i32 } {
+const TargetHitPos = struct { x: i32, y: i32, w: i32, h: i32 };
+
+fn findOcrHit(lines: []const engine_mod.Engine.OcrLine, target: []const u8) ?TargetHitPos {
+    const p = engine_mod.Engine.findInOcrLines(lines, target) orelse return null;
+    for (lines) |ln| {
+        if (ln.x == p.x and ln.y == p.y) return .{ .x = ln.x, .y = ln.y, .w = ln.w, .h = ln.h };
+    }
+    return .{ .x = p.x, .y = p.y, .w = 0, .h = 0 };
+}
+
+fn findPosOfTarget(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap) ?TargetHitPos {
     const eng = th.engine;
     const ft = getStr(obj, "find_type", "image");
     const target = obj.get("target") orelse return null;
@@ -1169,32 +1622,32 @@ fn findPosOfTarget(th: *TaskHost, a: std.mem.Allocator, obj: std.json.ObjectMap)
     const crop = parseCrop(obj.get("my_crop"));
     if (std.mem.eql(u8, ft, "image") and target == .string) {
         const r = eng.findImage(target.string, .{ .threshold = threshold, .model = model, .my_crop = crop }, false, 10);
-        if (r.found) return .{ .x = r.x, .y = r.y };
+        if (r.found) return .{ .x = r.x, .y = r.y, .w = r.w, .h = r.h };
         return null;
     }
     if (std.mem.eql(u8, ft, "text") and target == .string) {
         const lines = eng.ocrLinesBorrowed(crop);
-        if (aalc_mod.Engine.findInOcrLines(lines, target.string)) |p| return .{ .x = p.x, .y = p.y };
+        if (findOcrHit(lines, target.string)) |p| return p;
     }
     if (std.mem.eql(u8, ft, "text") and target == .object) {
         const lines = eng.ocrLinesBorrowed(crop);
         const wm = writeKeyArray(a, target) catch return null;
         for (wm.keys) |key| {
-            if (aalc_mod.Engine.findInOcrLines(lines, key)) |p| return .{ .x = p.x, .y = p.y };
+            if (findOcrHit(lines, key)) |p| return p;
         }
     }
     if (std.mem.eql(u8, ft, "text") and target == .array) {
         const lines = eng.ocrLinesBorrowed(crop);
         for (target.array.items) |it| {
             if (it == .string) {
-                if (aalc_mod.Engine.findInOcrLines(lines, it.string)) |p| return .{ .x = p.x, .y = p.y };
+                if (findOcrHit(lines, it.string)) |p| return p;
             }
         }
     }
     if (std.mem.eql(u8, ft, "image_with_multiple_targets") and target == .string) {
         const r = eng.findImage(target.string, .{ .threshold = threshold, .model = model, .my_crop = crop }, true, getF64(obj, "min_dist", 10));
         if (r.count > 0) {
-            return .{ .x = r.positions[0].x, .y = r.positions[0].y };
+            return .{ .x = r.positions[0].x, .y = r.positions[0].y, .w = r.w, .h = r.h };
         }
     }
     return null;
@@ -1342,22 +1795,27 @@ fn getThemePackConfigOp(th: *TaskHost, a: std.mem.Allocator, obj: std.json.Objec
 
 fn identifyNodesOp(th: *TaskHost, obj: std.json.ObjectMap, out: *std.Io.Writer) !void {
     const eng = th.engine;
-    // Always capture a fresh frame before YOLO detection (matching AALC search_road.py:432).
+    // Always capture a fresh frame before YOLO detection (matching AALC search_road:432).
     if (!eng.offline_frame) {
         _ = eng.takeScreenshot();
     } else if (!eng.has_frame) {
         _ = eng.takeScreenshot();
     }
-    if (eng.ocr == null) _ = eng.ensureOcrPub();
-    const ocr = eng.ocr orelse {
+    if (!eng.has_frame) {
         try out.writeAll("{\"ok\":true,\"nodes\":[]}");
         return;
-    };
-    if (!th.yolo_tried) {
-        th.yolo_tried = true;
-        const mp = try std.fs.path.join(th.allocator, &.{ th.game_dir, "assets", "model", "best.onnx" });
-        defer th.allocator.free(mp);
-        th.yolo = yolo_mod.Detector.init(th.allocator, ocr, mp);
+    }
+    // YOLO owns its own ORT environment/session (independent of the OCR session,
+    // which may be unloaded while idle or unavailable); failed loads are retried
+    // after a short backoff instead of disabling detection forever.
+    if (th.yolo == null) {
+        const now_ms: i64 = @intCast(GetTickCount64());
+        if (th.yolo_last_try_ms == 0 or now_ms - th.yolo_last_try_ms >= 5000) {
+            th.yolo_last_try_ms = now_ms;
+            const mp = try std.fs.path.join(th.allocator, &.{ th.game_dir, "assets", "model", "best.onnx" });
+            defer th.allocator.free(mp);
+            th.yolo = yolo_mod.Detector.init(th.allocator, th.io, eng.ocr_dir, mp);
+        }
     }
     const det = th.yolo orelse {
         try out.writeAll("{\"ok\":true,\"nodes\":[]}");

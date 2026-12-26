@@ -1,6 +1,6 @@
 local mod = require("team_formation")
 local runner = require("neo_task_runner")
-local amod = require("aalc_auto")
+local amod = require("limbus_auto")
 local Auto = amod.Auto
 local log = amod.log_obj
 
@@ -9,7 +9,7 @@ local function sleep(s)
 end
 
 local function has(target, threshold)
-    return Auto.find_element({ target = target, find_type = "image", threshold = threshold or 0.8 }) ~= nil
+    return Auto.find_element(target, { find_type = "image", threshold = threshold or 0.8 }) ~= nil
 end
 
 -- AALC `clean_team` only works on the battle team-select screen (it locates the
@@ -31,34 +31,34 @@ local function ensure_team_select()
             if has("teams/identify_assets.png") and has("battle/normal_to_battle_assets.png", 0.5) then
                 return true
             end
-            if Auto.click_element({ target = "luxcavation/exp_enter.png", threshold = 0.85 }) then
+            if Auto.click_element("luxcavation/exp_enter.png", { threshold = 0.85 }) then
                 sleep(1)
                 Auto.mouse_to_blank()
                 if has("battle/normal_to_battle_assets.png", 0.5) then return true end
                 -- If the click landed on a stage row that did not open, try the
                 -- first "enter" hit found by the single-target search again.
-                local p = Auto.find_element({ target = "luxcavation/exp_enter.png", threshold = 0.85 })
+                local p = Auto.find_element("luxcavation/exp_enter.png", { threshold = 0.85 })
                 if p then
                     Auto.mouse_click({ p[1], p[2] })
                     sleep(1)
                 end
             end
-            if Auto.find_element({ target = "home/first_prompt_assets.png", model = "clam" }) then
-                if Auto.find_element({ target = "home/back_assets.png", model = "normal" })
-                    or Auto.find_element({ target = "home/back2_assets.png", model = "normal" })
+            if Auto.find_element("home/first_prompt_assets.png", { model = "clam" }) then
+                if Auto.find_element("home/back_assets.png", { model = "normal" })
+                    or Auto.find_element("home/back2_assets.png", { model = "normal" })
                 then
                     Auto.key_press("esc")
                 end
             end
-            if Auto.click_element({ target = "home/luxcavation_assets.png" }) then
+            if Auto.click_element("home/luxcavation_assets.png") then
                 loop_count = 30
                 Auto.sleep(0.5)
-            elseif Auto.find_element({ target = "home/inferno_bus_assets.png" })
-                and not Auto.find_element({ target = "home/luxcavation_assets.png" })
+            elseif Auto.find_element("home/inferno_bus_assets.png")
+                and not Auto.find_element("home/luxcavation_assets.png")
             then
                 sleep(1)
-                Auto.click_element({ target = "home/window_assets.png" })
-            elseif Auto.click_element({ target = "home/drive_assets.png" }) then
+                Auto.click_element("home/window_assets.png")
+            elseif Auto.click_element("home/drive_assets.png") then
                 sleep(0.5)
             else
                 Auto.mouse_to_blank()

@@ -40,6 +40,47 @@ const api_version: u32 = 17;
 
 pub const InitError = error{ OrtUnavailable, OutOfMemory };
 
+/// Standalone ONNX Runtime environment bundle (for consumers that must not depend
+/// on the OCR session being available, e.g. YOLO node detection).
+pub const OrtEnv = struct {
+    api: *const c.OrtApi,
+    env: *c.OrtEnv,
+    meminfo: *c.OrtMemoryInfo,
+    ort_alloc: *c.OrtAllocator,
+
+    pub fn init(allocator: std.mem.Allocator, io: std.Io, ocr_dir: []const u8) InitError!OrtEnv {
+        _ = io;
+        if (!supported) return error.OrtUnavailable;
+        const lib = loadDll(allocator, ocr_dir) catch return error.OrtUnavailable;
+        const addr = GetProcAddress(lib, "OrtGetApiBase");
+        if (addr == 0) return error.OrtUnavailable;
+        const get_base: *const fn () callconv(.c) *const ApiBase = @ptrFromInt(addr);
+        const base = get_base();
+        const api_any = base.getApi(api_version) orelse return error.OrtUnavailable;
+        const api: *const c.OrtApi = @ptrCast(@constCast(api_any));
+
+        var env_out: ?*c.OrtEnv = null;
+        if (api.CreateEnv.?(c.ORT_LOGGING_LEVEL_FATAL, "automation-yolo", &env_out) != null or env_out == null) return error.OrtUnavailable;
+        errdefer api.ReleaseEnv.?(env_out.?);
+        var meminfo_out: ?*c.OrtMemoryInfo = null;
+        if (api.CreateCpuMemoryInfo.?(c.OrtArenaAllocator, c.OrtMemTypeDefault, &meminfo_out) != null or meminfo_out == null) return error.OrtUnavailable;
+        errdefer api.ReleaseMemoryInfo.?(meminfo_out.?);
+        var alloc_out: ?*c.OrtAllocator = null;
+        if (api.GetAllocatorWithDefaultOptions.?(&alloc_out) != null or alloc_out == null) return error.OrtUnavailable;
+        return .{
+            .api = api,
+            .env = env_out.?,
+            .meminfo = meminfo_out.?,
+            .ort_alloc = alloc_out.?,
+        };
+    }
+
+    pub fn deinit(self: *OrtEnv) void {
+        self.api.ReleaseMemoryInfo.?(self.meminfo);
+        self.api.ReleaseEnv.?(self.env);
+    }
+};
+
 const SessionImpl = struct {
     sess: *c.OrtSession,
     in_name: [*:0]const u8,

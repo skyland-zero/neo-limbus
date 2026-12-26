@@ -72,3 +72,22 @@ test("opens after-completion dialog cleanly from home", async () => {
   await app.waitFor("结束后操作");
   await app.waitFor("保存为默认");
 });
+
+test("shows humanizer controls in system settings and rerolls persona", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:nav-settings-btn");
+  await app.waitFor("子会话与凭据");
+  await app.press("系统与防护");
+  await app.waitFor("拟人化输入");
+  await app.waitFor("启用拟人化滑动与点击");
+  await app.waitFor("偏快");
+  await app.waitFor("均衡");
+  await app.waitFor("舒缓");
+  const before = app.texts().find((t) => t.startsWith("#") && t.includes("手速 ×")) ?? "";
+  expect(before.length).toBeGreaterThan(0);
+  await app.press("id:reroll-human-persona-btn");
+  await app.waitFor("重新随机手部特征");
+  const after = app.texts().find((t) => t.startsWith("#") && t.includes("手速 ×")) ?? "";
+  expect(after.length).toBeGreaterThan(0);
+  expect(after).not.toBe(before);
+});

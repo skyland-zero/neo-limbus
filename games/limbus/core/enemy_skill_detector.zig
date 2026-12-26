@@ -1,4 +1,4 @@
-//! Native enemy skill-frame detector (1:1 port of AALC `enemy_skill_detector.py` + `_skill_frame.py`).
+//! Native enemy skill-frame detector (1:1 port of AALC `enemy_skill_detector` + `_skill_frame`).
 //!
 //! Uses pure Zig (Gaussian blur, Sobel, Canny hysteresis, Felzenszwalb-Huttenlocher exact L2
 //! distance transform, Bresenham polygon frame matching, row completion, oriented refinement)
@@ -56,7 +56,7 @@ const FrameCand = struct {
 
 const PtI = struct { x: i32, y: i32 };
 
-// 7-vertex reference skill frame outline normalized by 88.0 (_skill_frame.py).
+// 7-vertex reference skill frame outline normalized by 88.0 (_skill_frame).
 const frame_outline = [7][2]f64{
     .{ 24.0 / 88.0, 2.0 / 88.0 },
     .{ 64.0 / 88.0, 2.0 / 88.0 },
@@ -666,9 +666,9 @@ fn sampleEdgeMean(prox: []const f32, w: i32, h: i32, ox: i32, oy: i32, size: i32
     var cnt: usize = 0;
     while (true) {
         const px = ox + x0;
-        const py = oy + y0;
-        if (px >= 0 and px < w and py >= 0 and py < h) {
-            sum += prox[@as(usize, @intCast(py)) * @as(usize, @intCast(w)) + @as(usize, @intCast(px))];
+        const pyi = oy + y0;
+        if (px >= 0 and px < w and pyi >= 0 and pyi < h) {
+            sum += prox[@as(usize, @intCast(pyi)) * @as(usize, @intCast(w)) + @as(usize, @intCast(px))];
             cnt += 1;
         }
         if (x0 == x1 and y0 == y1) break;

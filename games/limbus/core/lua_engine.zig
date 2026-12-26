@@ -14,7 +14,7 @@ const lua_vm_mod = automation.flow_lua;
 const lua_lib = automation.flow_lua_lib;
 const api = automation.api;
 const context_mod = automation.context;
-const aalc_mod = @import("aalc_engine.zig");
+const engine_mod = @import("limbus_engine.zig");
 const bindings = @import("lua_bindings.zig");
 
 pub const Outcome = enum { done, failed, cancelled, fault };
@@ -151,7 +151,7 @@ fn cancelWatchMain(w: CancelWatch) void {
 pub const RunContext = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
-    engine: *aalc_mod.Engine,
+    engine: *engine_mod.Engine,
     game_dir: []const u8,
 };
 
@@ -269,7 +269,7 @@ pub fn runTask(
     allocator: std.mem.Allocator,
     io: std.Io,
     ctx: *context_mod.Context,
-    limbus_engine: *aalc_mod.Engine,
+    limbus_engine: *engine_mod.Engine,
     lua_root: []const u8,
     game_dir: []const u8,
     task_id: []const u8,
