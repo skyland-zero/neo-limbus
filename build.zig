@@ -90,6 +90,7 @@ pub fn build(b: *std.Build) void {
 
     const win32_flags = [_][]const u8{
         "-std=c11",
+        "-O2",
         "-DUNICODE",
         "-D_UNICODE",
         "-D_CRT_SECURE_NO_WARNINGS",
@@ -249,6 +250,25 @@ pub fn build(b: *std.Build) void {
     const smoke_step = b.step("lua-smoke", "Run an offline Limbus Lua task bundle");
     smoke_step.dependOn(&smoke_run.step);
     smoke_run.addPassthruArgs();
+
+    // Offline binary template pack builder (`limbus_templates.bin`)
+    const bt_mod = b.createModule(.{
+        .target = target,
+        .optimize = .ReleaseFast,
+        .root_source_file = b.path("games/limbus/tools/build_templates.zig"),
+        .link_libc = true,
+    });
+    bt_mod.addImport("neo_automation", auto_mod);
+    bt_mod.addImport("neo_limbus_game", limbus_game_mod);
+    const bt_exe = b.addExecutable(.{ .name = "automation-build-templates", .root_module = bt_mod });
+    const install_bt = b.addInstallArtifact(bt_exe, .{});
+    b.getInstallStep().dependOn(&install_bt.step);
+    const bt_run = b.addRunArtifact(bt_exe);
+    bt_run.step.dependOn(&install_stb.step);
+    if (shim_dep_step) |s| bt_run.step.dependOn(s);
+    const bt_step = b.step("build-templates", "Pack Limbus PNG templates into games/limbus/assets/limbus_templates.bin");
+    bt_step.dependOn(&bt_run.step);
+    bt_run.addPassthruArgs();
 
     // Offline AALC vision engine test
     const vt_mod = b.createModule(.{

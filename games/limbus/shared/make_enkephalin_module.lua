@@ -50,18 +50,28 @@ end)()
 local py_const = require("mirror_const")
 py.register("mirror_const", py_const)
 py.register("aalc_auto", _amod)
-local get_task_hooks = function() return { on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
+local get_task_hooks = function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
 local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local retry = py.lazy('retry', 'retry')
 local get_the_timing, get_current_enkephalin, make_enkephalin_module, lunacy_to_enkephalin
 get_the_timing = function(return_time)
 local bbox, minute, module_position, my_scale, ocr, ocr_result, parts, s, seconds
     do
         local __args_check = py.pack(return_time)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["return_time"] ~= nil then return_time = __a["return_time"] end
+                __kw_tbl = __a
+                if return_time == __a then return_time = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["return_time"] ~= nil then return_time = __kw_tbl["return_time"] end
         end
     end
     if return_time == nil then return_time = false end
@@ -112,6 +122,7 @@ if py.truthy((function() module_position = Auto.find_element({ "enkephalin/lunac
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if true then
                     return false
                 else
@@ -129,14 +140,18 @@ end
 get_current_enkephalin = function()
     local enkephalin_bbox = Auto.get_bbox('enkephalin/enkephalin_now_bbox.png')
     if not enkephalin_bbox then return nil end
-    for _, th in ipairs({ 110, 150, 150 }) do
+    local schedule = { { 110, false }, { 110, false }, { 150 } }
+    for _, ths in ipairs(schedule) do
         local ss = Auto.take_screenshot()
         if ss ~= nil then
-            local txt = Auto.ocr_rec_text(enkephalin_bbox, th, false) or ''
-            txt = string.gsub(txt, ' ', '')
-            local m = string.match(txt, '^(%d+)%.?/') or string.match(txt, '^(%d+)%.?／')
-            if m then return tonumber(m) end
-            if th == 150 and #txt >= 1 and #txt <= 3 and string.match(txt, '^%d+$') then return tonumber(txt) end
+            for _, th in ipairs(ths) do
+                local res = Auto.ocr_img({ __img = true, crop = enkephalin_bbox, threshold = (th == false and nil or th), det_rec = true })
+                local texts = (res and res.txts) or {}
+                local txt = string.gsub(table.concat(texts, ''), ' ', '')
+                local m = string.match(txt, '^(%d+)%.?/') or string.match(txt, '^(%d+)%.?／')
+                if m then return tonumber(m) end
+                if th == 150 and #texts == 1 and string.match(string.gsub(tostring(texts[1] or ''), '^%s*(.-)%s*$', '%1'), '^%d%d?%d?$') then return tonumber(txt) end
+            end
         end
     end
     return nil
@@ -145,14 +160,22 @@ make_enkephalin_module = function(cancel, skip, task_name, on_stall)
 local all_in_threshold, first_popup_warning, last_log_time, last_open_panel_click_time, message, msg, now_time, open_panel_click_cooldown, panel_visible, popup_marker_threshold, stall_callback, start_time, use_lunacy_threshold
     do
         local __args_check = py.pack(cancel, skip, task_name, on_stall)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["cancel"] ~= nil then cancel = __a["cancel"] end
-                if __a["skip"] ~= nil then skip = __a["skip"] end
-                if __a["task_name"] ~= nil then task_name = __a["task_name"] end
-                if __a["on_stall"] ~= nil then on_stall = __a["on_stall"] end
+                __kw_tbl = __a
+                if cancel == __a then cancel = nil end
+                if skip == __a then skip = nil end
+                if task_name == __a then task_name = nil end
+                if on_stall == __a then on_stall = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["cancel"] ~= nil then cancel = __kw_tbl["cancel"] end
+            if __kw_tbl["skip"] ~= nil then skip = __kw_tbl["skip"] end
+            if __kw_tbl["task_name"] ~= nil then task_name = __kw_tbl["task_name"] end
+            if __kw_tbl["on_stall"] ~= nil then on_stall = __kw_tbl["on_stall"] end
         end
     end
     if cancel == nil then cancel = true end
@@ -191,7 +214,7 @@ while py.truthy(true) do
                 first_popup_warning = false
                 do local _ = py.log_level("warn", ("已尝试" .. py.str(task_name) .. "超过1分钟，脚本将停止运行，请先检查语言配置，或检查电脑配置是否支持"), nil) end
                 message = ("脚本卡死在" .. py.str(task_name) .. "，请检查语言配置，或检查电脑配置是否支持")
-                stall_callback = py.or_(on_stall, function() return ({ on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }).on_enkephalin_stall end)
+                stall_callback = py.or_(on_stall, function() return ({ on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }).on_enkephalin_stall end)
                 if py.truthy(((stall_callback ~= nil))) then
                     do local _ = stall_callback(message) end
                 end
@@ -204,14 +227,14 @@ while py.truthy(true) do
         if (py.truthy(Auto.find_element({ "base/update_close_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
             do local _ = Auto.click_element({ "base/update_close_assets.png" }, {  }) end
             local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = back_init_menu() end
             start_time = Auto.now_s()
             break
         end
         if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
             do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
             local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = back_init_menu() end
             start_time = Auto.now_s()
             break
         end
@@ -230,7 +253,7 @@ while py.truthy(true) do
             end
             do local _ = Auto.click_element({ "enkephalin/enkephalin_confirm_assets.png" }, {  }) end
             do local _ = Auto.sleep(0.4) end
-            if py.truthy(((__retry_fn() == false))) then
+            if py.truthy(((__req_mod_retry.retry() == false))) then
                 do local _ = py.log_level("error", (py.str(task_name) .. "时因网络原因执行失败"), nil) end
                 return false
             end
@@ -253,11 +276,16 @@ lunacy_to_enkephalin = function(times)
 local Grandet, forward, lunacy_asset, lunacy_map, time, used_lunacy
     do
         local __args_check = py.pack(times)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["times"] ~= nil then times = __a["times"] end
+                __kw_tbl = __a
+                if times == __a then times = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["times"] ~= nil then times = __kw_tbl["times"] end
         end
     end
     if times == nil then times = 0 end
@@ -306,7 +334,7 @@ while py.truthy((py.lt(time, py.add(times, 1)))) do
             end
             do local _ = Auto.click_element({ "enkephalin/enkephalin_confirm_assets.png" }, {  }) end
             do local _ = Auto.sleep(1) end
-            if py.truthy(((__retry_fn() == false))) then
+            if py.truthy(((__req_mod_retry.retry() == false))) then
                 do local _ = py.log_level("error", "狂气换体时重试失败", nil) end
                 __brk_3 = true
                 break

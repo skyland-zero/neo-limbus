@@ -8,6 +8,7 @@
 #include <wchar.h>
 #include <objbase.h>
 #include <wtsapi32.h>
+#include <tlhelp32.h>
 
 #define ARRAY_LENGTH(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -25,9 +26,13 @@ static void log_line(const char *fmt, ...);
 
 typedef int (*PFN_WGC_COPY)(void *hwnd, uint8_t *dst_bgra, size_t dst_cap,
                             int *w_out, int *h_out, uint64_t *seq_out, uint32_t wait_ms);
+typedef int (*PFN_WGC_COPY_NEWER)(void *hwnd, uint8_t *dst_bgra, size_t dst_cap,
+                                  int *w_out, int *h_out, uint64_t *seq_out,
+                                  uint64_t known_seq, uint32_t wait_ms);
 typedef void (*PFN_WGC_STOP)(void);
 static HMODULE g_wgc_mod = NULL;
 static PFN_WGC_COPY g_wgc_copy = NULL;
+static PFN_WGC_COPY_NEWER g_wgc_copy_newer = NULL;
 static PFN_WGC_STOP g_wgc_stop = NULL;
 static int g_wgc_tried = 0;
 
@@ -46,6 +51,50 @@ static void unlock_capture(void) {
     LeaveCriticalSection(&g_cap_lock);
 }
 
+/* Freshly launched game windows may still be creating their DXGI swap chain for
+ * a couple of seconds. If the owning process is already >= 4s old, allow WGC
+ * immediately; otherwise stay on PrintWindow(3) briefly before switching to WGC.
+ * Guarded by g_cap_lock. */
+static HWND g_wgc_hwnd = NULL;
+static ULONGLONG g_wgc_first_ms = 0;
+static int g_wgc_hwnd_warm = 0;
+#define WGC_WARMUP_MS 4000
+
+static int hwnd_process_age_ge_ms(HWND hwnd, uint64_t min_ms) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (!pid) return 0;
+    HANDLE proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!proc) return 0;
+    FILETIME ft_create, ft_exit, ft_kernel, ft_user, ft_now;
+    BOOL ok = GetProcessTimes(proc, &ft_create, &ft_exit, &ft_kernel, &ft_user);
+    CloseHandle(proc);
+    if (!ok) return 0;
+    GetSystemTimeAsFileTime(&ft_now);
+    ULARGE_INTEGER c, n;
+    c.LowPart = ft_create.dwLowDateTime;
+    c.HighPart = ft_create.dwHighDateTime;
+    n.LowPart = ft_now.dwLowDateTime;
+    n.HighPart = ft_now.dwHighDateTime;
+    if (n.QuadPart <= c.QuadPart) return 0;
+    return ((n.QuadPart - c.QuadPart) / 10000ULL) >= min_ms;
+}
+
+static int wgc_warmup_ready(HWND hwnd) {
+    ULONGLONG now = GetTickCount64();
+    if (hwnd != g_wgc_hwnd) {
+        g_wgc_hwnd = hwnd;
+        g_wgc_first_ms = now;
+        g_wgc_hwnd_warm = hwnd_process_age_ge_ms(hwnd, WGC_WARMUP_MS);
+    }
+    if (g_wgc_hwnd_warm) return 1;
+    if (now - g_wgc_first_ms >= WGC_WARMUP_MS) {
+        g_wgc_hwnd_warm = 1;
+        return 1;
+    }
+    return 0;
+}
+
 static void enable_per_monitor_dpi(void) {
     typedef BOOL (WINAPI *set_ctx_fn)(HANDLE);
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
@@ -57,8 +106,14 @@ static void enable_per_monitor_dpi(void) {
 }
 
 static int ensure_wgc_loaded(void) {
-    if (g_wgc_tried) return g_wgc_copy != NULL;
+    if (g_wgc_tried) return g_wgc_copy != NULL || g_wgc_copy_newer != NULL;
     g_wgc_tried = 1;
+    /* Native CreateFreeThreaded WGC is enabled by default; set NLC_WGC=0 to force PrintWindow(3). */
+    const char *use_wgc = getenv("NLC_WGC");
+    if (use_wgc && ((use_wgc[0] == '0' && use_wgc[1] == '\0') || _stricmp(use_wgc, "false") == 0)) {
+        log_line("wgc disabled via NLC_WGC=0; using PrintWindow(3)");
+        return 0;
+    }
     WCHAR exe_path[MAX_PATH];
     DWORD len = GetModuleFileNameW(NULL, exe_path, MAX_PATH);
     if (len > 0 && len < MAX_PATH) {
@@ -74,13 +129,18 @@ static int ensure_wgc_loaded(void) {
         return 0;
     }
     g_wgc_copy = (PFN_WGC_COPY)(void *)GetProcAddress(g_wgc_mod, "nlc_wgc_copy_client_bgra");
+    g_wgc_copy_newer = (PFN_WGC_COPY_NEWER)(void *)GetProcAddress(g_wgc_mod, "nlc_wgc_copy_client_bgra_if_newer");
     g_wgc_stop = (PFN_WGC_STOP)(void *)GetProcAddress(g_wgc_mod, "nlc_wgc_stop");
-    if (!g_wgc_copy) {
+    if (!g_wgc_copy && !g_wgc_copy_newer) {
         log_line("wgc shim missing nlc_wgc_copy_client_bgra");
         return 0;
     }
-    log_line("wgc shim loaded");
+    log_line("wgc shim loaded at %p (if_newer=%d)", (void *)g_wgc_mod, g_wgc_copy_newer ? 1 : 0);
     return 1;
+}
+
+void nlc_trim_working_set(void) {
+    SetProcessWorkingSetSizeEx(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1, 0);
 }
 
 void nlc_wgc_shutdown(void) {
@@ -306,9 +366,9 @@ static void dib_destroy(Dib *d) {
 }
 
 static int nonblack_percent(const uint8_t *bgra, int w, int h) {
-    uint64_t total = (uint64_t)w * h;
+    uint64_t total = (uint64_t)w * (uint64_t)h;
     uint64_t lit = 0, sampled = 0;
-    uint64_t step = total > 4000000 ? total / 4000000 : 1;
+    uint64_t step = total > 8192 ? total / 8192 : 1;
     for (uint64_t i = 0; i < total; i += step) {
         const uint8_t *p = bgra + i * 4;
         if (p[0] > 16 || p[1] > 16 || p[2] > 16) lit++;
@@ -330,6 +390,32 @@ static Dib g_reuse_dib = { 0 };
 static int g_reuse_dib_w = 0;
 static int g_reuse_dib_h = 0;
 
+void nlc_capture_trim_idle(void) {
+    lock_capture();
+    if (g_wgc_stop) g_wgc_stop();
+    dib_destroy(&g_reuse_dib);
+    g_reuse_dib_w = 0;
+    g_reuse_dib_h = 0;
+    free(g_pixels);
+    g_pixels = NULL;
+    g_pixels_cap = 0;
+    unlock_capture();
+    nlc_trim_working_set();
+}
+
+static uint64_t quick_bgra_sig(const uint8_t *bgra, int w, int h) {
+    uint64_t total = (uint64_t)w * (uint64_t)h;
+    uint64_t step = total > 256 ? total / 256 : 1;
+    uint64_t hval = 0xcbf29ce484222325ULL ^ ((uint64_t)(uint32_t)w << 32) ^ (uint32_t)h;
+    for (uint64_t i = 0; i < total; i += step) {
+        uint32_t px;
+        memcpy(&px, bgra + i * 4, 4);
+        hval ^= px;
+        hval *= 0x100000001b3ULL;
+    }
+    return 0x8000000000000000ULL | (hval & 0x7fffffffffffffffULL);
+}
+
 static int ensure_reuse_dib(HDC screen, int w, int h) {
     if (g_reuse_dib.dc && g_reuse_dib.bits && g_reuse_dib_w == w && g_reuse_dib_h == h) {
         return 1;
@@ -345,22 +431,30 @@ static int ensure_reuse_dib(HDC screen, int w, int h) {
     return 1;
 }
 
-static int printwindow_client_into(HWND hwnd, uint8_t *dst, int w, int h) {
+/* Returns 1 on new frame copied into dst, 2 when sparse signature matches known_seq (zero memcpy), 0 on failure. */
+static int printwindow_client_into_ex(HWND hwnd, uint8_t *dst, int w, int h,
+                                      uint64_t known_seq, uint64_t *sig_out) {
     if (!hwnd || !dst || w <= 0 || h <= 0) return 0;
     HDC screen = GetDC(NULL);
     if (!screen) return 0;
-    int ok = 0;
+    int rc = 0;
     if (ensure_reuse_dib(screen, w, h)) {
         /* PW_CLIENTONLY | PW_RENDERFULLCONTENT (3). Never fall back to flag 0,
          * which includes the title bar/borders and shifts coordinates. */
         if (PrintWindow(hwnd, g_reuse_dib.dc, 3)) {
             GdiFlush();
-            memcpy(dst, g_reuse_dib.bits, (size_t)w * (size_t)h * 4);
-            ok = 1;
+            uint64_t sig = quick_bgra_sig(g_reuse_dib.bits, w, h);
+            if (sig_out) *sig_out = sig;
+            if (known_seq != 0 && known_seq == sig) {
+                rc = 2;
+            } else {
+                memcpy(dst, g_reuse_dib.bits, (size_t)w * (size_t)h * 4);
+                rc = 1;
+            }
         }
     }
     ReleaseDC(NULL, screen);
-    return ok;
+    return rc;
 }
 
 static int bitblt_region_into(const RECT *region, uint8_t *dst, int w, int h) {
@@ -382,13 +476,17 @@ static int bitblt_region_into(const RECT *region, uint8_t *dst, int w, int h) {
     return ok;
 }
 
-static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t dst_cap,
-                                            int *w_out, int *h_out, int *backend_out) {
-    if (!hwnd || !IsWindow(hwnd) || !dst_bgra || !w_out || !h_out) return 0;
-    if (IsIconic(hwnd)) {
+static void ensure_not_minimized_unlocked(HWND hwnd) {
+    if (hwnd && IsWindow(hwnd) && IsIconic(hwnd)) {
         ShowWindow(hwnd, SW_RESTORE);
         Sleep(400);
     }
+}
+
+static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t dst_cap,
+                                            uint64_t known_seq, int *w_out, int *h_out,
+                                            int *backend_out, uint64_t *seq_out) {
+    if (!hwnd || !IsWindow(hwnd) || !dst_bgra || !w_out || !h_out) return 0;
     RECT cr;
     if (!GetClientRect(hwnd, &cr)) return 0;
     int w = cr.right - cr.left;
@@ -397,27 +495,51 @@ static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t
     size_t needed = (size_t)w * (size_t)h * 4;
     if (dst_cap < needed) return 0;
 
-    /* 1. WGC (preferred): low overhead, immune to occlusion, exact DWM client crop. */
-    if (ensure_wgc_loaded()) {
+    /* 1. WGC (preferred): low overhead, immune to occlusion, exact DWM client crop.
+     * Freshly-created windows stay on the PrintWindow path until warm. */
+    if (ensure_wgc_loaded() && wgc_warmup_ready(hwnd)) {
         int ww = 0, wh = 0;
         uint64_t wseq = 0;
-        if (g_wgc_copy(hwnd, dst_bgra, dst_cap, &ww, &wh, &wseq, 450) && ww == w && wh == h) {
+        int rc = g_wgc_copy_newer
+            ? g_wgc_copy_newer(hwnd, dst_bgra, dst_cap, &ww, &wh, &wseq, known_seq, 450)
+            : g_wgc_copy(hwnd, dst_bgra, dst_cap, &ww, &wh, &wseq, 450);
+        if (rc == 2 && ww == w && wh == h) {
             *w_out = ww;
             *h_out = wh;
             if (backend_out) *backend_out = NLC_BACKEND_WGC;
+            if (seq_out) *seq_out = wseq;
+            return 2;
+        }
+        if (rc == 1 && ww == w && wh == h) {
+            *w_out = ww;
+            *h_out = wh;
+            if (backend_out) *backend_out = NLC_BACKEND_WGC;
+            if (seq_out) *seq_out = wseq;
             return 1;
         }
     }
 
-    /* 2. PrintWindow(3) fallback (AALC-style brief retry): client-only, occlusion-safe. */
+    /* 2. PrintWindow(3) fallback (AALC-style brief retry): client-only, occlusion-safe,
+     * with sparse 256-point signature dedup when screen is static. */
     for (int attempt = 0; attempt < 2; attempt++) {
-        if (printwindow_client_into(hwnd, dst_bgra, w, h)) {
+        uint64_t pw_sig = 0;
+        int pw_rc = printwindow_client_into_ex(hwnd, dst_bgra, w, h, known_seq, &pw_sig);
+        if (pw_rc == 1 || pw_rc == 2) {
             *w_out = w;
             *h_out = h;
             if (backend_out) *backend_out = NLC_BACKEND_PRINTWINDOW;
-            return 1;
+            if (seq_out) *seq_out = pw_sig;
+            return pw_rc;
         }
-        Sleep(40);
+        if (attempt == 0) {
+            unlock_capture();
+            Sleep(40);
+            lock_capture();
+            if (!IsWindow(hwnd) || !GetClientRect(hwnd, &cr)) return 0;
+            int nw = cr.right - cr.left;
+            int nh = cr.bottom - cr.top;
+            if (nw != w || nh != h) return 0;
+        }
     }
 
     /* 3. Foreground BitBlt last resort: only when unobstructed in foreground so we
@@ -430,6 +552,7 @@ static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t
                 *w_out = w;
                 *h_out = h;
                 if (backend_out) *backend_out = NLC_BACKEND_SCREEN;
+                if (seq_out) *seq_out = 0;
                 return 1;
             }
         }
@@ -437,12 +560,20 @@ static int nlc_capture_window_client_locked(HWND hwnd, uint8_t *dst_bgra, size_t
     return 0;
 }
 
+int nlc_capture_window_client_bgra_ex(void *hwnd_v, uint8_t *dst_bgra, size_t dst_cap,
+                                      uint64_t known_seq, int *w_out, int *h_out,
+                                      int *backend_out, uint64_t *seq_out) {
+    HWND hwnd = (HWND)hwnd_v;
+    ensure_not_minimized_unlocked(hwnd);
+    lock_capture();
+    int rc = nlc_capture_window_client_locked(hwnd, dst_bgra, dst_cap, known_seq, w_out, h_out, backend_out, seq_out);
+    unlock_capture();
+    return rc;
+}
+
 int nlc_capture_window_client_bgra(void *hwnd_v, uint8_t *dst_bgra, size_t dst_cap,
                                    int *w_out, int *h_out, int *backend_out) {
-    lock_capture();
-    int ok = nlc_capture_window_client_locked((HWND)hwnd_v, dst_bgra, dst_cap, w_out, h_out, backend_out);
-    unlock_capture();
-    return ok;
+    return nlc_capture_window_client_bgra_ex(hwnd_v, dst_bgra, dst_cap, 0, w_out, h_out, backend_out, NULL) == 1;
 }
 
 int nlc_capture_screen(NlcFrame *out) {
@@ -456,6 +587,8 @@ int nlc_capture_screen(NlcFrame *out) {
     int w = vr.right - vr.left;
     int h = vr.bottom - vr.top;
     int ok = 0;
+    uint64_t log_seq = 0;
+    int log_nb = 0;
     if (w > 0 && h > 0 && ensure_pixels((size_t)w * (size_t)h * 4)) {
         if (bitblt_region_into(&vr, g_pixels, w, h)) {
             out->pixels = g_pixels;
@@ -466,31 +599,36 @@ int nlc_capture_screen(NlcFrame *out) {
             out->timestamp_ms = (int64_t)GetTickCount64();
             out->backend = NLC_BACKEND_SCREEN;
             ok = 1;
-            log_line("capture screen seq=%llu %dx%d nonblack=%d%%",
-                     (unsigned long long)out->seq, w, h, nonblack_percent(out->pixels, w, h));
+            log_seq = out->seq;
+            if (log_seq <= 3 || (log_seq % 60) == 0) {
+                log_nb = nonblack_percent(out->pixels, w, h);
+            }
         }
     }
     unlock_capture();
+    if (ok && (log_seq <= 3 || (log_seq % 60) == 0)) {
+        log_line("capture screen seq=%llu %dx%d nonblack=%d%%",
+                 (unsigned long long)log_seq, w, h, log_nb);
+    }
     return ok;
 }
 
-int nlc_capture_window(void *hwnd_v, NlcFrame *out) {
+int nlc_capture_window_ex(void *hwnd_v, uint64_t known_seq, NlcFrame *out, uint64_t *seq_out) {
     HWND hwnd = (HWND)hwnd_v;
     if (!out || !hwnd) return 0;
+    ensure_not_minimized_unlocked(hwnd);
     lock_capture();
-    if (IsIconic(hwnd)) {
-        ShowWindow(hwnd, SW_RESTORE);
-        Sleep(400);
-    }
     RECT cr;
-    int ok = 0;
+    int rc = 0;
+    int cw = 0, ch = 0, backend = 0, log_nb = 0;
+    uint64_t log_seq = 0, wseq = 0;
     if (GetClientRect(hwnd, &cr)) {
         int w = cr.right - cr.left;
         int h = cr.bottom - cr.top;
         size_t need = (size_t)w * (size_t)h * 4;
         if (w > 0 && h > 0 && ensure_pixels(need)) {
-            int cw = 0, ch = 0, backend = 0;
-            if (nlc_capture_window_client_locked(hwnd, g_pixels, g_pixels_cap, &cw, &ch, &backend)) {
+            rc = nlc_capture_window_client_locked(hwnd, g_pixels, g_pixels_cap, known_seq, &cw, &ch, &backend, &wseq);
+            if (rc == 1) {
                 out->pixels = g_pixels;
                 out->width = cw;
                 out->height = ch;
@@ -498,15 +636,28 @@ int nlc_capture_window(void *hwnd_v, NlcFrame *out) {
                 out->seq = ++g_seq;
                 out->timestamp_ms = (int64_t)GetTickCount64();
                 out->backend = backend;
-                ok = 1;
-                log_line("capture window seq=%llu %dx%d backend=%d nonblack=%d%%",
-                         (unsigned long long)out->seq, cw, ch, backend,
-                         nonblack_percent(out->pixels, cw, ch));
+                log_seq = out->seq;
+                if (log_seq <= 3 || (log_seq % 60) == 0) {
+                    log_nb = nonblack_percent(out->pixels, cw, ch);
+                }
+            } else if (rc == 2) {
+                out->width = cw;
+                out->height = ch;
+                out->backend = backend;
             }
         }
     }
     unlock_capture();
-    return ok;
+    if (seq_out) *seq_out = wseq;
+    if (rc == 1 && (log_seq <= 3 || (log_seq % 60) == 0)) {
+        log_line("capture window seq=%llu %dx%d backend=%d nonblack=%d%%",
+                 (unsigned long long)log_seq, cw, ch, backend, log_nb);
+    }
+    return rc;
+}
+
+int nlc_capture_window(void *hwnd_v, NlcFrame *out) {
+    return nlc_capture_window_ex(hwnd_v, 0, out, NULL) == 1;
 }
 
 /* ------------------------------------------------------------- windows */
@@ -564,6 +715,29 @@ int nlc_find_process_window(const char *exe_utf8, void **hwnd_out) {
     EnumWindows(find_cb, (LPARAM)&c);
     *hwnd_out = c.best;
     return c.best != NULL;
+}
+
+int nlc_process_running(const char *exe_utf8) {
+    if (!exe_utf8 || !*exe_utf8) return 0;
+    WCHAR exe[MAX_PATH];
+    if (!utf8_to_wide(exe_utf8, exe, MAX_PATH)) return 0;
+    const WCHAR *base = base_name(exe);
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof pe);
+    pe.dwSize = sizeof pe;
+    int found = 0;
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (_wcsicmp(pe.szExeFile, base) == 0) {
+                found = 1;
+                break;
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return found;
 }
 
 static BOOL CALLBACK list_cb(HWND hwnd, LPARAM lparam) {

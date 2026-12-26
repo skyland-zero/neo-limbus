@@ -20,6 +20,7 @@ pub const WinDevice = struct {
     window_class_hint: ?[*:0]const u8 = null,
     window_title_hint: ?[*:0]const u8 = null,
     input_policy: InputPolicy = .{},
+    cached_hwnd: ?*anyopaque = null,
 
     pub fn applyInputPolicy(self: *const WinDevice) void {
         if (!supported) return;
@@ -30,39 +31,80 @@ pub const WinDevice = struct {
         return .{ .ptr = @ptrCast(self), .vtable = &vtable };
     }
 
-    pub fn findWindow(self: *const WinDevice) ?*anyopaque {
+    pub fn findWindow(self: *WinDevice) ?*anyopaque {
         if (!supported) return null;
+        if (self.cached_hwnd) |ch| {
+            if (win32.wni_is_window(ch) != 0) return ch;
+            self.cached_hwnd = null;
+        }
         var h: ?*anyopaque = null;
         if (win32.wni_find_window(self.target_exe, self.window_class_hint, self.window_title_hint, &h) == 0) return null;
+        self.cached_hwnd = h;
         return h;
     }
 
-    fn screenshotImpl(ptr: *anyopaque, allocator: std.mem.Allocator) dev_mod.CallError!vision.RgbaImage {
+    fn captureIntoBufEx(self: *WinDevice, allocator: std.mem.Allocator, dst: *vision.RgbaImage, seq_ptr: ?*u64) dev_mod.CallError!dev_mod.ScreenshotStatus {
         if (!supported) return error.NotImplemented;
-        const self: *WinDevice = @ptrCast(@alignCast(ptr));
-        const h = self.findWindow() orelse return error.DeviceUnavailable;
+        const h = self.findWindow() orelse {
+            if (seq_ptr) |sp| sp.* = 0;
+            return error.DeviceUnavailable;
+        };
         _ = win32.wni_ensure_not_minimized(h);
         var w: c_int = 0;
         var hgt: c_int = 0;
-        if (win32.wni_client_size(h, &w, &hgt) == 0 or w <= 0 or hgt <= 0) return error.BadFrame;
-        const area: usize = @intCast(@as(usize, @intCast(w)) * @as(usize, @intCast(hgt)));
-        const pix = allocator.alloc(u8, area * 4) catch return error.OutOfMemory;
-        errdefer allocator.free(pix);
-        if (win32.wni_capture_client_rgba(h, pix.ptr, &w, &hgt) == 0) return error.DeviceUnavailable;
-        return .{ .width = @intCast(w), .height = @intCast(hgt), .pix = pix };
+        if (win32.wni_client_size(h, &w, &hgt) == 0 or w <= 0 or hgt <= 0) {
+            self.cached_hwnd = null;
+            if (seq_ptr) |sp| sp.* = 0;
+            return error.BadFrame;
+        }
+        const need: usize = @as(usize, @intCast(w)) * @as(usize, @intCast(hgt)) * 4;
+        if (dst.pix.len != need) {
+            const new_pix = allocator.alloc(u8, need) catch return error.OutOfMemory;
+            if (dst.pix.len > 0) allocator.free(dst.pix);
+            dst.pix = new_pix;
+        }
+        var out_w: c_int = w;
+        var out_h: c_int = hgt;
+        var new_seq: u64 = 0;
+        const known_seq: u64 = if (seq_ptr) |sp| sp.* else 0;
+        const rc = win32.wni_capture_client_rgba_ex(h, dst.pix.ptr, dst.pix.len, known_seq, &out_w, &out_h, &new_seq);
+        if (rc == 2) {
+            if (seq_ptr) |sp| {
+                if (new_seq != 0) sp.* = new_seq;
+            }
+            return .unchanged;
+        }
+        if (rc != 1) {
+            self.cached_hwnd = null;
+            if (seq_ptr) |sp| sp.* = 0;
+            return error.DeviceUnavailable;
+        }
+        dst.width = @intCast(out_w);
+        dst.height = @intCast(out_h);
+        if (seq_ptr) |sp| sp.* = new_seq;
+        return .updated;
+    }
+
+    fn captureIntoBuf(self: *WinDevice, allocator: std.mem.Allocator, dst: *vision.RgbaImage) dev_mod.CallError!void {
+        _ = try self.captureIntoBufEx(allocator, dst, null);
+    }
+
+    fn screenshotImpl(ptr: *anyopaque, allocator: std.mem.Allocator) dev_mod.CallError!vision.RgbaImage {
+        const self: *WinDevice = @ptrCast(@alignCast(ptr));
+        var img: vision.RgbaImage = .{ .width = 0, .height = 0, .pix = &.{} };
+        errdefer if (img.pix.len > 0) allocator.free(img.pix);
+        try self.captureIntoBuf(allocator, &img);
+        return img;
     }
 
     fn screenshotIntoImpl(ptr: *anyopaque, allocator: std.mem.Allocator, dst: *vision.RgbaImage) dev_mod.CallError!void {
-        const img = try screenshotImpl(ptr, allocator);
-        if (dst.pix.len == img.pix.len) {
-            dst.width = img.width;
-            dst.height = img.height;
-            @memcpy(dst.pix, img.pix);
-            allocator.free(img.pix);
-            return;
-        }
-        allocator.free(dst.pix);
-        dst.* = img;
+        const self: *WinDevice = @ptrCast(@alignCast(ptr));
+        return self.captureIntoBuf(allocator, dst);
+    }
+
+    fn screenshotIfNewerImpl(ptr: *anyopaque, allocator: std.mem.Allocator, dst: *vision.RgbaImage, seq_ptr: *u64) dev_mod.CallError!dev_mod.ScreenshotStatus {
+        const self: *WinDevice = @ptrCast(@alignCast(ptr));
+        return self.captureIntoBufEx(allocator, dst, seq_ptr);
     }
 
     fn normToClient(h_win: ?*anyopaque, x: f64, y: f64) struct { x: i32, y: i32 } {
@@ -143,7 +185,7 @@ pub const WinDevice = struct {
         if (!supported) return error.NotImplemented;
         const self: *WinDevice = @ptrCast(@alignCast(ptr));
         const h = self.findWindow() orelse return error.DeviceUnavailable;
-        const alloc = std.heap.page_allocator;
+        const alloc = std.heap.smp_allocator;
         const z = alloc.dupeSentinel(u8, s, 0) catch return error.OutOfMemory;
         defer alloc.free(z);
         _ = win32.wni_text(h, z.ptr);
@@ -152,7 +194,7 @@ pub const WinDevice = struct {
     fn launchImpl(_: *anyopaque, url_or_path: []const u8) dev_mod.CallError!void {
         if (!supported) return error.NotImplemented;
         if (url_or_path.len == 0) return;
-        const alloc = std.heap.page_allocator;
+        const alloc = std.heap.smp_allocator;
         const z = alloc.dupeSentinel(u8, url_or_path, 0) catch return error.OutOfMemory;
         defer alloc.free(z);
         if (win32.wni_launch(z.ptr) == 0) return error.DeviceUnavailable;
@@ -165,7 +207,7 @@ pub const WinDevice = struct {
             _ = win32.wni_kill_process(self.target_exe);
             return;
         }
-        const alloc = std.heap.page_allocator;
+        const alloc = std.heap.smp_allocator;
         const z = alloc.dupeSentinel(u8, exe, 0) catch return error.OutOfMemory;
         defer alloc.free(z);
         _ = win32.wni_kill_process(z.ptr);
@@ -174,6 +216,7 @@ pub const WinDevice = struct {
     const vtable: dev_mod.VTable = .{
         .screenshot = screenshotImpl,
         .screenshot_into = screenshotIntoImpl,
+        .screenshot_if_newer = screenshotIfNewerImpl,
         .tap = tapImpl,
         .swipe = swipeImpl,
         .swipe_hold = swipeHoldImpl,

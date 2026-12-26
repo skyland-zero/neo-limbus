@@ -10,6 +10,7 @@
 static int g_bg_mode = 0;
 static int g_mouse_backend = WNI_BACKEND_SEND_INPUT;
 static int g_key_backend = WNI_BACKEND_SEND_INPUT;
+static int g_lbutton_down = 0;
 
 static int to_wide(const char *s, WCHAR *out, int cap) {
     out[0] = 0;
@@ -156,53 +157,54 @@ int wni_find_game_window(const char *exe_utf8, void **hwnd_out) {
     return wni_find_window(exe_utf8, NULL, NULL, hwnd_out);
 }
 
-static void bgra_to_rgba(const uint8_t *src, int src_stride, int w, int h, uint8_t *dst) {
-    for (int y = 0; y < h; ++y) {
-        const uint8_t *s = src + (size_t)y * (size_t)src_stride;
-        uint8_t *d = dst + (size_t)y * (size_t)(w * 4);
-        for (int x = 0; x < w; ++x) {
-            d[0] = s[2];
-            d[1] = s[1];
-            d[2] = s[0];
-            d[3] = 255;
-            s += 4;
-            d += 4;
-        }
+int wni_is_window(void *hwnd_v) {
+    HWND hwnd = (HWND)hwnd_v;
+    return (hwnd && IsWindow(hwnd)) ? 1 : 0;
+}
+
+static void swizzle_bgra_to_rgba_inplace(uint8_t *buf, size_t pixels) {
+    /* 32-bit packed channel swap (BGRA -> RGBA, alpha = 255); auto-vectorizes
+     * cleanly under -O2/-O3 to SSE2/AVX2. */
+    uint32_t *p = (uint32_t *)buf;
+    for (size_t i = 0; i < pixels; ++i) {
+        uint32_t v = p[i];
+        p[i] = (v & 0x0000FF00u) | ((v & 0x000000FFu) << 16) | ((v & 0x00FF0000u) >> 16) | 0xFF000000u;
     }
+}
+
+int wni_capture_client_rgba_ex(void *hwnd_v, uint8_t *dst_rgba, size_t dst_cap,
+                               uint64_t known_seq, int *w_out, int *h_out,
+                               uint64_t *seq_out) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !dst_rgba || !w_out || !h_out) return 0;
+    int cw = 0, ch = 0, backend = 0;
+    uint64_t wseq = 0;
+    /* Capture directly into dst_rgba as BGRA, then swizzle R/B in place to
+     * avoid allocating a second 8 MB frame buffer on every call. */
+    int rc = nlc_capture_window_client_bgra_ex(hwnd, dst_rgba, dst_cap, known_seq, &cw, &ch, &backend, &wseq);
+    if (rc == 2) {
+        *w_out = cw;
+        *h_out = ch;
+        if (seq_out) *seq_out = wseq;
+        return 2;
+    }
+    if (rc != 1 || cw <= 0 || ch <= 0 || (size_t)cw * (size_t)ch * 4 > dst_cap) {
+        return 0;
+    }
+    swizzle_bgra_to_rgba_inplace(dst_rgba, (size_t)cw * (size_t)ch);
+    *w_out = cw;
+    *h_out = ch;
+    if (seq_out) *seq_out = wseq;
+    return 1;
 }
 
 int wni_capture_client_rgba(void *hwnd_v, uint8_t *dst_rgba, int *w_out, int *h_out) {
     HWND hwnd = (HWND)hwnd_v;
     if (!hwnd || !dst_rgba || !w_out || !h_out) return 0;
-    /* Restore before querying client size (a minimized window reports 0x0). */
-    wni_ensure_not_minimized(hwnd);
     int w = 0, h = 0;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
-
     size_t cap = (size_t)w * (size_t)h * 4;
-    int cw = 0, ch = 0, backend = 0;
-    /* Capture directly into dst_rgba as BGRA, then swizzle R/B in place to
-     * avoid allocating a second 8 MB frame buffer on every call. */
-    if (!nlc_capture_window_client_bgra(hwnd, dst_rgba, cap, &cw, &ch, &backend)) {
-        return 0;
-    }
-    if (cw <= 0 || ch <= 0 || (size_t)cw * (size_t)ch * 4 > cap) {
-        return 0;
-    }
-    for (int y = 0; y < ch; ++y) {
-        uint8_t *row = dst_rgba + (size_t)y * (size_t)cw * 4;
-        for (int x = 0; x < cw; ++x) {
-            uint8_t b = row[0];
-            row[0] = row[2];
-            row[2] = b;
-            row[3] = 255;
-            row += 4;
-        }
-    }
-    (void)bgra_to_rgba;
-    *w_out = cw;
-    *h_out = ch;
-    return 1;
+    return wni_capture_client_rgba_ex(hwnd, dst_rgba, cap, 0, w_out, h_out, NULL) == 1;
 }
 
 static void activate_window(HWND hwnd) {
@@ -301,7 +303,9 @@ int wni_down(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    g_lbutton_down = 1;
     if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
+        PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
         return post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
     }
     activate_window(hwnd);
@@ -316,7 +320,7 @@ int wni_move(void *hwnd_v, int x, int y) {
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
     if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
-        return post_mouse(hwnd, WM_MOUSEMOVE, x, y, MK_LBUTTON);
+        return post_mouse(hwnd, WM_MOUSEMOVE, x, y, g_lbutton_down ? MK_LBUTTON : 0);
     }
     send_mouse_abs(hwnd, x, y, 0, 0);
     return 1;
@@ -326,6 +330,7 @@ int wni_up(void *hwnd_v, int x, int y) {
     HWND hwnd = (HWND)hwnd_v;
     int w, h;
     if (!wni_client_size(hwnd, &w, &h)) return 0;
+    g_lbutton_down = 0;
     if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
         return post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
     }
@@ -344,14 +349,21 @@ int wni_drag(void *hwnd_v, int x0, int y0, int x1, int y1, int duration_ms, int 
     Sleep(40);
     wni_down(hwnd, x0, y0);
     Sleep(30);
-    int steps = duration_ms / 25;
-    if (steps < 8) steps = 8;
-    if (steps > 100) steps = 100;
-    for (int i = 1; i <= steps; ++i) {
-        int cx = x0 + (int)((int64_t)(x1 - x0) * i / steps);
-        int cy = y0 + (int)((int64_t)(y1 - y0) * i / steps);
-        wni_move(hwnd, cx, cy);
-        Sleep(20);
+    if (duration_ms == 0) {
+        wni_move(hwnd, x1, y1);
+    } else {
+        int steps = duration_ms / 15;
+        if (steps < 2) steps = 2;
+        if (steps > 100) steps = 100;
+        ULONGLONG start_tick = GetTickCount64();
+        for (int i = 1; i <= steps; ++i) {
+            int cx = x0 + (int)((int64_t)(x1 - x0) * i / steps);
+            int cy = y0 + (int)((int64_t)(y1 - y0) * i / steps);
+            wni_move(hwnd, cx, cy);
+            ULONGLONG target_tick = start_tick + (ULONGLONG)((int64_t)duration_ms * i / steps);
+            ULONGLONG now_tick = GetTickCount64();
+            if (target_tick > now_tick) Sleep((DWORD)(target_tick - now_tick));
+        }
     }
     if (hold_ms > 0) Sleep((DWORD)hold_ms);
     Sleep(40);
@@ -366,7 +378,7 @@ int wni_scroll(void *hwnd_v, int x, int y, int delta) {
     if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
         int sx = x, sy = y;
         client_to_screen_pt(hwnd, x, y, &sx, &sy);
-        return PostMessageW(hwnd, WM_MOUSEWHEEL, (WPARAM)(short)delta, MAKELPARAM(sx & 0xFFFF, sy & 0xFFFF)) ? 1 : 0;
+        return PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)(short)delta), MAKELPARAM(sx & 0xFFFF, sy & 0xFFFF)) ? 1 : 0;
     }
     activate_window(hwnd);
     send_mouse_abs(hwnd, x, y, 0, 0);
@@ -393,6 +405,7 @@ int wni_key_down(void *hwnd_v, int vk) {
     if (vk >= 'A' && vk <= 'Z') wni_ensure_us_layout();
     UINT scan = MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_VSC);
     if (g_key_backend == WNI_BACKEND_POST_MESSAGE) {
+        PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
         LPARAM lp = 1 | ((LPARAM)(scan & 0xFF) << 16);
         if (is_extended_vk(vk)) lp |= (1 << 24);
         return PostMessageW(hwnd, WM_KEYDOWN, (WPARAM)vk, lp) ? 1 : 0;

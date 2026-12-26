@@ -51,10 +51,17 @@ local py_const = require("mirror_const")
 py.register("mirror_const", py_const)
 py.register("aalc_auto", _amod)
 local sins = py_const.sins
+local find_enemy_skills = Auto.find_enemy_skills
 local find_skill3 = Auto.find_skill3
 local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_event_handling = require("event_handling")
+py.register("event_handling", __req_mod_event_handling)
 local __req_mod_retry = require("retry")
 py.register("retry", __req_mod_retry)
+local __req_mod_team_formation = require("team_formation")
+py.register("team_formation", __req_mod_team_formation)
 local retry = py.lazy('retry', 'retry')
 local event_handling = py.lazy_singleton("event_handling", "event_handling")
 local DEFENSE_FOR_SOLO_TURN_LIMIT, DefenseForSoloState, Battle
@@ -91,11 +98,16 @@ setmetatable(Battle, { __call = function(cls, ...) return cls.new(...) end })
 Battle.__init__ = function(self, is_tool)
     do
         local __args_check = py.pack(is_tool)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["is_tool"] ~= nil then is_tool = __a["is_tool"] end
+                __kw_tbl = __a
+                if is_tool == __a then is_tool = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["is_tool"] ~= nil then is_tool = __kw_tbl["is_tool"] end
         end
     end
     if is_tool == nil then is_tool = false end
@@ -112,11 +124,16 @@ end
 Battle.reached_defeat_limit = function(self, defense_for_solo_state)
     do
         local __args_check = py.pack(defense_for_solo_state)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["defense_for_solo_state"] ~= nil then defense_for_solo_state = __a["defense_for_solo_state"] end
+                __kw_tbl = __a
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
         end
     end
 return (py.ge(self.fail_times, py.ternary(py.truthy(((defense_for_solo_state ~= nil))), function() return 1 end, function() return 5 end)))
@@ -136,7 +153,7 @@ while py.truthy(true) do
         if (py.truthy(click) and (py.truthy(Auto.find_element({ "battle/normal_to_battle_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/chaim_to_battle_assets.png" }, {  })))) then
             click = false
             local deal_with_spills = py.lazy('team_formation', 'deal_with_spills')
-            do local _ = __req_mod_team_formation.deal_with_spills() end
+            do local _ = deal_with_spills() end
         end
         if py.truthy(Auto.click_element({ "battle/normal_to_battle_assets.png" }, {  })) then
             click = true
@@ -175,11 +192,16 @@ Battle.wait_battle_start = function(on_battle_start)
 local BATTLE_START_IDLE_TIMEOUT, BATTLE_START_TOTAL_TIMEOUT, last_progress, now, started
     do
         local __args_check = py.pack(on_battle_start)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["on_battle_start"] ~= nil then on_battle_start = __a["on_battle_start"] end
+                __kw_tbl = __a
+                if on_battle_start == __a then on_battle_start = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["on_battle_start"] ~= nil then on_battle_start = __kw_tbl["on_battle_start"] end
         end
     end
 BATTLE_START_IDLE_TIMEOUT = 5.0
@@ -219,13 +241,20 @@ Battle._update_wait_time = function(time, fail_flag, total_count)
 local INIT_WAITING, MAX_WAITING, MIN_WAITING, adjust, fail_adjust, msg, new_time, success_adjust
     do
         local __args_check = py.pack(time, fail_flag, total_count)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["time"] ~= nil then time = __a["time"] end
-                if __a["fail_flag"] ~= nil then fail_flag = __a["fail_flag"] end
-                if __a["total_count"] ~= nil then total_count = __a["total_count"] end
+                __kw_tbl = __a
+                if time == __a then time = nil end
+                if fail_flag == __a then fail_flag = nil end
+                if total_count == __a then total_count = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["time"] ~= nil then time = __kw_tbl["time"] end
+            if __kw_tbl["fail_flag"] ~= nil then fail_flag = __kw_tbl["fail_flag"] end
+            if __kw_tbl["total_count"] ~= nil then total_count = __kw_tbl["total_count"] end
         end
     end
     if time == nil then time = nil end
@@ -255,16 +284,26 @@ Battle._battle_operation = function(self, first_turn, defense_first_round, avoid
 local defense_solution, is_creature_battle, limited_defense_succeeded, mode_name, msg, my_scale, pos, use_first_round_defense, use_limited_defense, use_prioritize_skill_3
     do
         local __args_check = py.pack(first_turn, defense_first_round, avoid_skill_3, prioritize_skill_3, defense_for_solo_state, defense_for_solo_used_this_turn)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["first_turn"] ~= nil then first_turn = __a["first_turn"] end
-                if __a["defense_first_round"] ~= nil then defense_first_round = __a["defense_first_round"] end
-                if __a["avoid_skill_3"] ~= nil then avoid_skill_3 = __a["avoid_skill_3"] end
-                if __a["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __a["prioritize_skill_3"] end
-                if __a["defense_for_solo_state"] ~= nil then defense_for_solo_state = __a["defense_for_solo_state"] end
-                if __a["defense_for_solo_used_this_turn"] ~= nil then defense_for_solo_used_this_turn = __a["defense_for_solo_used_this_turn"] end
+                __kw_tbl = __a
+                if first_turn == __a then first_turn = nil end
+                if defense_first_round == __a then defense_first_round = nil end
+                if avoid_skill_3 == __a then avoid_skill_3 = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
+                if defense_for_solo_used_this_turn == __a then defense_for_solo_used_this_turn = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["first_turn"] ~= nil then first_turn = __kw_tbl["first_turn"] end
+            if __kw_tbl["defense_first_round"] ~= nil then defense_first_round = __kw_tbl["defense_first_round"] end
+            if __kw_tbl["avoid_skill_3"] ~= nil then avoid_skill_3 = __kw_tbl["avoid_skill_3"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
+            if __kw_tbl["defense_for_solo_used_this_turn"] ~= nil then defense_for_solo_used_this_turn = __kw_tbl["defense_for_solo_used_this_turn"] end
         end
     end
     if prioritize_skill_3 == nil then prioritize_skill_3 = false end
@@ -356,19 +395,32 @@ local center_x, center_y, chance, confirm_button, dead_bbox, dead_position, dead
 local ocr_result, random_number, result, sc, start_time, total_count, turn_bbox, turn_ocr_bbox, view_status, waiting, width, perform_battle_operation
     do
         local __args_check = py.pack(avoid_skill_3, defense_first_round, infinite_battle, defense_all_time, defense_on_turn1, choice_event_handling, combat_count, defense_for_solo_state, prioritize_skill_3)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["avoid_skill_3"] ~= nil then avoid_skill_3 = __a["avoid_skill_3"] end
-                if __a["defense_first_round"] ~= nil then defense_first_round = __a["defense_first_round"] end
-                if __a["infinite_battle"] ~= nil then infinite_battle = __a["infinite_battle"] end
-                if __a["defense_all_time"] ~= nil then defense_all_time = __a["defense_all_time"] end
-                if __a["defense_on_turn1"] ~= nil then defense_on_turn1 = __a["defense_on_turn1"] end
-                if __a["choice_event_handling"] ~= nil then choice_event_handling = __a["choice_event_handling"] end
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
-                if __a["defense_for_solo_state"] ~= nil then defense_for_solo_state = __a["defense_for_solo_state"] end
-                if __a["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __a["prioritize_skill_3"] end
+                __kw_tbl = __a
+                if avoid_skill_3 == __a then avoid_skill_3 = nil end
+                if defense_first_round == __a then defense_first_round = nil end
+                if infinite_battle == __a then infinite_battle = nil end
+                if defense_all_time == __a then defense_all_time = nil end
+                if defense_on_turn1 == __a then defense_on_turn1 = nil end
+                if choice_event_handling == __a then choice_event_handling = nil end
+                if combat_count == __a then combat_count = nil end
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["avoid_skill_3"] ~= nil then avoid_skill_3 = __kw_tbl["avoid_skill_3"] end
+            if __kw_tbl["defense_first_round"] ~= nil then defense_first_round = __kw_tbl["defense_first_round"] end
+            if __kw_tbl["infinite_battle"] ~= nil then infinite_battle = __kw_tbl["infinite_battle"] end
+            if __kw_tbl["defense_all_time"] ~= nil then defense_all_time = __kw_tbl["defense_all_time"] end
+            if __kw_tbl["defense_on_turn1"] ~= nil then defense_on_turn1 = __kw_tbl["defense_on_turn1"] end
+            if __kw_tbl["choice_event_handling"] ~= nil then choice_event_handling = __kw_tbl["choice_event_handling"] end
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
         end
     end
     if avoid_skill_3 == nil then avoid_skill_3 = false end
@@ -414,9 +466,9 @@ while py.truthy(self.running) do
         if py.truthy(((Auto.get_restore_time() ~= nil))) then
             start_time = py.max(start_time, Auto.get_restore_time())
         end
-        if (py.truthy(((infinite_battle == false))) and py.truthy(__req_mod_retry.check_times(start_time, py.add(900, py.mul(300, combat_count)), false))) then
+        if (py.truthy(((infinite_battle == false))) and py.truthy(check_times(start_time, py.add(900, py.mul(300, combat_count)), false))) then
             local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = back_init_menu() end
             return false
         end
         total_count = py.add(total_count, 1)
@@ -475,6 +527,7 @@ while py.truthy(self.running) do
                         end
                     end
                     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                        if py.is_cancel_err(__err) then error(__err, 0) end
                         if true then
                             break
                         else
@@ -569,6 +622,7 @@ end)()
                     end
                 end
                 if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
                     if true then
                         self.cur_turn = (-py.num(1))
                     else
@@ -588,7 +642,7 @@ end)()
                 local __ok, __err = pcall(function()
                     turn_bbox = Auto.get_bbox("battle/turn_assets.png")
                     sc = py.mcall(Auto.screen_img(), 'crop', py.pack(turn_bbox))
-                    sc = nil
+                    sc = Auto.threshold_img(sc, 50)[2]
                     result = Auto.ocr_img(sc)
                     ocr_result = (function()
 local __out3 = {}
@@ -616,6 +670,7 @@ end)()
                     end
                 end
                 if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
                     if true then
                         ocr_result = ""
                     else
@@ -657,7 +712,7 @@ end)()
                 local __ok, __err = pcall(function()
                     turn_bbox = Auto.get_bbox("battle/turn_assets.png")
                     sc = py.mcall(Auto.screen_img(), 'crop', py.pack(turn_bbox))
-                    sc = nil
+                    sc = Auto.threshold_img(sc, 50)[2]
                     result = Auto.ocr_img(sc)
                     ocr_result = (function()
 local __out4 = {}
@@ -685,6 +740,7 @@ end)()
                     end
                 end
                 if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
                     if true then
                         ocr_result = ""
                     else
@@ -752,7 +808,10 @@ end)()
             do local _ = py.get_mod("event_handling").event_handling:decision_event_handling() end
         end
         if py.truthy(choice_event_handling) then
-            if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then
+            if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then
+                    break
+                end
+                if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then
                 break
             end
             if py.truthy(Auto.click_element({ "event/proceed_assets.png" }, {  })) then
@@ -861,16 +920,26 @@ Battle._calculate_skills_position = function(skill_positions, gear_left, skill_n
 local index, pos, scale, skill_size, x_offset, y_offset
     do
         local __args_check = py.pack(skill_positions, gear_left, skill_nums, custom_tune, x_offset_base, y_offset_base)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["skill_positions"] ~= nil then skill_positions = __a["skill_positions"] end
-                if __a["gear_left"] ~= nil then gear_left = __a["gear_left"] end
-                if __a["skill_nums"] ~= nil then skill_nums = __a["skill_nums"] end
-                if __a["custom_tune"] ~= nil then custom_tune = __a["custom_tune"] end
-                if __a["x_offset_base"] ~= nil then x_offset_base = __a["x_offset_base"] end
-                if __a["y_offset_base"] ~= nil then y_offset_base = __a["y_offset_base"] end
+                __kw_tbl = __a
+                if skill_positions == __a then skill_positions = nil end
+                if gear_left == __a then gear_left = nil end
+                if skill_nums == __a then skill_nums = nil end
+                if custom_tune == __a then custom_tune = nil end
+                if x_offset_base == __a then x_offset_base = nil end
+                if y_offset_base == __a then y_offset_base = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["skill_positions"] ~= nil then skill_positions = __kw_tbl["skill_positions"] end
+            if __kw_tbl["gear_left"] ~= nil then gear_left = __kw_tbl["gear_left"] end
+            if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+            if __kw_tbl["custom_tune"] ~= nil then custom_tune = __kw_tbl["custom_tune"] end
+            if __kw_tbl["x_offset_base"] ~= nil then x_offset_base = __kw_tbl["x_offset_base"] end
+            if __kw_tbl["y_offset_base"] ~= nil then y_offset_base = __kw_tbl["y_offset_base"] end
         end
     end
     if custom_tune == nil then custom_tune = nil end
@@ -900,13 +969,20 @@ Battle._get_lower_row_skill_indexes = function(skill_3_indexes, skill_nums, prio
 local valid_indexes
     do
         local __args_check = py.pack(skill_3_indexes, skill_nums, prioritize_skill_3)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["skill_3_indexes"] ~= nil then skill_3_indexes = __a["skill_3_indexes"] end
-                if __a["skill_nums"] ~= nil then skill_nums = __a["skill_nums"] end
-                if __a["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __a["prioritize_skill_3"] end
+                __kw_tbl = __a
+                if skill_3_indexes == __a then skill_3_indexes = nil end
+                if skill_nums == __a then skill_nums = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["skill_3_indexes"] ~= nil then skill_3_indexes = __kw_tbl["skill_3_indexes"] end
+            if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
         end
     end
 valid_indexes = py.set(py.range(1, py.add(skill_nums, 1)))
@@ -918,14 +994,19 @@ return skill_3_indexes
 end
 Battle._get_lower_row_skill_indexes = py.staticmethod(Battle, Battle._get_lower_row_skill_indexes)
 Battle._chain_battle = function(prioritize_skill_3)
-local bbox, gear_1, gear_2, gear_left, gear_right, index, lower_row_indexes, match, sc, scale, sin_color, skill_3_indexes, skill_3_matches, skill_list, skill_nums
+local bbox, gear_1, gear_2, gear_left, gear_right, index, lower_row_indexes, match, sc, scale, sin_color, skill_3_indexes, skill_3_matches, skill_list, skill_nums, custom_tune
     do
         local __args_check = py.pack(prioritize_skill_3)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __a["prioritize_skill_3"] end
+                __kw_tbl = __a
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
         end
     end
     if prioritize_skill_3 == nil then prioritize_skill_3 = false end
@@ -971,15 +1052,24 @@ end)()
         local center
             do
                 local __args_check = py.pack(pos, index, skill_nums, scale, reverse)
+                local __kw_tbl = nil
                 for __i = 1, __args_check.n do
                     local __a = __args_check[__i]
                     if type(__a) == 'table' and __a.__py_kw then
-                        if __a["pos"] ~= nil then pos = __a["pos"] end
-                        if __a["index"] ~= nil then index = __a["index"] end
-                        if __a["skill_nums"] ~= nil then skill_nums = __a["skill_nums"] end
-                        if __a["scale"] ~= nil then scale = __a["scale"] end
-                        if __a["reverse"] ~= nil then reverse = __a["reverse"] end
+                        __kw_tbl = __a
+                        if pos == __a then pos = nil end
+                        if index == __a then index = nil end
+                        if skill_nums == __a then skill_nums = nil end
+                        if scale == __a then scale = nil end
+                        if reverse == __a then reverse = nil end
                     end
+                end
+                if __kw_tbl ~= nil then
+                    if __kw_tbl["pos"] ~= nil then pos = __kw_tbl["pos"] end
+                    if __kw_tbl["index"] ~= nil then index = __kw_tbl["index"] end
+                    if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+                    if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
+                    if __kw_tbl["reverse"] ~= nil then reverse = __kw_tbl["reverse"] end
                 end
             end
             if reverse == nil then reverse = 1 end
@@ -989,7 +1079,7 @@ end)()
         else
             py.setsub(pos, 0, py.minus(py.sub(pos, 0), py.mul(py.mul(py.mul(py.minus(index, center), 8), scale), reverse)))
         end
-        return py.__make_ret(pos)
+        return pos
         end
         do local _ = Battle._calculate_skills_position(skill_list, py.tup(py.sub(gear_left, 0), py.minus(py.sub(gear_left, 1), py.mul(125, scale))), skill_nums, { __py_kw = true, custom_tune = custom_tune }) end
         local __brk_7 = false
@@ -1026,6 +1116,7 @@ end)()
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             return false
         else
@@ -1042,11 +1133,16 @@ Battle._defense_this_round = function(move_back)
 local bbox, gear_1, gear_2, gear_left, gear_right, scale, skill, skill_list, skill_nums
     do
         local __args_check = py.pack(move_back)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["move_back"] ~= nil then move_back = __a["move_back"] end
+                __kw_tbl = __a
+                if move_back == __a then move_back = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["move_back"] ~= nil then move_back = __kw_tbl["move_back"] end
         end
     end
     if move_back == nil then move_back = false end
@@ -1099,6 +1195,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             return false
         else
@@ -1115,11 +1212,16 @@ Battle._defense_this_round_creature = function(retry_times)
 local attempt, camera, center, index, left, right, scale, screenshot, settle_time, skill, skills, slots, span, target, targets, value, x, y
     do
         local __args_check = py.pack(retry_times)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["retry_times"] ~= nil then retry_times = __a["retry_times"] end
+                __kw_tbl = __a
+                if retry_times == __a then retry_times = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["retry_times"] ~= nil then retry_times = __kw_tbl["retry_times"] end
         end
     end
     if retry_times == nil then retry_times = 3 end
@@ -1191,14 +1293,14 @@ end)()
                                 if py.truthy(((screenshot == nil))) then
                                     do local _ = py.log_level("debug", ("集中遭遇战守备第" .. py.str(py.add(attempt, 1)) .. "轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：截图失败"), nil) end
                                     __brk_11 = true
-                                    return py.__make_brk()
+                                    break
                                 end
-                                targets = nil
+                                targets = Auto.find_enemy_skills(screenshot)
                                 do local _ = py.log_level("debug", ("集中遭遇战守备第" .. py.str(py.add(attempt, 1)) .. "轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：识别到目标" .. py.str(py.len(targets)) .. "个"), nil) end
                                 if (not py.truthy(targets)) then
                                     do local _ = py.log_level("debug", "未找到可守备的敌方技能框，重新定位", nil) end
                                     __brk_11 = true
-                                    return py.__make_brk()
+                                    break
                                 end
                             else
                                 do local _ = py.log_level("debug", ("集中遭遇战守备第1轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：复用本轮" .. py.str(py.len(targets)) .. "个目标"), nil) end
@@ -1249,6 +1351,7 @@ end)())
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             do local _ = log.error("集中遭遇战守备失败") end
             return false

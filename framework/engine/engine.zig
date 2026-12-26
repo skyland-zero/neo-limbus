@@ -259,6 +259,12 @@ pub const Engine = struct {
         return eng;
     }
 
+    pub fn isRunning(self: *Engine) bool {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.running;
+    }
+
     pub fn setTemplatesRegion(self: *Engine, region: []const u8) void {
         self.templates.region = region;
     }

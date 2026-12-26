@@ -4,7 +4,8 @@ param(
     [string]$Root = "C:\Users\Public\NeoLimbus",
     [string]$GameDirName = "limbus",
     [string]$Config = "zig-out",
-    [switch]$LuaOnly
+    [switch]$LuaOnly,
+    [switch]$IncludeRawImages
 )
 $ErrorActionPreference = "Stop"
 $agentDir = Split-Path -Parent $PSScriptRoot
@@ -42,12 +43,22 @@ if (-not $LuaOnly) {
         }
     }
 
-    # 2. Game assets: images (templates), model (best.onnx), ocr
+    # 2. Game assets: template pack (prefer limbus_templates.bin), model (best.onnx), ocr
     $srcAssets = Join-Path $agentDir "games\limbus\assets"
     $dstAssets = Join-Path $gameDir "assets"
     New-Item -ItemType Directory -Force -Path $dstAssets | Out-Null
-    robocopy (Join-Path $srcAssets "images") (Join-Path $dstAssets "images") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy images failed: $LASTEXITCODE" }
+    $packSrc = Join-Path $srcAssets "limbus_templates.bin"
+    if (Test-Path $packSrc) {
+        Copy-Atomic $packSrc (Join-Path $dstAssets "limbus_templates.bin")
+        Write-Host "copied limbus_templates.bin"
+        if ($IncludeRawImages) {
+            robocopy (Join-Path $srcAssets "images") (Join-Path $dstAssets "images") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+            if ($LASTEXITCODE -ge 8) { throw "robocopy images failed: $LASTEXITCODE" }
+        }
+    } else {
+        robocopy (Join-Path $srcAssets "images") (Join-Path $dstAssets "images") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy images failed: $LASTEXITCODE" }
+    }
     if (Test-Path (Join-Path $srcAssets "model")) {
         robocopy (Join-Path $srcAssets "model") (Join-Path $dstAssets "model") /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
     }

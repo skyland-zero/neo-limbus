@@ -493,13 +493,14 @@ void ocv_destroy(void* handle) { delete static_cast<Hay*>(handle); }
 
 static int findMaxFinite(const cv::Mat& result, int rx, int ry,
                          double* outScore, int* outX, int* outY) {
+    // Compare before isfinite: NaN fails (v > maxVal) directly without branchy isfinite on every pixel.
     float maxVal = -std::numeric_limits<float>::infinity();
     int maxX = 0, maxY = 0;
     for (int y = 0; y < result.rows; ++y) {
         const float* row = result.ptr<float>(y);
         for (int x = 0; x < result.cols; ++x) {
             const float v = row[x];
-            if (std::isfinite(v) && v > maxVal) { maxVal = v; maxX = x; maxY = y; }
+            if (v > maxVal && std::isfinite(v)) { maxVal = v; maxX = x; maxY = y; }
         }
     }
     *outScore = std::isfinite(maxVal) ? (double)maxVal : -1.0;
@@ -508,8 +509,145 @@ static int findMaxFinite(const cv::Mat& result, int rx, int ry,
     return 0;
 }
 
-// Limbus (AALC-style) grayscale TM_CCOEFF_NORMED single best match.
-// rgba is top-down packed RGBA. Higher score = more similar (AALC threshold >= 0.8).
+static int ccoeffSelectNms(const cv::Mat& result, int rx, int ry,
+                           double threshold, double min_dist, int max_count,
+                           double* outScores, int* outX, int* outY, int* outCount) {
+    const int gw = result.cols, gh = result.rows;
+    tl_cands.clear();
+    tl_chosen.clear();
+    for (int y = 0; y < gh; ++y) {
+        const float* row = result.ptr<float>(y);
+        for (int x = 0; x < gw; ++x) {
+            const float v = row[x];
+            if ((double)v >= threshold && std::isfinite(v)) tl_cands.push_back({v, x, y});
+        }
+    }
+    const size_t n_cands = tl_cands.size();
+    if (n_cands > 0) {
+        if (tl_chosen.capacity() < (size_t)max_count) tl_chosen.reserve((size_t)max_count);
+        const double md2 = min_dist * min_dist;
+        const int radius = (min_dist >= 0.0 && min_dist <= 256.0) ? (int)std::floor(min_dist) : -1;
+        const bool use_supp = (radius >= 0 && n_cands > (size_t)max_count * 64);
+        uint8_t* supp = nullptr;
+        uint8_t supp_gen = 0;
+        if (use_supp) {
+            const size_t grid_n = (size_t)gw * (size_t)gh;
+            if (tl_suppressed.size() < grid_n) {
+                tl_suppressed.assign(grid_n, 0);
+                tl_supp_gen = 0;
+            }
+            if (tl_supp_gen == 255) {
+                std::memset(tl_suppressed.data(), 0, tl_suppressed.size());
+                tl_supp_gen = 0;
+            }
+            supp_gen = ++tl_supp_gen;
+            supp = tl_suppressed.data();
+        }
+        auto candGreater = [](const MatchCand& a, const MatchCand& b) {
+            if (a.v != b.v) return a.v > b.v;
+            if (a.y != b.y) return a.y < b.y;
+            return a.x < b.x;
+        };
+        size_t lo = 0;
+        size_t chunk = std::max<size_t>(1024, (size_t)max_count * 16);
+        while (lo < n_cands && (int)tl_chosen.size() < max_count) {
+            const size_t hi = (n_cands - lo <= chunk) ? n_cands : (lo + chunk);
+            if (hi < n_cands) {
+                std::nth_element(tl_cands.begin() + lo, tl_cands.begin() + hi,
+                                 tl_cands.end(), candGreater);
+            }
+            std::sort(tl_cands.begin() + lo, tl_cands.begin() + hi, candGreater);
+            for (size_t i = lo; i < hi; ++i) {
+                const MatchCand& c = tl_cands[i];
+                if (use_supp) {
+                    if (supp[(size_t)c.y * gw + c.x] == supp_gen) continue;
+                } else {
+                    bool ok = true;
+                    for (const MatchCand& s : tl_chosen) {
+                        const double dx = (double)(c.x - s.x), dy = (double)(c.y - s.y);
+                        if (dx * dx + dy * dy <= md2) { ok = false; break; }
+                    }
+                    if (!ok) continue;
+                }
+                tl_chosen.push_back(c);
+                if ((int)tl_chosen.size() >= max_count) break;
+                if (use_supp) {
+                    const int y0 = std::max(0, c.y - radius);
+                    const int y1 = std::min(gh - 1, c.y + radius);
+                    for (int sy = y0; sy <= y1; ++sy) {
+                        const double dy = (double)(sy - c.y);
+                        const double rem = md2 - dy * dy;
+                        if (rem < 0.0) continue;
+                        const int span = (int)std::floor(std::sqrt(rem));
+                        const int x0 = std::max(0, c.x - span);
+                        const int x1 = std::min(gw - 1, c.x + span);
+                        if (x1 >= x0) {
+                            std::memset(supp + (size_t)sy * gw + x0, supp_gen, (size_t)(x1 - x0 + 1));
+                        }
+                    }
+                }
+            }
+            lo = hi;
+            chunk = (chunk < n_cands / 2) ? (chunk * 2) : n_cands;
+        }
+    }
+    if (tl_cands.capacity() > 65536) {
+        std::vector<MatchCand>().swap(tl_cands);
+    }
+    for (size_t i = 0; i < tl_chosen.size(); ++i) {
+        outScores[i] = (double)tl_chosen[i].v;
+        outX[i] = rx + tl_chosen[i].x;
+        outY[i] = ry + tl_chosen[i].y;
+    }
+    *outCount = (int)tl_chosen.size();
+    return 0;
+}
+
+// Fast zero-copy 1-channel grayscale TM_CCOEFF_NORMED single best match.
+int ocv_ccoeff_match_gray(const unsigned char* gray, int w, int h,
+                          const unsigned char* t_gray, int tw, int th,
+                          int rx, int ry, int rw, int rh,
+                          double* outScore, int* outX, int* outY) {
+    try {
+        if (!gray || !t_gray || !outScore || !outX || !outY || w <= 0 || h <= 0) return 1;
+        if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
+        cv::Mat g(h, w, CV_8UC1, const_cast<unsigned char*>(gray));
+        cv::Mat roi = g(cv::Rect(rx, ry, rw, rh));
+        cv::Mat tmpl(th, tw, CV_8UC1, const_cast<unsigned char*>(t_gray));
+        cv::Mat result = borrowResultMat(rw, rh, tw, th);
+        cv::matchTemplate(roi, tmpl, result, cv::TM_CCOEFF_NORMED);
+        return findMaxFinite(result, rx, ry, outScore, outX, outY);
+    } catch (...) {
+        return 3;
+    }
+}
+
+// Fast zero-copy 1-channel grayscale multi-target TM_CCOEFF_NORMED with Euclidean min_dist NMS.
+int ocv_ccoeff_match_all_gray(const unsigned char* gray, int w, int h,
+                              const unsigned char* t_gray, int tw, int th,
+                              int rx, int ry, int rw, int rh,
+                              double threshold, double min_dist, int max_count,
+                              double* outScores, int* outX, int* outY, int* outCount) {
+    try {
+        if (outCount) *outCount = 0;
+        if (!gray || !t_gray || !outCount || w <= 0 || h <= 0) return 1;
+        if (max_count < 0 || max_count > 512 || min_dist < 0) return 2;
+        if (max_count > 0 && (!outScores || !outX || !outY)) return 1;
+        if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
+        if (max_count == 0) return 0;
+        cv::Mat g(h, w, CV_8UC1, const_cast<unsigned char*>(gray));
+        cv::Mat roi = g(cv::Rect(rx, ry, rw, rh));
+        cv::Mat tmpl(th, tw, CV_8UC1, const_cast<unsigned char*>(t_gray));
+        cv::Mat result = borrowResultMat(rw, rh, tw, th);
+        cv::matchTemplate(roi, tmpl, result, cv::TM_CCOEFF_NORMED);
+        return ccoeffSelectNms(result, rx, ry, threshold, min_dist, max_count, outScores, outX, outY, outCount);
+    } catch (...) {
+        if (outCount) *outCount = 0;
+        return 3;
+    }
+}
+
+// Limbus (AALC-style) grayscale TM_CCOEFF_NORMED single best match (legacy RGBA entry).
 int ocv_ccoeff_match(const unsigned char* rgba, int w, int h,
                      const unsigned char* t_rgba, int tw, int th,
                      int rx, int ry, int rw, int rh,
@@ -520,13 +658,11 @@ int ocv_ccoeff_match(const unsigned char* rgba, int w, int h,
         if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
         cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(rgba));
         cv::Mat roi4 = m4(cv::Rect(rx, ry, rw, rh));
-        cv::Mat roi_rgb, roi_gray;
-        cv::cvtColor(roi4, roi_rgb, cv::COLOR_RGBA2RGB);
         cv::Mat t4(th, tw, CV_8UC4, const_cast<unsigned char*>(t_rgba));
-        cv::Mat t_rgb, t_gray;
-        cv::cvtColor(t4, t_rgb, cv::COLOR_RGBA2RGB);
+        cv::Mat roi_gray, t_gray;
         if (red_blackout) {
-            cv::Mat hsv;
+            cv::Mat roi_rgb, hsv;
+            cv::cvtColor(roi4, roi_rgb, cv::COLOR_RGBA2RGB);
             cv::cvtColor(roi_rgb, hsv, cv::COLOR_RGB2HSV);
             for (int y = 0; y < hsv.rows; ++y) {
                 cv::Vec3b* row = hsv.ptr<cv::Vec3b>(y);
@@ -537,9 +673,11 @@ int ocv_ccoeff_match(const unsigned char* rgba, int w, int h,
                     }
                 }
             }
+            cv::cvtColor(roi_rgb, roi_gray, cv::COLOR_RGB2GRAY);
+        } else {
+            cv::cvtColor(roi4, roi_gray, cv::COLOR_RGBA2GRAY);
         }
-        cv::cvtColor(roi_rgb, roi_gray, cv::COLOR_RGB2GRAY);
-        cv::cvtColor(t_rgb, t_gray, cv::COLOR_RGB2GRAY);
+        cv::cvtColor(t4, t_gray, cv::COLOR_RGBA2GRAY);
         cv::Mat result = borrowResultMat(rw, rh, tw, th);
         cv::matchTemplate(roi_gray, t_gray, result, cv::TM_CCOEFF_NORMED);
         return findMaxFinite(result, rx, ry, outScore, outX, outY);
@@ -548,8 +686,7 @@ int ocv_ccoeff_match(const unsigned char* rgba, int w, int h,
     }
 }
 
-// Multi-target TM_CCOEFF_NORMED with Euclidean min_dist NMS (AALC style).
-// out arrays receive x, y (top-left), scores sorted descending by score. Returns count in outCount.
+// Multi-target TM_CCOEFF_NORMED with Euclidean min_dist NMS (legacy RGBA entry).
 int ocv_ccoeff_match_all(const unsigned char* rgba, int w, int h,
                          const unsigned char* t_rgba, int tw, int th,
                          int rx, int ry, int rw, int rh,
@@ -563,84 +700,44 @@ int ocv_ccoeff_match_all(const unsigned char* rgba, int w, int h,
         if (tw <= 0 || th <= 0 || !rectInBounds(rx, ry, rw, rh, w, h) || !tmplFitsInRoi(tw, th, rw, rh)) return 2;
         if (max_count == 0) return 0;
         cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(rgba));
+        cv::Mat t4(th, tw, CV_8UC4, const_cast<unsigned char*>(t_rgba));
         cv::Mat roi_gray, t_gray;
-        {
-            cv::Mat t4(th, tw, CV_8UC4, const_cast<unsigned char*>(t_rgba));
-            cv::Mat roi_rgb = m4(cv::Rect(rx, ry, rw, rh));
-            cv::Mat roi_c, t_c;
-            cv::cvtColor(roi_rgb, roi_c, cv::COLOR_RGBA2RGB);
-            cv::cvtColor(t4, t_c, cv::COLOR_RGBA2RGB);
-            cv::cvtColor(roi_c, roi_gray, cv::COLOR_RGB2GRAY);
-            cv::cvtColor(t_c, t_gray, cv::COLOR_RGB2GRAY);
-        }
+        cv::cvtColor(m4(cv::Rect(rx, ry, rw, rh)), roi_gray, cv::COLOR_RGBA2GRAY);
+        cv::cvtColor(t4, t_gray, cv::COLOR_RGBA2GRAY);
         cv::Mat result = borrowResultMat(rw, rh, tw, th);
         cv::matchTemplate(roi_gray, t_gray, result, cv::TM_CCOEFF_NORMED);
-        tl_cands.clear();
-        tl_chosen.clear();
-        for (int y = 0; y < result.rows; ++y) {
-            const float* row = result.ptr<float>(y);
-            for (int x = 0; x < result.cols; ++x) {
-                const float v = row[x];
-                if (std::isfinite(v) && (double)v >= threshold) tl_cands.push_back({v, x, y});
-            }
-        }
-        std::sort(tl_cands.begin(), tl_cands.end(), [](const MatchCand& a, const MatchCand& b) {
-            if (a.v != b.v) return a.v > b.v;
-            if (a.y != b.y) return a.y < b.y;
-            return a.x < b.x;
-        });
-        const double md2 = min_dist * min_dist;
-        for (const MatchCand& c : tl_cands) {
-            bool ok = true;
-            for (const MatchCand& s : tl_chosen) {
-                const double dx = (double)(c.x - s.x), dy = (double)(c.y - s.y);
-                if (dx * dx + dy * dy <= md2) { ok = false; break; }
-            }
-            if (!ok) continue;
-            tl_chosen.push_back(c);
-            if ((int)tl_chosen.size() >= max_count) break;
-        }
-        for (size_t i = 0; i < tl_chosen.size(); ++i) {
-            outScores[i] = (double)tl_chosen[i].v;
-            outX[i] = rx + tl_chosen[i].x;
-            outY[i] = ry + tl_chosen[i].y;
-        }
-        *outCount = (int)tl_chosen.size();
-        return 0;
+        return ccoeffSelectNms(result, rx, ry, threshold, min_dist, max_count, outScores, outX, outY, outCount);
     } catch (...) {
         if (outCount) *outCount = 0;
         return 3;
     }
 }
 
-// AALC color region matcher: mask = (r>=r_min && r-max(g,b)>=rg_diff_min && g<=g_max && b<=b_max).
-// ROI is in RGBA source pixel coords (x1, y1, x2, y2). Returns centroids of connected components
-// after MORPH_CLOSE (3x3, close_iter iterations) and min_area filtering, NMS by min_dist.
-int ocv_red_dot_regions(const unsigned char* rgba, int w, int h,
-                        int x1, int y1, int x2, int y2,
-                        int r_min, int rg_diff_min, int g_max, int b_max,
-                        double min_area, double min_dist, int close_size, int close_iter,
-                        int max_count, double* outCx, double* outCy, double* outArea, int* outCount) {
+static int redDotRegionsImpl(const unsigned char* pixels, int w, int h, bool is_bgra,
+                             int x1, int y1, int x2, int y2,
+                             int r_min, int rg_diff_min, int g_max, int b_max,
+                             double min_area, double min_dist, int close_size, int close_iter,
+                             int max_count, double* outCx, double* outCy, double* outArea, int* outCount) {
     try {
         if (outCount) *outCount = 0;
-        if (!rgba || !outCount || w <= 0 || h <= 0) return 1;
+        if (!pixels || !outCount || w <= 0 || h <= 0) return 1;
         if (max_count < 0 || max_count > 256) return 2;
         if (max_count > 0 && (!outCx || !outCy || !outArea)) return 1;
         if (x1 < 0 || y1 < 0 || x2 > w || y2 > h || x2 <= x1 || y2 <= y1) return 2;
         const int cw = x2 - x1, ch = y2 - y1;
-        cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(rgba));
-        cv::Mat roi4 = m4(cv::Rect(x1, y1, cw, ch));
-        cv::Mat rgb;
-        cv::cvtColor(roi4, rgb, cv::COLOR_RGBA2RGB);
         cv::Mat mask(ch, cw, CV_8UC1);
+        const int r_idx = is_bgra ? 2 : 0;
+        const int b_idx = is_bgra ? 0 : 2;
         for (int y = 0; y < ch; ++y) {
-            const cv::Vec3b* r = rgb.ptr<cv::Vec3b>(y);
+            const uint8_t* src = pixels + ((size_t)(y1 + y) * (size_t)w + (size_t)x1) * 4;
             uint8_t* m = mask.ptr<uint8_t>(y);
             for (int x = 0; x < cw; ++x) {
-                int R = r[x][2], G = r[x][1], B = r[x][0];
-                int maxgb = G > B ? G : B;
-                bool on = (R >= r_min && (R - maxgb) >= rg_diff_min && G <= g_max && B <= b_max);
-                m[x] = on ? 255 : 0;
+                const uint8_t* p = src + (size_t)x * 4;
+                const int R = p[r_idx];
+                const int G = p[1];
+                const int B = p[b_idx];
+                const int maxgb = G > B ? G : B;
+                m[x] = (R >= r_min && (R - maxgb) >= rg_diff_min && G <= g_max && B <= b_max) ? 255 : 0;
             }
         }
         if (close_size > 0 && close_iter > 0) {
@@ -685,15 +782,56 @@ int ocv_red_dot_regions(const unsigned char* rgba, int w, int h,
     }
 }
 
-// RGBA -> GRAY (cv::COLOR_RGBA2GRAY) and non-zero bbox (x1,y1,x2,y2 exclusive, like PIL getbbox).
+// AALC color region matcher on packed RGBA.
+int ocv_red_dot_regions(const unsigned char* rgba, int w, int h,
+                        int x1, int y1, int x2, int y2,
+                        int r_min, int rg_diff_min, int g_max, int b_max,
+                        double min_area, double min_dist, int close_size, int close_iter,
+                        int max_count, double* outCx, double* outCy, double* outArea, int* outCount) {
+    return redDotRegionsImpl(rgba, w, h, false, x1, y1, x2, y2, r_min, rg_diff_min, g_max, b_max,
+                             min_area, min_dist, close_size, close_iter, max_count, outCx, outCy, outArea, outCount);
+}
+
+// AALC color region matcher directly on packed BGRA (zero swizzle, zero cvtColor alloc).
+int ocv_red_dot_regions_bgra(const unsigned char* bgra, int w, int h,
+                             int x1, int y1, int x2, int y2,
+                             int r_min, int rg_diff_min, int g_max, int b_max,
+                             double min_area, double min_dist, int close_size, int close_iter,
+                             int max_count, double* outCx, double* outCy, double* outArea, int* outCount) {
+    return redDotRegionsImpl(bgra, w, h, true, x1, y1, x2, y2, r_min, rg_diff_min, g_max, b_max,
+                             min_area, min_dist, close_size, close_iter, max_count, outCx, outCy, outArea, outCount);
+}
+
+// Zero-copy BGRA -> GRAY directly into caller-owned out_gray (no temp Mat, no memcpy, no bbox scan).
+int ocv_bgra_to_gray(const unsigned char* bgra, int w, int h, unsigned char* out_gray) {
+    try {
+        if (!bgra || !out_gray || w <= 0 || h <= 0) return 1;
+        cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(bgra));
+        cv::Mat g(h, w, CV_8UC1, out_gray);
+        cv::cvtColor(m4, g, cv::COLOR_BGRA2GRAY);
+        return 0;
+    } catch (...) { return 3; }
+}
+
+// Zero-copy RGBA -> GRAY directly into caller-owned out_gray.
+int ocv_rgba_to_gray(const unsigned char* rgba, int w, int h, unsigned char* out_gray) {
+    try {
+        if (!rgba || !out_gray || w <= 0 || h <= 0) return 1;
+        cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(rgba));
+        cv::Mat g(h, w, CV_8UC1, out_gray);
+        cv::cvtColor(m4, g, cv::COLOR_RGBA2GRAY);
+        return 0;
+    } catch (...) { return 3; }
+}
+
+// RGBA -> GRAY (cv::COLOR_RGBA2GRAY) directly into out_gray and non-zero bbox (x1,y1,x2,y2 exclusive).
 int ocv_rgba_to_gray_bbox(const unsigned char* rgba, int w, int h,
                           unsigned char* out_gray, int* bx1, int* by1, int* bx2, int* by2) {
     try {
         if (!rgba || !out_gray || !bx1 || !by1 || !bx2 || !by2 || w <= 0 || h <= 0) return 1;
         cv::Mat m4(h, w, CV_8UC4, const_cast<unsigned char*>(rgba));
-        cv::Mat g;
+        cv::Mat g(h, w, CV_8UC1, out_gray);
         cv::cvtColor(m4, g, cv::COLOR_RGBA2GRAY);
-        std::memcpy(out_gray, g.data, (size_t)w * (size_t)h);
         int minx = w, miny = h, maxx = -1, maxy = -1;
         for (int y = 0; y < h; ++y) {
             const uint8_t* row = out_gray + (size_t)y * (size_t)w;

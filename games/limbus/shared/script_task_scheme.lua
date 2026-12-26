@@ -50,8 +50,8 @@ end)()
 local py_const = require("mirror_const")
 py.register("mirror_const", py_const)
 py.register("aalc_auto", _amod)
-local retry_monitor = { start = function() end, stop = function() end }
-local get_task_hooks = function() return { on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
+local retry_monitor = { start = function() Auto.retry_monitor_start() end, stop = function() Auto.retry_monitor_stop() end }
+local get_task_hooks = function() return { on_enkephalin_stall = function(msg) log.error(msg); error("cannotOperateGameError: " .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
 local calculate_the_teams = py.calculate_the_teams
 local check_hard_mirror_time = py.check_hard_mirror_time
 local get_day_of_week = py.get_day_of_week
@@ -59,6 +59,8 @@ local sleep = function(sec) Auto.sleep(sec) end
 local time = function() return Auto.now_s() end
 local __req_mod_back_init_menu = require("back_init_menu")
 py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_battle = require("battle")
+py.register("battle", __req_mod_battle)
 local __req_mod_get_prize = require("get_prize")
 py.register("get_prize", __req_mod_get_prize)
 local __req_mod_luxcavation = require("luxcavation")
@@ -84,11 +86,16 @@ onetime_EXP_process = function(combat_count)
 local team
     do
         local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
         end
     end
     if combat_count == nil then combat_count = 1 end
@@ -110,11 +117,16 @@ onetime_thread_process = function(combat_count)
 local team
     do
         local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
         end
     end
     if combat_count == nil then combat_count = 1 end
@@ -136,12 +148,18 @@ onetime_mir_process = function(team_setting, team_num)
 local mirror_adventure
     do
         local __args_check = py.pack(team_setting, team_num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["team_setting"] ~= nil then team_setting = __a["team_setting"] end
-                if __a["team_num"] ~= nil then team_num = __a["team_num"] end
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
+                if team_num == __a then team_num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
         end
     end
 if (py.truthy(cfg.auto_hard_mirror) and py.truthy(py.check_hard_mirror_time())) then
@@ -181,6 +199,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             local e = tostring(__err)
             do local _ = log.error(("镜牢行动出错: " .. py.str(e))) end
@@ -213,6 +232,21 @@ end
 init_game = function()
     log.debug("初始化游戏")
     Auto.init_input()
+    if not Auto.check_game_running() then
+        local target = (cfg and type(cfg.game_path) == "string" and cfg.game_path ~= "") and cfg.game_path or "steam://rungameid/1973530"
+        log.info("检测到游戏未运行，正在启动: " .. target)
+        Auto.launch(target)
+        local deadline = Auto.now_s() + 90
+        local started = false
+        while Auto.now_s() < deadline do
+            Auto.sleep(2)
+            if Auto.check_game_running() then started = true; break end
+        end
+        if not started then
+            log.error("启动游戏超时（90s 内未检测到 LimbusCompany 窗口）")
+            return false
+        end
+    end
     Auto.take_screenshot({})
     return true
 end
@@ -229,13 +263,20 @@ _batch_combat = function(process_fn, times, max_times)
 local _, last, once, total
     do
         local __args_check = py.pack(process_fn, times, max_times)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["process_fn"] ~= nil then process_fn = __a["process_fn"] end
-                if __a["times"] ~= nil then times = __a["times"] end
-                if __a["max_times"] ~= nil then max_times = __a["max_times"] end
+                __kw_tbl = __a
+                if process_fn == __a then process_fn = nil end
+                if times == __a then times = nil end
+                if max_times == __a then max_times = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["process_fn"] ~= nil then process_fn = __kw_tbl["process_fn"] end
+            if __kw_tbl["times"] ~= nil then times = __kw_tbl["times"] end
+            if __kw_tbl["max_times"] ~= nil then max_times = __kw_tbl["max_times"] end
         end
     end
 if py.truthy((py.le(times, 0))) then
@@ -268,12 +309,18 @@ _single_combat_run = function(exp_times, thread_times)
 local _
     do
         local __args_check = py.pack(exp_times, thread_times)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["exp_times"] ~= nil then exp_times = __a["exp_times"] end
-                if __a["thread_times"] ~= nil then thread_times = __a["thread_times"] end
+                __kw_tbl = __a
+                if exp_times == __a then exp_times = nil end
+                if thread_times == __a then thread_times = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["exp_times"] ~= nil then exp_times = __kw_tbl["exp_times"] end
+            if __kw_tbl["thread_times"] ~= nil then thread_times = __kw_tbl["thread_times"] end
         end
     end
 local __brk_2 = false
@@ -301,11 +348,16 @@ Daily_task_wrapper = function(get_reward)
 local wrapper
     do
         local __args_check = py.pack(get_reward)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["get_reward"] ~= nil then get_reward = __a["get_reward"] end
+                __kw_tbl = __a
+                if get_reward == __a then get_reward = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["get_reward"] ~= nil then get_reward = __kw_tbl["get_reward"] end
         end
     end
     if get_reward == nil then get_reward = nil end
@@ -341,15 +393,20 @@ Mirror_task = function(hooks)
 local active_hooks, chance, finish_times, hard, i, index, mir_times, mirror_result, msg, t, team_num, team_setting, teams_be_select, useful
     do
         local __args_check = py.pack(hooks)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["hooks"] ~= nil then hooks = __a["hooks"] end
+                __kw_tbl = __a
+                if hooks == __a then hooks = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hooks"] ~= nil then hooks = __kw_tbl["hooks"] end
         end
     end
     if hooks == nil then hooks = nil end
-active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
+active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
 mir_times = cfg.set_mirror_count
 if py.truthy(cfg.infinite_dungeons) then
     mir_times = 9999
@@ -454,15 +511,20 @@ script_task = function(hooks)
 local actions, active_hooks, dt_end, dt_start, duration, get_reward, hours, minutes, power_action, run_time, secends, seconds, should_exit_aalc, start_time, task, task_list
     do
         local __args_check = py.pack(hooks)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["hooks"] ~= nil then hooks = __a["hooks"] end
+                __kw_tbl = __a
+                if hooks == __a then hooks = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hooks"] ~= nil then hooks = __kw_tbl["hooks"] end
         end
     end
     if hooks == nil then hooks = nil end
-active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
+active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
 start_time = time()
 do local _ = init_game() end
 do local _ = _warn_if_game_monitor_hdr_enabled(active_hooks) end
@@ -480,7 +542,7 @@ end
 do local _ = path_manager.initialize_paths() end
 do local _ = Auto.clear_img_cache() end
 do local _ = py.log_level("debug", ("初始化图片路径: " .. py.str(path_manager.pic_path)), nil) end
-do local _ = nil end
+do local _ = py.mcall(retry_monitor, "start", py.pack()) end
 if py.truthy(cfg.resonate_with_Ahab) then
     do local _ = Resonate_with_Ahab() end
 end
@@ -534,15 +596,15 @@ if py.truthy(cfg.resonate_with_Ahab) then
 end
 should_exit_aalc = false
 if py.truthy((py.eq(py.mcall(py.platform_mod, "system", py.pack()), "Windows"))) then
-    do local _ = nil end
-    do local __u5 = nil
+    do local _ = py.mcall(retry_monitor, "stop", py.pack()) end
+    do local __u5 = py.tup({}, "none")
     actions = py.sub(__u5, 0)
     power_action = py.sub(__u5, 1)
     end
     do
         local __ret_val = nil
         local __ok, __err = pcall(function()
-            should_exit_aalc = nil
+            should_exit_aalc = false
         end)
         local __is_ret = false
         local __is_brk = false
@@ -561,6 +623,7 @@ if py.truthy((py.eq(py.mcall(py.platform_mod, "system", py.pack()), "Windows")))
             end
         end
         if not __ok and not __is_ret and not __is_brk and not __is_cont then
+            if py.is_cancel_err(__err) then error(__err, 0) end
             if true then
                 do local _ = log.error("脚本结束后的操作失败") end
             else

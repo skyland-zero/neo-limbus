@@ -51,18 +51,27 @@ local py_const = require("mirror_const")
 py.register("mirror_const", py_const)
 py.register("aalc_auto", _amod)
 local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
 local _prepare_continuous_combat_count, EXP_luxcavation, thread_luxcavation
 _prepare_continuous_combat_count = function(combat_count, log_prefix, box_position)
 local _, attempt, pos, up_button
     do
         local __args_check = py.pack(combat_count, log_prefix, box_position)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
-                if __a["log_prefix"] ~= nil then log_prefix = __a["log_prefix"] end
-                if __a["box_position"] ~= nil then box_position = __a["box_position"] end
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+                if log_prefix == __a then log_prefix = nil end
+                if box_position == __a then box_position = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+            if __kw_tbl["log_prefix"] ~= nil then log_prefix = __kw_tbl["log_prefix"] end
+            if __kw_tbl["box_position"] ~= nil then box_position = __kw_tbl["box_position"] end
         end
     end
     if box_position == nil then box_position = nil end
@@ -114,11 +123,16 @@ EXP_luxcavation = function(combat_count)
 local _, box_position, level, loop_count, lv, lv_idx, retry, scale, select_team
     do
         local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
         end
     end
     if combat_count == nil then combat_count = 1 end
@@ -213,7 +227,7 @@ while py.truthy(true) do
         if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
             do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
             local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = back_init_menu() end
             break
         end
         if py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) then
@@ -241,11 +255,16 @@ thread_luxcavation = function(combat_count)
 local continuous_combat_set, dy, level, loop_count, min_x, pos, scale, scroll_bar, slide_times, thread_enter, x, y, _click_level_targets
     do
         local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["combat_count"] ~= nil then combat_count = __a["combat_count"] end
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
         end
     end
     if combat_count == nil then combat_count = 1 end
@@ -253,12 +272,18 @@ _click_level_targets = function(level, log_prefix)
 local _, lv, lv_idx, retry
     do
         local __args_check = py.pack(level, log_prefix)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["level"] ~= nil then level = __a["level"] end
-                if __a["log_prefix"] ~= nil then log_prefix = __a["log_prefix"] end
+                __kw_tbl = __a
+                if level == __a then level = nil end
+                if log_prefix == __a then log_prefix = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["level"] ~= nil then level = __kw_tbl["level"] end
+            if __kw_tbl["log_prefix"] ~= nil then log_prefix = __kw_tbl["log_prefix"] end
         end
     end
 local __brk_7 = false
@@ -420,7 +445,7 @@ end)(), (function(p) return py.sub(p, 1) end), true)
         if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
             do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
             local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = back_init_menu() end
             break
         end
         if py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) then

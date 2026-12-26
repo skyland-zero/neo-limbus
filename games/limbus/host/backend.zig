@@ -21,7 +21,7 @@ var g_frames: u64 = 0;
 
 pub fn onFrame(frame: *const Frame) Stats {
     const total: u64 = @as(u64, @intCast(frame.width)) * @as(u64, @intCast(frame.height));
-    const step: u64 = if (total > 4_000_000) total / 4_000_000 else 1;
+    const step: u64 = if (total > 8_192) total / 8_192 else 1;
     var lit: u64 = 0;
     var sampled: u64 = 0;
     var i: u64 = 0;

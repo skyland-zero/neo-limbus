@@ -166,29 +166,31 @@ M.log_obj = log_obj
 
 -- Path manager ----------------------------------------------------------------
 
+-- Mirrors AALC `utils/path_manager.py`: current_theme/current_language stay
+-- unknown (nil) until a template match identifies them; DEFAULT_ACTIVE_PATHS is
+-- the fixed priority order [dark/zh_cn, dark/en, dark/share, default/zh_cn,
+-- default/en, default/share] with runtime dark/zh_cn elimination.
 local path_manager = {
-    current_theme = "default",
-    current_language = "zh_cn",
+    current_theme = nil,
+    current_language = nil,
+    is_dark_eliminated = false,
+    is_zh_cn_eliminated = false,
     pic_path = {},
 }
 
+local DEFAULT_ACTIVE_PATHS = {
+    "dark/zh_cn", "dark/en", "dark/share",
+    "default/zh_cn", "default/en", "default/share",
+}
+
 local function recompute_pic_paths()
-    local theme = path_manager.current_theme
-    local lang = path_manager.current_language
-    local t_theme = theme == "dark" and "dark" or "default"
-    local other_theme = theme == "dark" and "default" or "dark"
     local list = {}
-    if lang == "zh_cn" then
-        list[#list + 1] = t_theme .. "/zh_cn"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = other_theme .. "/zh_cn"
-        list[#list + 1] = other_theme .. "/share"
-    else
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = other_theme .. "/en"
-        list[#list + 1] = other_theme .. "/share"
+    for _, p in ipairs(DEFAULT_ACTIVE_PATHS) do
+        local dark = p:sub(1, 5) == "dark/"
+        local zh = p:sub(-5) == "zh_cn"
+        if not (dark and path_manager.is_dark_eliminated) and not (zh and path_manager.is_zh_cn_eliminated) then
+            list[#list + 1] = p
+        end
     end
     path_manager.pic_path = list
 end
@@ -205,14 +207,37 @@ function path_manager.get_current_theme()
     return path_manager.current_theme
 end
 
+function path_manager.eliminate_dark_paths()
+    if path_manager.is_dark_eliminated then return false end
+    path_manager.is_dark_eliminated = true
+    recompute_pic_paths()
+    return true
+end
+
+function path_manager.eliminate_zh_cn_paths()
+    if path_manager.is_zh_cn_eliminated then return false end
+    path_manager.is_zh_cn_eliminated = true
+    path_manager.current_language = "en"
+    recompute_pic_paths()
+    return true
+end
+
 function path_manager.set_language(lang)
-    if lang ~= "zh_cn" and lang ~= "en" then return end
+    if lang ~= "zh_cn" and lang ~= "en" then return false end
+    local changed = path_manager.current_language ~= lang
     call("set_language", { lang = lang })
     path_manager.current_language = lang
-    recompute_pic_paths()
+    if lang == "en" then path_manager.eliminate_zh_cn_paths() end
+    return changed
 end
 
 function path_manager.initialize_paths()
+    path_manager.is_dark_eliminated = false
+    path_manager.is_zh_cn_eliminated = false
+    path_manager.current_theme = nil
+    path_manager.current_language = nil
+    M._bbox_cache = {}
+    call("reset_paths", {})
     path_manager.get_current_theme()
     local langv = call("get_language", {})
     if langv and langv.lang and langv.lang ~= "" then
@@ -222,8 +247,10 @@ function path_manager.initialize_paths()
 end
 
 function path_manager.set_theme(theme)
+    if theme ~= "dark" and theme ~= "default" then return false end
+    if path_manager.current_theme == theme then return false end
     path_manager.current_theme = theme
-    recompute_pic_paths()
+    return true
 end
 
 path_manager.initialize_paths()
@@ -293,7 +320,7 @@ local function format_text_result(v, target)
     end
     if v.all_true then return true end
     local pos = to_point_array(v.pos or v) or { v.x or 0, v.y or 0 }
-    return mk_tuple(pos[1], pos[2])
+    return { pos[1], pos[2] }
 end
 
 -- Image handle emulation ------------------------------------------------------
@@ -303,22 +330,17 @@ img_mt.__index = function(self, k)
     if k == "height" then
         local c = self.crop
         if c then return c[4] - c[2] end
-        local v = call("width", {})
-        return (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
+        return M.Auto.height()
     elseif k == "width" then
         local c = self.crop
         if c then return c[3] - c[1] end
-        local v = call("width", {})
-        return (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+        return M.Auto.width()
     elseif k == "mode" then
         return self.gray == false and "RGB" or "L"
     elseif k == "size" then
         local c = self.crop
         if c then return { c[3] - c[1], c[4] - c[2] } end
-        local v = call("width", {})
-        local w = (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
-        local h = (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
-        return { w, h }
+        return { M.Auto.width(), M.Auto.height() }
     end
     return nil
 end
@@ -354,20 +376,84 @@ M.Auto = Auto
 
 function Auto.now_s() return now_s() end
 function Auto.now_ms() return now_ms() end
+function Auto.wall_s()
+    if raw_global_auto and type(raw_global_auto.wall_s) == "function" then
+        return raw_global_auto.wall_s()
+    end
+    local v = call("wall_ms", {})
+    if v and v.ms then return v.ms / 1000.0 end
+    return now_s()
+end
 function Auto.sleep(s) M.sleep(s) end
 function Auto.get_restore_time() return nil end
+function Auto.get_hwnd()
+    local v = call("get_hwnd", {})
+    if v and v.hwnd then return v.hwnd end
+    return 0
+end
+function Auto.black_out_red(bbox)
+    call("black_out_red", { bbox = to_crop_array(bbox) })
+end
+function Auto.find_enemy_skills()
+    local v = call("find_enemy_skills", {})
+    if v and type(v.targets) == "table" then return v.targets end
+    return {}
+end
+function Auto.retry_monitor_start()
+    call("retry_monitor_start", {})
+end
+function Auto.retry_monitor_stop()
+    call("retry_monitor_stop", {})
+end
+function Auto.get_theme_pack_config(team_num, use_custom)
+    local v = call("get_theme_pack_config", {
+        team_num = math.floor(tonumber(team_num) or 1),
+        use_custom = use_custom == true,
+    })
+    if type(v) == "table" and v.ok == true then
+        return v
+    end
+    return nil
+end
+M.wall_s = Auto.wall_s
+
+local function sync_client_size(w, h)
+    if w and w > 0 and h and h > 0 then
+        M._w = w
+        M._h = h
+        if type(cfg_obj) == "table" then
+            rawset(cfg_obj, "set_win_size", h)
+        end
+        local gc = rawget(_G, "cfg")
+        if type(gc) == "table" then
+            rawset(gc, "set_win_size", h)
+        end
+    end
+end
+
+M._model = "clam"
+M._model_synced = false
+M._w = 0
+M._h = 0
+M._bbox_cache = {}
 
 function Auto.get_model()
+    if M._model_synced then return M._model or "clam" end
     local v = call("get_model", {})
-    if v and v.model then return v.model end
+    if v and v.model then
+        M._model = v.model
+        M._model_synced = true
+        return v.model
+    end
     return M._model or "clam"
 end
 
 function Auto.set_model(m)
+    if M._model_synced and M._model == m then return end
     M._model = m
+    M._model_synced = true
     call("set_model", { model = m })
 end
-M._model = "clam"
 
 function Auto.get_theme() return path_manager:get_current_theme() end
 function Auto.get_language() return path_manager:get_current_language() end
@@ -375,19 +461,31 @@ function Auto.set_language(lang) path_manager.set_language(lang) end
 
 function Auto.screenshot(gray)
     local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+    end
+    return v ~= nil and (v.ok == true or v.ok == 1)
+end
+
+local function refresh_client_size()
+    if M._w > 0 and M._h > 0 then return M._w, M._h end
+    local v = call("width", {})
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+        return M._w, M._h
+    end
+    local dh = cfg_get("set_win_size", 1080)
+    return math.floor(dh * 16 / 9), dh
 end
 
 function Auto.height()
-    local v = call("width", {})
-    if v and v.h and v.h > 0 then return v.h end
-    return cfg_get("set_win_size", 1080)
+    local _, h = refresh_client_size()
+    return h
 end
 
 function Auto.width()
-    local v = call("width", {})
-    if v and v.w and v.w > 0 then return v.w end
-    return math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+    local w, _ = refresh_client_size()
+    return w
 end
 
 M._last_shot_s = M._last_shot_s or 0
@@ -409,12 +507,14 @@ function Auto.take_screenshot(args, kw)
     local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85
     local t = now_s()
     if iv_s > 0 and t - M._last_shot_s < iv_s and t - M._last_shot_s >= 0 then
-        M.sleep(math.min(iv_s - (t - M._last_shot_s), 0.85))
+        M.sleep(iv_s - (t - M._last_shot_s))
     end
-    local iv_ms = math.floor(iv_s * 1000)
-    local v = call("screenshot", { interval_ms = iv_ms })
+    local v = call("screenshot", { interval_ms = 0 })
     M._last_shot_s = now_s()
     if v and (v.ok == true or v.ok == 1) then
+        if v.w and v.w > 0 and v.h and v.h > 0 then
+            sync_client_size(v.w, v.h)
+        end
         return make_img(nil, gray)
     end
     -- Yield cooperatively via sleep on failed capture so `while take_screenshot() is None` loops stay responsive.
@@ -431,7 +531,9 @@ function Auto.screen_img()
 end
 
 function Auto.load_image(path)
-    return { __img_path = path, crop = Auto.get_bbox(path) }
+    local b = Auto.get_bbox(path)
+    if b == nil then return nil end
+    return { __img_path = path, crop = b }
 end
 
 function Auto.img_crop(img, box)
@@ -447,10 +549,18 @@ function Auto.img_crop(img, box)
 end
 
 local function raw_template_bbox(path)
+    local cached = M._bbox_cache[path]
+    if cached ~= nil then
+        if cached == false then return nil end
+        return { cached[1], cached[2], cached[3], cached[4] }
+    end
     local v = call("get_bbox", { path = path })
     if v and v.found and type(v.bbox) == "table" then
-        return { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        local b = { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        M._bbox_cache[path] = b
+        return { b[1], b[2], b[3], b[4] }
     end
+    M._bbox_cache[path] = false
     return nil
 end
 
@@ -464,10 +574,10 @@ function Auto.get_bbox(arg1)
     if not b then return nil end
     local sc = Auto.height() / 1440
     return {
-        math.floor(b[1] * sc + 0.5),
-        math.floor(b[2] * sc + 0.5),
-        math.floor(b[3] * sc + 0.5),
-        math.floor(b[4] * sc + 0.5),
+        math.floor(b[1] * sc),
+        math.floor(b[2] * sc),
+        math.ceil(b[3] * sc),
+        math.ceil(b[4] * sc),
     }
 end
 
@@ -523,15 +633,35 @@ local function pack_args(arg1, ...)
 end
 
 local function map_call(arg1, kwargs, param_names)
-    local pos = pack_args(arg1)
     local kw = type(kwargs) == "table" and kwargs or {}
+    local pos = {}
+    if type(arg1) == "table" then
+        local looks_like_kw = false
+        for _, pname in ipairs(param_names) do
+            if arg1[pname] ~= nil then
+                looks_like_kw = true
+                break
+            end
+        end
+        if looks_like_kw and arg1[1] == nil then
+            local merged = {}
+            for k, v in pairs(kw) do merged[k] = v end
+            for k, v in pairs(arg1) do
+                if merged[k] == nil then merged[k] = v end
+            end
+            kw = merged
+        else
+            pos = arg1
+        end
+    elseif arg1 ~= nil then
+        pos = { arg1 }
+    end
     local out = {}
     for i, pname in ipairs(param_names) do
         local v = pos[i]
         if v == nil then v = kw[pname] end
         if v ~= nil then out[pname] = v end
     end
-    -- Also accept direct keyword call form `Auto.find_element(kw_table)` when first arg is map with keys.
     return out
 end
 
@@ -553,6 +683,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if not take_ss then max_retries = 1 end
     if max_retries < 1 then max_retries = 1 end
 
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
     local body = {
         target = target,
         find_type = ft,
@@ -562,6 +693,7 @@ function Auto.find_element(arg1, kwargs, ...)
         model = model,
         my_crop = to_crop_array(req.my_crop),
         min_dist = tonumber(req.min_dist) or 10,
+        screenshot_interval_ms = ss_iv_ms,
     }
 
     if ft == "image_with_multiple_targets" then
@@ -580,7 +712,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if ft == "text" then
         local tv = call("find_text", body)
         local r = format_text_result(tv, target)
-        if r == false or r == nil then return false end
+        if r == false or r == nil then return nil end
         return r
     end
 
@@ -613,14 +745,47 @@ function Auto.find_text_element(arg1, kwargs)
     return r
 end
 
+local function ordered_dict_pairs(t)
+    if type(t) ~= "table" or is_string_array(t) then return nil end
+    local ord = rawget(t, "__order")
+    if type(ord) == "table" and #ord > 0 then
+        local pairs_out = {}
+        for _, k in ipairs(ord) do
+            local v = rawget(t, k)
+            if v ~= nil then
+                pairs_out[#pairs_out + 1] = { tostring(k), v }
+            end
+        end
+        if #pairs_out > 0 then return pairs_out end
+    end
+    local pairs_out = {}
+    for k, v in pairs(t) do
+        if k ~= "__kt" and k ~= "__order" and not (type(k) == "string" and k:sub(1, 2) == "__") then
+            pairs_out[#pairs_out + 1] = { tostring(k), v }
+        end
+    end
+    if #pairs_out > 0 then return pairs_out end
+    return nil
+end
+
 function Auto.find_language_text(arg1, kwargs)
     local req = map_call(arg1, kwargs, FIND_LANG_PARAM_NAMES)
     local body = {
-        zh = req.zh_text,
-        en = req.en_text,
         my_crop = to_crop_array(req.my_crop),
         all_text = req.all_text == true,
     }
+    local zh_pairs = ordered_dict_pairs(req.zh_text)
+    if zh_pairs then
+        body.zh_pairs = zh_pairs
+    else
+        body.zh = req.zh_text
+    end
+    local en_pairs = ordered_dict_pairs(req.en_text)
+    if en_pairs then
+        body.en_pairs = en_pairs
+    else
+        body.en = req.en_text
+    end
     local v = call("find_language_text", body)
     -- Dict target: check whether the matched target was a dict (zh or en dict)
     local tgt_for_fmt = req.zh_text
@@ -633,10 +798,9 @@ function Auto.find_language_text(arg1, kwargs)
     end
     local r = format_text_result(v, tgt_for_fmt)
     if r == nil or r == false then return false end
-    -- Keep Lua path_manager language synced with Zig engine language detection.
-    local lg = call("get_language", {})
-    if lg and lg.lang and lg.lang ~= "" then
-        path_manager.current_language = lg.lang
+    -- Keep Lua path_manager language synced directly from Zig response (no extra RPC).
+    if type(v) == "table" and v.lang and v.lang ~= "" then
+        path_manager.current_language = v.lang
     end
     return r
 end
@@ -653,13 +817,33 @@ function Auto.find_regions_by_color(arg1, kwargs)
     local roi = to_crop_array(req.roi)
     local min_area = tonumber(req.min_area) or 300
     local min_dist = tonumber(req.min_dist) or 80
-    local v = call("find_regions_by_color", { roi = roi, min_area = min_area, min_dist = min_dist })
-    if not v then return nil end
+    local payload = {
+        roi = roi,
+        min_area = min_area,
+        min_dist = min_dist,
+        retry_screenshot = req.retry_screenshot ~= false,
+    }
+    if type(req.mask_fn) == "function" then
+        local ok, spec = pcall(req.mask_fn)
+        if ok and type(spec) == "table" then
+            payload.r_min = spec.r_min
+            payload.rg_diff_min = spec.rg_diff_min
+            payload.g_max = spec.g_max
+            payload.b_max = spec.b_max
+            payload.close_size = spec.close_size
+            payload.close_iter = spec.close_iter
+        end
+    end
+    local v = call("find_regions_by_color", payload)
+    if not v or v.ok == false then return nil end
     local out = {}
     if type(v.items) == "table" then
         for _, it in ipairs(v.items) do
             local pt = to_point_array(it)
-            if pt then out[#out + 1] = pt end
+            if pt then
+                local area = (type(it) == "table" and (it[3] or it.area)) or 0
+                out[#out + 1] = { pt[1], pt[2], area }
+            end
         end
     end
     return out
@@ -673,6 +857,8 @@ function Auto.click_element(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, CLICK_ELEMENT_PARAM_NAMES)
     local interval = tonumber(req.interval) or 0.5
     local mouse_iv = tonumber(cfg_get("mouse_action_interval", interval)) or interval
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
+    local drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000)
     local body = {
         target = req.target,
         find_type = req.find_type or "image",
@@ -687,13 +873,16 @@ function Auto.click_element(arg1, kwargs, ...)
         dy = tonumber(req.dy) or 0,
         action = req.action or "click",
         interval = interval == 0.5 and mouse_iv or interval,
+        drag_ms = drag_ms,
+        screenshot_interval_ms = ss_iv_ms,
     }
     local v = call("click_element", body)
     return v ~= nil and v.clicked == true
 end
 
 function Auto.get_screenshot_crop(crop)
-    return make_img(to_crop_array(crop), true)
+    Auto.take_screenshot({}, { gray = false })
+    return make_img(to_crop_array(crop), false)
 end
 
 function Auto.get_restore_time() return nil end
@@ -705,18 +894,32 @@ function Auto.ocr_rec_text(crop, threshold, invert)
 end
 
 function Auto.ocr_img(img)
-    -- Run full det+rec on an image handle (or rec-only on cropped/binarized region).
+    -- Run full det+rec on an image handle (supporting scale/threshold/invert via ocrLinesEx).
     local crop = nil
     local threshold = nil
     local invert = false
+    local scale = nil
+    local det_rec = false
     if type(img) == "table" then
         crop = to_crop_array(img.crop)
         threshold = img.threshold
         invert = img.invert == true
+        scale = img.scale
+        det_rec = img.det_rec == true
     elseif type(img) == "string" then
         crop = Auto.get_bbox(img)
     end
-    if threshold ~= nil or invert then
+    if scale ~= nil or det_rec or threshold ~= nil then
+        local v = call("get_text_from_screenshot", {
+            my_crop = crop,
+            scale = scale,
+            threshold = threshold,
+            invert = invert,
+        })
+        local items = (v and type(v.items) == "table") and v.items or {}
+        return { txts = items }
+    end
+    if invert then
         local txt = Auto.ocr_rec_text(crop, threshold, invert)
         local arr = {}
         if txt ~= "" then arr[1] = txt end
@@ -724,21 +927,22 @@ function Auto.ocr_img(img)
     end
     local v = call("get_text_from_screenshot", { my_crop = crop })
     local items = (v and type(v.items) == "table") and v.items or {}
-    if type(img) == "table" and (img.threshold ~= nil or img.invert ~= nil) and #items == 0 then
-        local txt = Auto.ocr_rec_text(crop, threshold, invert)
-        if txt ~= "" then items[1] = txt end
-    end
     return { txts = items }
 end
 
-function Auto.find_skill3(sc, sin_color)
+function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
     -- Sin color skill-3 detection: delegate to Zig skill color clustering if present.
     local crop = (type(sc) == "table" and to_crop_array(sc.crop)) or nil
     local rgb = sin_color
     if type(sin_color) == "table" and sin_color[1] == nil and sin_color.x then
         rgb = { sin_color.x, sin_color.y, sin_color.z }
     end
-    local v = call("find_skill3", { crop = crop, color = rgb, threshold = 40, min_pixels = 10 })
+    local v = call("find_skill3", {
+        crop = crop,
+        color = rgb,
+        threshold = tonumber(threshold) or 40,
+        min_pixels = math.floor(tonumber(min_pixels) or 10),
+    })
     local out = {}
     if v and type(v.centers) == "table" then
         for _, p in ipairs(v.centers) do
@@ -780,16 +984,17 @@ function Auto.identify_nodes(bus_x)
 end
 
 function Auto.find_feature_element(target, pic_crop, min_matches)
-    -- Approximate AALC ORB feature fallback with template matching on the node crop.
     local t = target
     local pc = pic_crop
+    local mm = tonumber(min_matches) or 8
     if type(pic_crop) == "number" then
-        -- called as (target, min_matches) with pic_crop as positional 2nd arg? not expected
+        mm = pic_crop
         pc = nil
     end
-    local v = call("find_element", {
-        target = t, find_type = "image", threshold = 0.72, take_screenshot = false,
-        my_crop = to_crop_array(pc), model = "aggressive",
+    local v = call("find_feature", {
+        target = t,
+        my_crop = to_crop_array(pc),
+        min_matches = math.floor(mm),
     })
     return v ~= nil and v.found == true
 end
@@ -803,6 +1008,10 @@ local function ensure_pos(coords, fallback_x, fallback_y)
     return tonumber(coords) or fallback_x or 1, fallback_y or 1
 end
 
+local function is_true(x)
+    return x == true or x == 1
+end
+
 function Auto.mouse_click(arg1, kwargs, ...)
     if select("#", ...) > 0 then
         local pos = { arg1, kwargs, ... }
@@ -813,7 +1022,7 @@ function Auto.mouse_click(arg1, kwargs, ...)
     local y = math.floor(tonumber(req.y) or 1)
     local times = math.floor(tonumber(req.times) or 1)
     local v = call("mouse_click", { x = x, y = y, times = times })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.mouse_action_with_pos(arg1, kwargs, ...)
@@ -824,9 +1033,21 @@ function Auto.mouse_action_with_pos(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, MOUSE_POS_NAMES)
     local coords = req.coordinates
     if type(coords) == "table" and req.find_type == "image_with_multiple_targets" then
-        for _, c in ipairs(coords) do
+        local multi_iv = tonumber(req.interval)
+        if multi_iv == nil then multi_iv = 1.0 end
+        local dt = req.drag_time
+        for i, c in ipairs(coords) do
+            if i > 1 and multi_iv > 0 then M.sleep(multi_iv) end
             local x, y = ensure_pos(c)
-            call("mouse_action_with_pos", { x = x, y = y, offset = req.offset ~= false, action = req.action or "click", times = req.times or 1 })
+            call("mouse_action_with_pos", {
+                x = math.floor(x), y = math.floor(y),
+                offset = req.offset ~= false,
+                action = req.action or "click",
+                times = math.floor(tonumber(req.times) or 1),
+                dx = math.floor(tonumber(req.dx) or 0),
+                dy = math.floor(tonumber(req.dy) or 0),
+                drag_ms = dt and math.floor(tonumber(dt) * 1000) or 100,
+            })
         end
         return true
     end
@@ -906,35 +1127,53 @@ end
 
 function Auto.mouse_click_blank(arg1, kwargs)
     local req = map_call(arg1, kwargs, CLICK_BLANK_NAMES)
-    call("mouse_click_blank", { times = math.floor(tonumber(req.times) or 1) })
+    local payload = { times = math.floor(tonumber(req.times) or 1) }
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_click_blank", payload)
     return true
 end
 
 function Auto.mouse_to_blank(arg1, kwargs)
-    call("mouse_to_blank", {})
+    local req = map_call(arg1, kwargs, { "coordinate", "move_back" })
+    local payload = {}
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_to_blank", payload)
     return true
 end
 
 function Auto.mouse_move(x, y)
+    if type(x) == "table" then
+        local pt = to_point_array(x)
+        if pt then
+            x, y = pt[1], pt[2]
+        else
+            x, y = x[1], x[2]
+        end
+    end
     call("mouse_move", { x = math.floor(tonumber(x) or 1), y = math.floor(tonumber(y) or 1) })
     return true
 end
 
-function Auto.mouse_drag_link(positions)
-    local list = positions
-    if type(positions) == "table" and positions.position then list = positions.position end
-    call("mouse_drag_link", { points = list or {} })
+function Auto.mouse_drag_link(arg1, kwargs)
+    local req = map_call(arg1, kwargs, DRAG_LINK_NAMES)
+    local list = req.position or {}
+    call("mouse_drag_link", {
+        points = list,
+        drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000),
+    })
     return true
 end
 
 function Auto.mouse_scroll(direction)
     local v = call("mouse_scroll", { direction = math.floor(tonumber(direction) or -3) })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.key_press(key)
     local v = call("key_press", { key = tostring(key) })
-    return v ~= nil and v.pressed == true
+    return v ~= nil and is_true(v.pressed)
 end
 
 function Auto.input_text(text)
@@ -943,8 +1182,14 @@ function Auto.input_text(text)
 end
 
 function Auto.check_game_running()
-    local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    -- AALC `utils.utils.check_game_running` checks the game process/window,
+    -- not a screenshot; capture failures must not look like "game not running".
+    local v = call("game_running", {})
+    if v ~= nil and v.running ~= nil then
+        return is_true(v.running)
+    end
+    v = call("screenshot", { interval_ms = 0 })
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.kill_game_native()
@@ -959,10 +1204,17 @@ function Auto.save_frame(path)
     call("save_frame", { path = path })
 end
 
-function Auto.clear_img_cache() end
+function Auto.clear_img_cache()
+    M._bbox_cache = {}
+    call("clear_img_cache", {})
+end
 function Auto.init_input() call("set_input_mode", { background = true }) end
-function Auto.suspend_interactions() end
-function Auto.resume_interactions() end
+function Auto.suspend_interactions()
+    call("suspend_interactions", {})
+end
+function Auto.resume_interactions()
+    call("resume_interactions", {})
+end
 
 -- `auto` object compatibility surface (dot-callable with Python positional arrays or kwargs).
 
@@ -988,14 +1240,32 @@ auto.find_regions_by_color = Auto.find_regions_by_color
 auto.get_template_position = Auto.get_template_position
 auto.get_screenshot_crop = Auto.get_screenshot_crop
 auto.find_feature_element = Auto.find_feature_element
+auto.wall_s = Auto.wall_s
+auto.get_hwnd = Auto.get_hwnd
+auto.black_out_red = Auto.black_out_red
+auto.find_enemy_skills = Auto.find_enemy_skills
+auto.retry_monitor_start = Auto.retry_monitor_start
+auto.retry_monitor_stop = Auto.retry_monitor_stop
+auto.suspend_interactions = Auto.suspend_interactions
+auto.resume_interactions = Auto.resume_interactions
+auto.get_theme_pack_config = Auto.get_theme_pack_config
 
 function auto.find_element(arg1, kwargs) return Auto.find_element(arg1, kwargs) end
 function auto.click_element(arg1, kwargs) return Auto.click_element(arg1, kwargs) end
 function auto.take_screenshot(arg1, kw) return Auto.take_screenshot(arg1, kw) end
 function auto.get_restore_time() return nil end
-function auto.clear_img_cache() end
+function auto.clear_img_cache() Auto.clear_img_cache() end
 function auto.init_input() Auto.init_input() end
 function auto.screenshot() return make_img(nil, true) end
+
+-- Export `auto` methods onto module table `M` so `local auto = _amod; py.mcall(auto, "key_press", ...)`
+-- and `auto.mouse_action_with_pos(...)` work in all transpiled modules.
+for k, v in pairs(auto) do
+    if M[k] == nil then
+        M[k] = v
+    end
+end
+M.auto = auto
 
 -- IPC-friendly direct helpers
 M.find_element = function(target, find_type, threshold, my_crop, model, take_screenshot)
@@ -1014,7 +1284,7 @@ M.json = json
 
 function Auto.threshold_img(img, threshold)
     local crop = (type(img) == "table") and img.crop or nil
-    return { false, { __img = true, crop = crop, threshold = threshold } }
+    return { false, { __img = true, crop = crop, threshold = threshold, det_rec = true } }
 end
 
 -- Merge pure-Lua helpers onto the global `Auto` table while keeping the bridge
@@ -1031,7 +1301,7 @@ do
     -- Wrap global Auto._rpc so BOTH conventions work safely.
     do
         local existing_rpc = g._rpc
-        if type(existing_rpc) == "function" and existing_rpc ~= raw_rpc then
+        if type(existing_rpc) == "function" then
             local adapter = function(a, b, ...)
                 if type(a) == "table" and b == nil and type(a.op) == "string" then
                     local op = a.op

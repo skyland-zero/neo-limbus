@@ -60,13 +60,20 @@ _drag_select_pack = function(pack, timeout, interval)
 local confirmed_frames, deadline, packs, screenshot, selected
     do
         local __args_check = py.pack(pack, timeout, interval)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["pack"] ~= nil then pack = __a["pack"] end
-                if __a["timeout"] ~= nil then timeout = __a["timeout"] end
-                if __a["interval"] ~= nil then interval = __a["interval"] end
+                __kw_tbl = __a
+                if pack == __a then pack = nil end
+                if timeout == __a then timeout = nil end
+                if interval == __a then interval = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["pack"] ~= nil then pack = __kw_tbl["pack"] end
+            if __kw_tbl["timeout"] ~= nil then timeout = __kw_tbl["timeout"] end
+            if __kw_tbl["interval"] ~= nil then interval = __kw_tbl["interval"] end
         end
     end
     if timeout == nil then timeout = 6.0 end
@@ -112,11 +119,16 @@ switch_theme_pack_difficulty = function(hard_mode)
 local current, switched, target
     do
         local __args_check = py.pack(hard_mode)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["hard_mode"] ~= nil then hard_mode = __a["hard_mode"] end
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
         end
     end
     if hard_mode == nil then hard_mode = false end
@@ -141,14 +153,22 @@ select_theme_pack = function(hard_mode, floor, team_num, use_custom_theme_pack_w
 local all_theme_pack, bottom_right, crop, loop_count, max_index, max_weight, msg, pack, pack_name, refresh_times, result, scale, theme_pack_list_en, theme_pack_list_zh, theme_pack_name, theme_pack_weight, top_left, unknown_weight, weight_list
     do
         local __args_check = py.pack(hard_mode, floor, team_num, use_custom_theme_pack_weight)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["hard_mode"] ~= nil then hard_mode = __a["hard_mode"] end
-                if __a["floor"] ~= nil then floor = __a["floor"] end
-                if __a["team_num"] ~= nil then team_num = __a["team_num"] end
-                if __a["use_custom_theme_pack_weight"] ~= nil then use_custom_theme_pack_weight = __a["use_custom_theme_pack_weight"] end
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
+                if floor == __a then floor = nil end
+                if team_num == __a then team_num = nil end
+                if use_custom_theme_pack_weight == __a then use_custom_theme_pack_weight = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
+            if __kw_tbl["use_custom_theme_pack_weight"] ~= nil then use_custom_theme_pack_weight = __kw_tbl["use_custom_theme_pack_weight"] end
         end
     end
     if hard_mode == nil then hard_mode = false end
@@ -256,6 +276,7 @@ while py.truthy(true) do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if true then
                     local e = tostring(__err)
                     do local _ = py.log_level("error", ("识别主题包出错:" .. py.str(e)), nil) end
@@ -313,6 +334,7 @@ while py.truthy(true) do
                     end
                 end
                 if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
                     if true then
                         local e = tostring(__err)
                         do local _ = py.log_level("error", ("选择主题包出错:" .. py.str(e) .. ",尝试回到初始界面"), nil) end

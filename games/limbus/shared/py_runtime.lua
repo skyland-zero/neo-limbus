@@ -40,6 +40,19 @@ local function now_s()
 end
 M.now = now_s
 
+local function wall_s()
+    local g = rawget(_G, "Auto")
+    if g and type(g.wall_s) == "function" then
+        local ok, v = pcall(g.wall_s)
+        if ok and type(v) == "number" and v > 0 then return v end
+    end
+    if os and os.time then return os.time() end
+    return now_s()
+end
+M.wall = wall_s
+
+local key_of -- forward declared for set_diff
+
 function M.sleep(sec)
     sec = tonumber(sec) or 0
     if sec <= 0 then return end
@@ -149,11 +162,24 @@ function M.lazy_singleton(mod_name, field)
     return proxy
 end
 
-function M.zip(a, b)
-    local la, lb = M.iter_list(a), M.iter_list(b)
-    local n = math.min(#la, #lb)
+function M.zip(...)
+    local nargs = select("#", ...)
+    if nargs == 0 then return {} end
+    local lists = {}
+    local n = m_huge
+    for i = 1, nargs do
+        local l = M.iter_list(select(i, ...))
+        lists[i] = l
+        if #l < n then n = #l end
+    end
+    if n == m_huge then return {} end
     local out = {}
-    for i = 1, n do out[i] = M.tup(la[i], lb[i]) end
+    for i = 1, n do
+        local row = {}
+        for j = 1, nargs do row[j] = lists[j][i] end
+        row.n = nargs
+        out[i] = setmetatable(row, M.tuple_mt)
+    end
     return out
 end
 
@@ -232,10 +258,13 @@ function M.truthy(v)
     if g_type(v) == "table" then
         local mt = getmetatable(v)
         if mt == dict_mt or mt == set_mt or mt == tuple_mt or mt == pack_mt or (mt and (mt.__pytype == "tuple" or mt.__pytype == "dict")) then
-            for k in pairs(v) do
-                if k ~= "__kt" and k ~= "n" then return true end
+            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then
+                if v.n ~= nil then return v.n > 0 end
+                return #v > 0
             end
-            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then return #v > 0 end
+            for k in pairs(v) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "n" then return true end
+            end
             return false
         end
         if mt and mt.__cls then return true end
@@ -267,6 +296,8 @@ end
 function M.eq(a, b)
     if a == b then return true end
     local ta, tb = g_type(a), g_type(b)
+    if (ta == "boolean" and tb == "number") then return (a and 1 or 0) == b end
+    if (ta == "number" and tb == "boolean") then return a == (b and 1 or 0) end
     if ta ~= "table" or tb ~= "table" then return false end
     local ma, mb = getmetatable(a), getmetatable(b)
     -- Class instances and special objects compare by identity (like Python default).
@@ -275,25 +306,37 @@ function M.eq(a, b)
         return false
     end
     if ma == enum_member_mt or mb == enum_member_mt then return a == b end
-    local seen = {}
+    local function is_meta_key(k) return k == "__kt" or k == "__order" or k == "n" end
     local function deq(x, y)
         if x == y then return true end
-        if g_type(x) ~= "table" or g_type(y) ~= "table" then return false end
+        local tx, ty = g_type(x), g_type(y)
+        if (tx == "boolean" and ty == "number") then return (x and 1 or 0) == y end
+        if (tx == "number" and ty == "boolean") then return x == (y and 1 or 0) end
+        if tx ~= "table" or ty ~= "table" then return false end
         local mx, my = getmetatable(x), getmetatable(y)
         if (mx and (mx.__cls or mx == dt_mt)) or (my and (my.__cls or my == dt_mt)) then return false end
         if mx == enum_member_mt or my == enum_member_mt then return false end
+        local is_x_tup = (mx == tuple_mt or (mx and mx.__pytype == "tuple"))
+        local is_y_tup = (my == tuple_mt or (my and my.__pytype == "tuple"))
+        if is_x_tup ~= is_y_tup then return false end
+        if is_x_tup then
+            local nx, ny = x.n or #x, y.n or #y
+            if nx ~= ny then return false end
+            for i = 1, nx do
+                if not deq(x[i], y[i]) then return false end
+            end
+            return true
+        end
         local kx, ky = 0, 0
         for k, v in pairs(x) do
-            if k ~= "__kt" then
+            if not is_meta_key(k) then
                 kx = kx + 1
-                local yk = k
-                if y[yk] == nil and y.__kt == nil and g_type(k) == "table" then yk = k end
-                if y[yk] == nil then return false end
-                if not deq(v, y[yk]) then return false end
+                if y[k] == nil then return false end
+                if not deq(v, y[k]) then return false end
             end
         end
         for k in pairs(y) do
-            if k ~= "__kt" then ky = ky + 1 end
+            if not is_meta_key(k) then ky = ky + 1 end
         end
         return kx == ky
     end
@@ -318,6 +361,17 @@ function M.num(v)
 end
 
 function M.int(v)
+    if g_type(v) == "string" then
+        local s = v:gsub("^%s+", ""):gsub("%s+$", "")
+        local n = s_match(s, "^([%+%-]?%d+)$")
+        if not n then
+            error("ValueError: invalid literal for int() with base 10: '" .. v .. "'", 0)
+        end
+        return g_tonumber(n)
+    end
+    if v == nil then
+        error("TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'", 0)
+    end
     local n = M.num(v)
     if n ~= n then return 0 end
     if n >= 0 then return m_floor(n) end
@@ -462,7 +516,9 @@ end
 
 -- Tuple key support for dict keys like (node_x, node_y).
 function M.tup(...)
-    return setmetatable({ ... }, tuple_mt)
+    local t = { ... }
+    t.n = select("#", ...)
+    return setmetatable(t, tuple_mt)
 end
 
 local function is_tuple_tbl(k)
@@ -477,7 +533,8 @@ local function tkey(k)
     if t == "table" then
         if is_tuple_tbl(k) then
             local parts = {}
-            for i = 1, #k do parts[i] = tkey(k[i]) end
+            local n = k.n or #k
+            for i = 1, n do parts[i] = tkey(k[i]) end
             return "T(" .. table.concat(parts, ",") .. ")"
         end
         return "O:" .. g_tostring(k)
@@ -485,7 +542,7 @@ local function tkey(k)
     return "X:" .. g_tostring(k)
 end
 
-local function key_of(k)
+key_of = function(k)
     if is_tuple_tbl(k) then
         return tkey(k), true
     end
@@ -502,9 +559,37 @@ local function is_plain_array(t)
 end
 M.is_plain_array = is_plain_array
 
+dict_mt.__index = function(self, k)
+    if k == "get" then
+        return function(key, default)
+            local v = M.sub(self, key)
+            if v == nil then return default end
+            return v
+        end
+    elseif k == "keys" then
+        return function() return M.keys(self) end
+    elseif k == "values" then
+        return function() return M.values(self) end
+    elseif k == "items" then
+        return function() return M.items(self) end
+    elseif k == "copy" then
+        return function() return M.copy(self) end
+    elseif k == "pop" then
+        return function(key, default) return M.mcall(self, "pop", M.pack(key, default)) end
+    end
+    return nil
+end
+
 function M.dict(init_tbl)
-    local t = setmetatable({}, dict_mt)
+    local t = setmetatable({ __order = {} }, dict_mt)
     if init_tbl then
+        if getmetatable(init_tbl) == dict_mt then
+            for _, ek in ipairs(init_tbl.__order or {}) do
+                local orig = (init_tbl.__kt and init_tbl.__kt[ek] ~= nil) and init_tbl.__kt[ek] or ek
+                M.setsub(t, orig, init_tbl[ek])
+            end
+            return t
+        end
         if #init_tbl > 0 and g_type(init_tbl[1]) == "table" then
             for _, p in ipairs(init_tbl) do
                 M.setsub(t, M.sub(p, 0), M.sub(p, 1))
@@ -512,7 +597,7 @@ function M.dict(init_tbl)
             return t
         end
         for k, v in pairs(init_tbl) do
-            if k ~= "__kt" then M.setsub(t, k, v) end
+            if k ~= "__kt" and k ~= "__order" then M.setsub(t, k, v) end
         end
     end
     return t
@@ -520,14 +605,23 @@ end
 M.dict_mt_ctor = M.dict
 
 function M.sub(t, k)
-    if t == nil then return nil end
+    if t == nil then
+        error("TypeError: 'NoneType' object is not subscriptable", 0)
+    end
     local tt = g_type(t)
     if tt == "string" then
-        if g_type(k) ~= "number" then return nil end
+        if g_type(k) ~= "number" then
+            error("TypeError: string indices must be integers", 0)
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
+        if idx < 1 or idx > #t then
+            error("IndexError: string index out of range", 0)
+        end
         return s_sub(t, idx, idx)
     end
-    if tt ~= "table" then return nil end
+    if tt ~= "table" then
+        error("TypeError: object is not subscriptable", 0)
+    end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local ek = key_of(k)
@@ -536,7 +630,24 @@ function M.sub(t, k)
     if mt == set_mt then
         return t[key_of(k)] and true or nil
     end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if g_type(k) ~= "number" then return t[k] end
+        local n = t.n or #t
+        local idx = k >= 0 and (k + 1) or (n + k + 1)
+        if idx < 1 or idx > n then
+            error("IndexError: tuple index out of range", 0)
+        end
+        return t[idx]
+    end
     if g_type(k) == "number" then
+        if mt == nil and (t.__order == nil) then
+            local n = #t
+            local idx = k >= 0 and (k + 1) or (n + k + 1)
+            if idx < 1 or idx > n then
+                error("IndexError: list index out of range", 0)
+            end
+            return t[idx]
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
         return t[idx]
     end
@@ -546,12 +657,38 @@ end
 function M.setsub(t, k, v)
     if t == nil or g_type(t) ~= "table" then return end
     local mt = getmetatable(t)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
         local ek, is_s = key_of(k)
-        t[ek] = v
+        local ord = rawget(t, "__order")
+        if not ord then ord = {}; rawset(t, "__order", ord) end
+        if v == nil then
+            if rawget(t, ek) ~= nil then
+                for i = 1, #ord do
+                    if ord[i] == ek then table.remove(ord, i); break end
+                end
+            end
+            rawset(t, ek, nil)
+            if rawget(t, "__kt") then rawget(t, "__kt")[ek] = nil end
+        else
+            if rawget(t, ek) == nil then
+                ord[#ord + 1] = ek
+            end
+            rawset(t, ek, v)
+            if is_s then
+                local kt = rawget(t, "__kt")
+                if not kt then kt = {}; rawset(t, "__kt", kt) end
+                kt[ek] = k
+            end
+        end
+        return
+    end
+    if mt == set_mt then
+        local ek, is_s = key_of(k)
+        rawset(t, ek, v)
         if is_s then
-            t.__kt = t.__kt or {}
-            t.__kt[ek] = k
+            local kt = rawget(t, "__kt")
+            if not kt then kt = {}; rawset(t, "__kt", kt) end
+            kt[ek] = k
         end
         return
     end
@@ -620,18 +757,31 @@ function M.len(v)
     if tv == "string" then return #v end
     if tv ~= "table" then return 0 end
     local mt = getmetatable(v)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
+        local ord = rawget(v, "__order")
+        if ord then return #ord end
         local n = 0
         for k in pairs(v) do
-            if k ~= "__kt" then n = n + 1 end
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
         end
         return n
+    end
+    if mt == set_mt then
+        local n = 0
+        for k in pairs(v) do
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
+        end
+        return n
+    end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if v.n ~= nil then return v.n end
+        return #v
     end
     if mt == pack_mt then return v.n or #v end
     if #v > 0 then return #v end
     local n = 0
     for k in pairs(v) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
     end
     return n
 end
@@ -643,10 +793,20 @@ end
 
 local function collect_keys(d)
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            if rawget(d, ek) ~= nil then
+                out[#out + 1] = (kt and kt[ek] ~= nil) and kt[ek] or ek
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            if d.__kt and d.__kt[k] ~= nil then
-                out[#out + 1] = d.__kt[k]
+        if k ~= "__kt" and k ~= "__order" then
+            if kt and kt[k] ~= nil then
+                out[#out + 1] = kt[k]
             else
                 out[#out + 1] = k
             end
@@ -663,7 +823,7 @@ local function is_map_like(t)
     if mt and mt.__cls then return false end
     if #t > 0 then return false end
     for k in pairs(t) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
             return true
         end
     end
@@ -678,10 +838,18 @@ end
 
 function M.values(d)
     if g_type(d) ~= "table" then return {} end
-    if getmetatable(d) == set_mt then return collect_keys(d) end
+    local mt = getmetatable(d)
+    if mt == set_mt then return collect_keys(d) end
     local out = {}
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then out[#out + 1] = val end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
+        if k ~= "__kt" and k ~= "__order" then
             out[#out + 1] = d[k]
         end
     end
@@ -691,9 +859,21 @@ end
 function M.items(d)
     if g_type(d) ~= "table" then return {} end
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then
+                local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                out[#out + 1] = M.tup(orig, val)
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            local orig = (d.__kt and d.__kt[k] ~= nil) and d.__kt[k] or k
+        if k ~= "__kt" and k ~= "__order" then
+            local orig = (kt and kt[k] ~= nil) and kt[k] or k
             out[#out + 1] = M.tup(orig, d[k])
         end
     end
@@ -741,25 +921,40 @@ function M.dict_items_iter(d)
     return M.items(d)
 end
 
+-- Shallow copy matching Python list.copy() / dict.copy() / set.copy().
 function M.copy(t)
     if g_type(t) ~= "table" then return t end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local out = M.dict()
-        for k in pairs(t) do
-            if k ~= "__kt" then
-                local v = t[k]
-                if g_type(v) == "table" then v = M.copy(v) end
-                M.setsub(out, k, v)
+        local kt = rawget(t, "__kt")
+        local ord = rawget(t, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local val = rawget(t, ek)
+                if val ~= nil then
+                    local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                    M.setsub(out, orig, val)
+                end
+            end
+        else
+            for k, v in pairs(t) do
+                if k ~= "__kt" and k ~= "__order" then
+                    local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                    M.setsub(out, orig, v)
+                end
             end
         end
         return out
     end
+    if mt == set_mt then
+        return M.set(collect_keys(t))
+    end
     local out = {}
     for k, v in pairs(t) do
-        if g_type(v) == "table" and mt == nil then v = M.copy(v) end
         out[k] = v
     end
+    if mt then setmetatable(out, mt) end
     return out
 end
 
@@ -827,18 +1022,23 @@ end
 local function key_lt(a, b)
     local ta, tb = g_type(a), g_type(b)
     if ta == "table" and tb == "table" then
-        local n = math.max(#a, #b)
+        local na = a.n or #a
+        local nb = b.n or #b
+        local n = math.max(na, nb)
         for i = 1, n do
             local x, y = a[i], b[i]
-            if x == nil and y == nil then return false end
-            if x == nil then return false end
-            if y == nil then return true end
-            if not M.eq(x, y) then return key_lt(x, y) end
+            if i > na and i > nb then return false end
+            if i > na then return true end
+            if i > nb then return false end
+            if x == nil and y == nil then
+            elseif x == nil then return true
+            elseif y == nil then return false
+            elseif not M.eq(x, y) then return key_lt(x, y) end
         end
         return false
     end
-    if g_type(a) == "boolean" then a = a and 1 or 0 end
-    if g_type(b) == "boolean" then b = b and 1 or 0 end
+    if ta == "boolean" then a = a and 1 or 0; ta = "number" end
+    if tb == "boolean" then b = b and 1 or 0; tb = "number" end
     if ta ~= tb then
         if ta == "number" and tb == "string" then return tostring(a) < b end
         if ta == "string" and tb == "number" then return a < tostring(b) end
@@ -848,13 +1048,20 @@ local function key_lt(a, b)
     return a < b
 end
 
+-- Stable sort matching Python Timsort guarantees.
 local function sort_impl(t, key_fn, reverse)
     local n = #t
     local items = {}
-    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i] } end
+    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i], idx = i } end
     table.sort(items, function(a, b)
-        if reverse then return key_lt(b.k, a.k) end
-        return key_lt(a.k, b.k)
+        if reverse then
+            if key_lt(b.k, a.k) then return true end
+            if key_lt(a.k, b.k) then return false end
+            return a.idx < b.idx
+        end
+        if key_lt(a.k, b.k) then return true end
+        if key_lt(b.k, a.k) then return false end
+        return a.idx < b.idx
     end)
     for i = 1, #items do t[i] = items[i].v end
     for i = #items + 1, n do t[i] = nil end
@@ -1016,7 +1223,19 @@ end
 function M.round(x, n)
     x = M.num(x)
     local f = 10 ^ (n or 0)
-    return m_floor(x * f + 0.5) / f
+    local scaled = x * f
+    local fl = m_floor(scaled)
+    local frac = scaled - fl
+    local r
+    if frac < 0.5 then
+        r = fl
+    elseif frac > 0.5 then
+        r = fl + 1
+    else
+        -- Bankers rounding (round half to even), matching Python 3 round().
+        r = (fl % 2 == 0) and fl or (fl + 1)
+    end
+    return r / f
 end
 
 function M.divmod(a, b)
@@ -1120,8 +1339,8 @@ end
 function M.staticmethod(cls_tbl, fn)
     local expected_self = function(v)
         if v == cls_tbl then return true end
-        local mt = g_type(v) == "table" and getmetatable(v)
-        return mt ~= nil and mt.__cls_table == cls_tbl
+        local mt = g_type(v) == "table" and getmetatable(v) or nil
+        return g_type(mt) == "table" and mt.__cls_table == cls_tbl
     end
     return function(...)
         local a = M.pack(...)
@@ -1182,12 +1401,13 @@ function M.re_match(pat, s)
         return nil
     end
     if pat == "^(\\d+)%.?[/／]" or pat == "(\\d+)%.?[/／]" then
-        local m = s_match(s, "^(%d+)%.?/")
-        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") end
+        local m = s_match(s, "^(%d+)%.?/") or s_match(s, "^(%d+)%.?／")
+        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") or s_match(s, "^(%d+)%s*%.?%s*／") end
         if m then return make_match_obj(m, { m }) end
         return nil
     end
     local lp = lua_pat(pat)
+    if s_sub(lp, 1, 1) ~= "^" then lp = "^" .. lp end
     local st, en = s_find(s, lp, 1)
     if not st then return nil end
     local caps = {}
@@ -1258,8 +1478,16 @@ function str_methods.strip(s, chars)
     local pat = "[" .. esc_lua(M.str(chars)) .. "]"
     return (s:gsub("^" .. pat .. "+", ""):gsub(pat .. "+$", ""))
 end
-function str_methods.lstrip(s) return (s:gsub("^%s+", "")) end
-function str_methods.rstrip(s) return (s:gsub("%s+$", "")) end
+function str_methods.lstrip(s, chars)
+    if chars == nil then return (s:gsub("^%s+", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub("^" .. pat .. "+", ""))
+end
+function str_methods.rstrip(s, chars)
+    if chars == nil then return (s:gsub("%s+$", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub(pat .. "+$", ""))
+end
 function str_methods.replace(s, old, new, count)
     if old == nil or old == "" then return s end
     return (s_gsub(s, esc_lua(M.str(old)), function() return new end, count))
@@ -1292,10 +1520,14 @@ function str_methods.startswith(s, prefix, start)
     local idx = start and (M.int(start) + 1) or 1
     return s_sub(s, idx, idx + #prefix - 1) == prefix
 end
-function str_methods.endswith(s, suffix, endpos)
+function str_methods.endswith(s, suffix, start, endpos)
     if suffix == nil then return false end
-    local n = endpos and M.int(endpos) or #s
-    return s_sub(s, n - #suffix + 1, n) == suffix
+    local st = start and (M.int(start) + 1) or 1
+    local en = endpos and M.int(endpos) or #s
+    if st < 1 then st = 1 end
+    if en > #s then en = #s end
+    if en - st + 1 < #suffix then return false end
+    return s_sub(s, en - #suffix + 1, en) == suffix
 end
 function str_methods.isdigit(s)
     return #s > 0 and s_match(s, "^%d+$") ~= nil
@@ -1341,16 +1573,15 @@ function M.strfmt(spec, v)
     return M.str(v)
 end
 
--- Datetime / time helpers ----------------------------------------------------
+-- Datetime / time helpers (Asia/Seoul UTC+9, matching AALC utils/utils.py) --
 
 local function epoch_parts(ts)
-    -- Approximate local civil parts using UTC+8 offset (good enough for logging).
-    local sec = m_floor(ts) + 8 * 3600
+    local sec = m_floor(ts) + 9 * 3600
     local day_sec = sec % 86400
     local hour = m_floor(day_sec / 3600)
     local minute = m_floor((day_sec % 3600) / 60)
     local second = day_sec % 60
-    -- Days since 1970-01-01 (Thursday). Python Monday=0 weekday: (days + 3) % 7, isoweekday +1
+    -- Days since 1970-01-01 (Thursday). Python isoweekday: Mon=1..Sun=7.
     local days = m_floor(sec / 86400)
     local isow = ((days + 3) % 7) + 1
     return isow, hour, minute, second, day_sec
@@ -1363,15 +1594,15 @@ local function make_dt(ts)
 end
 
 M.datetime = {
-    now = function(tz) return make_dt(now_s()) end,
+    now = function(tz) return make_dt(wall_s()) end,
     fromtimestamp = function(ts, tz) return make_dt(M.num(ts)) end,
 }
 
 M.time_mod = {
-    time = function() return now_s() end,
+    time = function() return wall_s() end,
     monotonic = function() return now_s() end,
     sleep = function(s) M.sleep(s) end,
-    localtime = function(t) return t or now_s() end,
+    localtime = function(t) return t or wall_s() end,
     strftime = function(fmt, t)
         local _, h, m, s = epoch_parts(M.num(t))
         local out = M.str(fmt)
@@ -1384,7 +1615,7 @@ M.platform_mod = { system = function() return "Windows" end }
 M.os_mod = { system = function(...) return 0 end, path = { join = function(...) return table.concat({ ... }, "/") end, exists = function() return false end } }
 
 function M.get_day_of_week()
-    local isow, hour = epoch_parts(now_s())
+    local isow, hour = epoch_parts(wall_s())
     local day = isow
     if hour < 6 and day == 1 then return 7 end
     if hour < 6 then day = day - 1 end
@@ -1400,20 +1631,35 @@ function M.calculate_the_teams()
 end
 
 function M.check_hard_mirror_time(last_change)
-    -- Hard mirror resets Thursdays at 05:00 Asia/Shanghai (03:00 Seoul is close; use weekly cycle check).
+    if last_change == nil then
+        local c = rawget(_G, "cfg")
+        last_change = c and c.last_auto_change
+    end
+    last_change = tonumber(last_change)
     if not last_change or last_change <= 0 then return false end
+    local now = wall_s()
+    if last_change >= now then return false end
+    -- Hard mirror resets Thursdays 05:00 Asia/Seoul (Wednesday 20:00 UTC).
+    -- Since Unix epoch 0 is Thursday 00:00 UTC, adding +4h aligns boundaries to Wed 20:00 UTC.
     local week = 7 * 86400
-    local now = now_s()
-    local period = m_floor((now + 2 * 86400 - 5 * 3600) / week)
-    local last_period = m_floor((last_change + 2 * 86400 - 5 * 3600) / week)
+    local period = m_floor((now + 4 * 3600) / week)
+    local last_period = m_floor((last_change + 4 * 3600) / week)
     return last_period < period
 end
 
 -- Exceptions -----------------------------------------------------------------
 
+function M.is_cancel_err(err)
+    if err == nil then return false end
+    if g_type(err) == "table" and err.__pyflow then return false end
+    local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
+    return s_find(es, "__neo_cancelled__", 1, true) ~= nil or s_find(es, "flow lua: cancelled", 1, true) ~= nil
+end
+
 function M.exc_match(err, names)
     if err == nil then return false end
     if g_type(err) == "table" and err.__pyflow then return false end
+    if M.is_cancel_err(err) then return false end
     local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
     if names == nil or #names == 0 then return true end
     for _, n in ipairs(names) do
@@ -1457,7 +1703,18 @@ function py_sub_safe(t, i)
 end
 
 function img_methods.resize(img, size, ...)
-    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert }
+    local sc = img.scale or 1.0
+    local cur_w = 0
+    if img.crop then
+        cur_w = M.num(img.crop[3]) - M.num(img.crop[1])
+    end
+    if g_type(size) == "table" and cur_w > 0 then
+        local nw = M.num(size[1] or 0)
+        if nw > 0 then sc = nw / cur_w end
+    elseif g_type(size) == "table" then
+        sc = 2.0
+    end
+    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert, scale = sc, det_rec = true }
 end
 
 function img_methods.convert(img, mode)
@@ -1570,10 +1827,15 @@ function M.mcall(t, name, args, kw)
             if t.__kt then t.__kt[key_of(a1)] = nil end
             return nil
         elseif name == "pop" then
-            local k = next(t)
+            local k = nil
+            for cand in pairs(t) do
+                if cand ~= "__kt" and cand ~= "__order" then k = cand; break end
+            end
             if k == nil then return nil end
-            local v = (t.__kt and t.__kt[k]) or k
-            t[k] = nil
+            local kt = rawget(t, "__kt")
+            local v = (kt and kt[k] ~= nil) and kt[k] or k
+            rawset(t, k, nil)
+            if kt then kt[k] = nil end
             return v
         elseif name == "copy" then
             return M.set(M.iter_list(t))
@@ -1649,8 +1911,23 @@ function M.mcall(t, name, args, kw)
         return M.items(t)
     elseif name == "update" then
         if g_type(a1) == "table" then
-            for k, v in pairs(a1) do
-                if k ~= "__kt" then M.setsub(t, k, v) end
+            if getmetatable(a1) == dict_mt and rawget(a1, "__order") then
+                local kt = rawget(a1, "__kt")
+                for _, ek in ipairs(rawget(a1, "__order")) do
+                    local val = rawget(a1, ek)
+                    if val ~= nil then
+                        local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                        M.setsub(t, orig, val)
+                    end
+                end
+            else
+                local kt = rawget(a1, "__kt")
+                for k, v in pairs(a1) do
+                    if k ~= "__kt" and k ~= "__order" then
+                        local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                        M.setsub(t, orig, v)
+                    end
+                end
             end
         end
         return nil
@@ -1734,12 +2011,32 @@ end
 
 function M.dict_merge(base, extra)
     local d = M.dict()
-    for k, v in pairs(base or {}) do
-        if k ~= "__kt" and k ~= "__py_kw" then M.setsub(d, k, v) end
+    if g_type(base) == "table" then
+        local kt = rawget(base, "__kt")
+        local ord = rawget(base, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(base, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(base) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
+        end
     end
     if g_type(extra) == "table" then
-        for k, v in pairs(extra) do
-            if k ~= "__kt" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, k, v) end
+        local kt = rawget(extra, "__kt")
+        local ord = rawget(extra, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(extra, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(extra) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
         end
     end
     return d
@@ -1901,10 +2198,65 @@ function M.cfg_mcall(cfg, name, args, kw)
         if type(q) == "table" and #q > 1 then
             local first = table.remove(q, 1)
             q[#q + 1] = first
+            if type(cfg.teams_order) == "table" then
+                local ord = {}
+                for i = 1, #q do ord[i] = q[i] end
+                cfg.teams_order = ord
+            end
         end
         return true
     end
-    if name == "normalize_and_sync_team_state" then return true end
+    if name == "normalize_and_sync_team_state" then
+        local teams = cfg.teams
+        if type(teams) ~= "table" then teams = {}; cfg.teams = teams end
+        local cd = M.get_mod("cfg_defaults")
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 0 then
+            local sel = {}
+            local ord = {}
+            local valid_q = {}
+            for _, tid in ipairs(q) do
+                local id = M.int(tid)
+                if id >= 1 then
+                    local k = tostring(id)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = id })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = id
+                        sel[id] = true
+                        ord[#ord + 1] = id
+                    end
+                end
+            end
+            for i = 1, #valid_q do
+                if sel[i] == nil then sel[i] = false end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_be_select = sel
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        elseif type(cfg.teams_be_select) == "table" then
+            local valid_q = {}
+            local ord = {}
+            for i = 1, #cfg.teams_be_select do
+                if M.truthy(cfg.teams_be_select[i]) then
+                    local k = tostring(i)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = i })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = i
+                        ord[#ord + 1] = i
+                    end
+                end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        end
+        return true
+    end
     return M.mcall(cfg, name, args, kw)
 end
 

@@ -697,6 +697,8 @@ pub const Context = struct {
     /// 复用抓帧缓冲（screenshot_into 目标）与缩放暂存缓冲；与 frame_img 双缓冲交换。
     capture_buf: ?vision.RgbaImage = null,
     fit_buf: ?vision.RgbaImage = null,
+    /// 设备侧抓帧序列号（如 WGC frame seq）：画面未变时跳过拷贝、swizzle 与缩放。
+    device_frame_seq: u64 = 0,
     /// 帧序号：每次换帧递增，用于同帧 ROI 指纹缓存失效判定。
     frame_gen: u64 = 0,
     /// 同帧 ROI 像素指纹缓存（按 region 复用，换帧失效）。
@@ -926,10 +928,25 @@ pub const Context = struct {
         if (use_raw_flip) {
             captured_raw = try dev.screenshotRawInto(alloc, cap);
         }
-        if (!captured_raw and !(try dev.screenshotInto(alloc, cap))) {
-            const raw = try dev.screenshot(alloc);
-            if (cap.pix.len > 0) alloc.free(cap.pix);
-            cap.* = raw;
+        if (!captured_raw) {
+            if (self.frame_img == null) self.device_frame_seq = 0;
+            if (try dev.screenshotIfNewer(alloc, cap, &self.device_frame_seq)) |st| {
+                if (st == .unchanged and self.frame_img != null) {
+                    const capture_dt: u64 = @intCast(@max(0, nowNs(self.deps.io) - tc0));
+                    self.frame_motion = 0;
+                    self.deps.on_frame_fn(self.deps.on_frame_ptr, &self.frame_img.?);
+                    if (self.deps.perf) |p| {
+                        _ = p.frame_skip_count.fetchAdd(1, .monotonic);
+                        _ = p.refresh_all_ns.fetchAdd(@intCast(@max(0, nowNs(self.deps.io) - t0)), .monotonic);
+                        _ = p.capture_ns.fetchAdd(capture_dt, .monotonic);
+                    }
+                    return &self.frame_img.?;
+                }
+            } else if (!(try dev.screenshotInto(alloc, cap))) {
+                const raw = try dev.screenshot(alloc);
+                if (cap.pix.len > 0) alloc.free(cap.pix);
+                cap.* = raw;
+            }
         }
         // 设备抓帧耗时（监控拆分口径）：其余（缩放/哈希/换帧）归入后处理。
         const capture_dt: u64 = @intCast(@max(0, nowNs(self.deps.io) - tc0));

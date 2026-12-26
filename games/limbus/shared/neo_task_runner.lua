@@ -20,17 +20,24 @@ local function rpc(payload)
 end
 
 local function is_cancelled()
-    local ok, res = pcall(rpc, { op = "cancelled" })
-    if ok and type(res) == "table" and res.cancelled then
-        return true
+    if not (Auto and Auto._rpc) then return false end
+    local ok, rc, s = pcall(Auto._rpc, "cancelled", "{}")
+    if ok then
+        if type(rc) == "table" then return rc.cancelled == true end
+        if type(s) == "string" and s:find('"cancelled":true', 1, true) then return true end
     end
     return false
 end
 
 local function now_ms()
-    local ok, res = pcall(rpc, { op = "now_ms" })
-    if ok and type(res) == "table" and type(res.ms) == "number" then
-        return res.ms
+    if not (Auto and Auto._rpc) then return 0 end
+    local ok, rc, s = pcall(Auto._rpc, "now_ms", "{}")
+    if ok then
+        if type(rc) == "table" and type(rc.ms) == "number" then return rc.ms end
+        if type(s) == "string" and #s > 0 then
+            local ok_d, d = pcall(json.decode, s)
+            if ok_d and type(d) == "table" and type(d.ms) == "number" then return d.ms end
+        end
     end
     return 0
 end
@@ -59,14 +66,26 @@ local function merge_opts_into_cfg(opts)
     end
     for k, v in pairs(opts) do
         if type(k) == "string" and k ~= "_cfg" then
+            local existing = rawget(cfg, k)
+            local coerced = v
+            if type(existing) == "boolean" and type(v) == "string" then
+                if v == "true" or v == "True" or v == "1" then
+                    coerced = true
+                elseif v == "false" or v == "False" or v == "0" then
+                    coerced = false
+                end
+            elseif type(existing) == "number" and type(v) == "string" then
+                local nv = tonumber(v)
+                if nv ~= nil then coerced = nv end
+            end
             pcall(function()
                 if type(rawget(cfg, "set_value")) == "function" and rawget(cfg, "_store") ~= nil then
-                    cfg:set_value(k, v)
+                    cfg:set_value(k, coerced)
                 else
-                    rawset(cfg, k, v)
+                    rawset(cfg, k, coerced)
                 end
             end)
-            rawset(cfg, k, v)
+            rawset(cfg, k, coerced)
         end
     end
 end
@@ -132,6 +151,7 @@ function M.make(spec)
     local state = 0 -- 0 running, 1 done, 2 failed, 3 cancelled
     local started_ms = 0
     local timeout_sec = tonumber(spec.timeout_sec) or 0
+    local restore_sleep = nil
 
     local function runner(opts)
         merge_opts_into_cfg(opts)
@@ -155,7 +175,9 @@ function M.make(spec)
         local restore = function()
             if Auto and saved_auto_sleep then Auto.sleep = saved_auto_sleep end
             M._active_sleep = nil
+            restore_sleep = nil
         end
+        restore_sleep = restore
 
         local ok, err
         if type(spec.pre) == "function" then
@@ -173,8 +195,13 @@ function M.make(spec)
                 restore()
                 error(args[1], 0)
             end
+            local call_args = args
+            if #args == 1 and type(args[1]) == "table" and args[1].__py_kw == nil then
+                call_args = args[1]
+            end
+            local unpack_fn = (type(table) == "table" and table.unpack) or unpack
             ok, err = pcall(function()
-                return entry(table.unpack(args))
+                return entry(unpack_fn(call_args, 1, call_args.n or #call_args))
             end)
         else
             ok, err = pcall(entry)
@@ -215,7 +242,7 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         -- start() contract: 0 = launched; step() reports done/failed/cancelled.
@@ -225,11 +252,13 @@ function M.make(spec)
     local function step()
         if finished or not co then return state end
         if is_cancelled() then
+            if restore_sleep then restore_sleep() end
             state = 3
             finished = true
             return state
         end
         if timeout_sec > 0 and (now_ms() - started_ms) > timeout_sec * 1000 then
+            if restore_sleep then restore_sleep() end
             if Auto and Auto.log then pcall(Auto.log, "error", "task timeout") end
             state = 2
             finished = true
@@ -237,6 +266,7 @@ function M.make(spec)
         end
         local ok, err = coroutine.resume(co)
         if not ok then
+            if restore_sleep then restore_sleep() end
             local msg = tostring(err)
             if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
                 state = 3
@@ -246,13 +276,15 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if restore_sleep then restore_sleep() end
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         return state
     end
 
     local function stop()
+        if restore_sleep then restore_sleep() end
         finished = true
         state = 3
         co = nil

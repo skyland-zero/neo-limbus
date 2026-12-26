@@ -40,9 +40,9 @@ pub const Detector = struct {
     ort_ocr: *ort.OrtOcr,
     sess: ?*c.OrtSession = null,
     opts: ?*c.OrtSessionOptions = null,
+    run_options: ?*c.OrtRunOptions = null,
     in_name: ?[*:0]const u8 = null,
     out_name: ?[*:0]const u8 = null,
-    tensor: []f32 = &.{},
 
     pub fn init(allocator: std.mem.Allocator, ocr: *ort.OrtOcr, model_path: []const u8) ?*Detector {
         const self = allocator.create(Detector) catch return null;
@@ -61,35 +61,66 @@ pub const Detector = struct {
         _ = api.SetInterOpNumThreads.?(opts.?, 1);
         if (api.AddSessionConfigEntry) |add_cfg| {
             _ = add_cfg(opts.?, "session.intra_op.allow_spinning", "0");
+            _ = add_cfg(opts.?, "session.inter_op.allow_spinning", "0");
         }
 
-        const path16 = std.unicode.utf8ToUtf16LeAllocZ(allocator, model_path) catch return null;
+        // Release unused ORT CPU BFC arena chunks after every YOLO Run (~80-120 MB peak).
+        var run_opts: ?*c.OrtRunOptions = null;
+        if (api.CreateRunOptions) |create_ro| {
+            if (api.ReleaseRunOptions != null and create_ro(&run_opts) == null) {
+                if (run_opts) |ro| {
+                    if (api.AddRunConfigEntry) |add_rc| {
+                        if (add_rc(ro, "memory.enable_memory_arena_shrinkage", "cpu:0")) |st| {
+                            api.ReleaseStatus.?(st);
+                            api.ReleaseRunOptions.?(ro);
+                            run_opts = null;
+                        }
+                    } else {
+                        api.ReleaseRunOptions.?(ro);
+                        run_opts = null;
+                    }
+                }
+            }
+        }
+        self.run_options = run_opts;
+
+        const path16 = std.unicode.utf8ToUtf16LeAllocZ(allocator, model_path) catch {
+            self.deinit();
+            return null;
+        };
         defer allocator.free(path16);
         var sess: ?*c.OrtSession = null;
         if (api.CreateSession.?(ocr.env, path16.ptr, opts, &sess) != null or sess == null) {
-            api.ReleaseSessionOptions.?(opts);
-            allocator.destroy(self);
+            self.deinit();
             return null;
         }
         self.sess = sess;
 
         var in_ptr: [*c]u8 = null;
         var out_ptr: [*c]u8 = null;
-        if (api.SessionGetInputName.?(sess.?, 0, ocr.ort_alloc, &in_ptr) != null) return null;
-        if (api.SessionGetOutputName.?(sess.?, 0, ocr.ort_alloc, &out_ptr) != null) return null;
+        if (api.SessionGetInputName.?(sess.?, 0, ocr.ort_alloc, &in_ptr) != null) {
+            self.deinit();
+            return null;
+        }
+        if (api.SessionGetOutputName.?(sess.?, 0, ocr.ort_alloc, &out_ptr) != null) {
+            _ = api.AllocatorFree.?(ocr.ort_alloc, @constCast(@ptrCast(in_ptr)));
+            self.deinit();
+            return null;
+        }
         self.in_name = @ptrCast(in_ptr);
         self.out_name = @ptrCast(out_ptr);
-        self.tensor = allocator.alloc(f32, 3 * model_w * model_h) catch return null;
         return self;
     }
 
     pub fn deinit(self: *Detector) void {
         const api = self.ort_ocr.api;
         if (self.sess) |s| api.ReleaseSession.?(s);
+        if (self.run_options) |ro| {
+            if (api.ReleaseRunOptions) |rel| rel(ro);
+        }
         if (self.opts) |o| api.ReleaseSessionOptions.?(o);
         if (self.in_name) |p| _ = api.AllocatorFree.?(self.ort_ocr.ort_alloc, @constCast(@ptrCast(p)));
         if (self.out_name) |p| _ = api.AllocatorFree.?(self.ort_ocr.ort_alloc, @constCast(@ptrCast(p)));
-        if (self.tensor.len > 0) self.allocator.free(self.tensor);
         self.allocator.destroy(self);
     }
 
@@ -103,42 +134,114 @@ pub const Detector = struct {
 
     /// Runs YOLO on `rgba` (tightly packed RGBA, w*h*4). `out` receives detected nodes.
     pub fn detect(self: *Detector, rgba: []const u8, w: i32, h: i32, bus_x: i32, out: []Node) usize {
+        return self.detectImpl(rgba, w, h, false, bus_x, out);
+    }
+
+    /// Runs YOLO directly on native packed BGRA (w*h*4) without whole-frame swizzling.
+    pub fn detectBgra(self: *Detector, bgra: []const u8, w: i32, h: i32, bus_x: i32, out: []Node) usize {
+        return self.detectImpl(bgra, w, h, true, bus_x, out);
+    }
+
+    fn detectImpl(self: *Detector, pixels: []const u8, w: i32, h: i32, is_bgra: bool, bus_x: i32, out: []Node) usize {
         const sess = self.sess orelse return 0;
         const inp = self.in_name orelse return 0;
         const outp = self.out_name orelse return 0;
-        if (w <= 0 or h <= 0 or rgba.len < @as(usize, @intCast(w * h * 4))) return 0;
+        if (w <= 0 or h <= 0 or pixels.len < @as(usize, @intCast(w * h * 4))) return 0;
 
         const sw: f64 = @floatFromInt(w);
         const sh: f64 = @floatFromInt(h);
         const scale = @min(@as(f64, @floatFromInt(model_w)) / sw, @as(f64, @floatFromInt(model_h)) / sh);
-        const rw: usize = @intFromFloat(@round(sw * scale));
-        const rh: usize = @intFromFloat(@round(sh * scale));
-        const pad_x: i32 = @intCast((model_w - rw) / 2);
-        const pad_y: i32 = @intCast((model_h - rh) / 2);
+        const rw: usize = @min(model_w, @as(usize, @intFromFloat(@round(sw * scale))));
+        const rh: usize = @min(model_h, @as(usize, @intFromFloat(@round(sh * scale))));
+        const pad_x_u: usize = (model_w - rw) / 2;
+        const pad_y_u: usize = (model_h - rh) / 2;
+        const pad_x: i32 = @intCast(pad_x_u);
+        const pad_y: i32 = @intCast(pad_y_u);
 
-        // Nearest-neighbour resize + letterbox (cv2.resize INTER_LINEAR vs nearest has
-        // negligible effect on YOLO bounding box centers).
+        // Precompute bilinear X lookup offsets & weights matching cv2.resize(INTER_LINEAR).
         const plane = model_w * model_h;
-        for (0..plane) |i| {
-            self.tensor[i] = 114.0 / 255.0;
-            self.tensor[plane + i] = 114.0 / 255.0;
-            self.tensor[2 * plane + i] = 114.0 / 255.0;
+        const pad_val: f32 = 114.0 / 255.0;
+        const inv_255: f32 = 1.0 / 255.0;
+        const max_x_i: i32 = w - 1;
+        const max_y_i: i32 = h - 1;
+        var x0_off: [model_w]usize = undefined;
+        var x1_off: [model_w]usize = undefined;
+        var x_wx: [model_w]f32 = undefined;
+        for (0..rw) |xx| {
+            const sxf = (@as(f64, @floatFromInt(xx)) + 0.5) / scale - 0.5;
+            const x0f = @floor(sxf);
+            const x0i: i32 = @intFromFloat(x0f);
+            const cx0: usize = @intCast(std.math.clamp(x0i, 0, max_x_i));
+            const cx1: usize = @intCast(std.math.clamp(x0i + 1, 0, max_x_i));
+            x0_off[xx] = cx0 * 4;
+            x1_off[xx] = cx1 * 4;
+            x_wx[xx] = @floatCast(std.math.clamp(sxf - x0f, 0.0, 1.0));
         }
+        const r_idx: usize = if (is_bgra) 2 else 0;
+        const b_idx: usize = if (is_bgra) 0 else 2;
+        const row_stride: usize = @as(usize, @intCast(w)) * 4;
+
+        // Allocate 6.3 MB input tensor only for the duration of this rare map-scan inference.
+        const tensor = self.allocator.alloc(f32, 3 * model_w * model_h) catch return 0;
+        defer self.allocator.free(tensor);
+
+        // Top & bottom letterbox strips
+        inline for (0..3) |ch| {
+            const base = ch * plane;
+            if (pad_y_u > 0) @memset(tensor[base .. base + pad_y_u * model_w], pad_val);
+            const bot_start = (pad_y_u + rh) * model_w;
+            if (bot_start < plane) @memset(tensor[base + bot_start .. base + plane], pad_val);
+        }
+        // Active rows + left/right padding strips
+        const right_start = pad_x_u + rw;
+        const right_len = model_w - right_start;
         for (0..rh) |yy| {
-            const my = yy + @as(usize, @intCast(pad_y));
-            if (my >= model_h) break;
-            const sy: usize = @intFromFloat(@floor((@as(f64, @floatFromInt(yy)) + 0.5) / scale - 0.5));
-            const sy_clamped = @min(sy, @as(usize, @intCast(h - 1)));
+            const my = pad_y_u + yy;
+            const syf = (@as(f64, @floatFromInt(yy)) + 0.5) / scale - 0.5;
+            const y0f = @floor(syf);
+            const y0i: i32 = @intFromFloat(y0f);
+            const cy0: usize = @intCast(std.math.clamp(y0i, 0, max_y_i));
+            const cy1: usize = @intCast(std.math.clamp(y0i + 1, 0, max_y_i));
+            const wy: f32 = @floatCast(std.math.clamp(syf - y0f, 0.0, 1.0));
+            const inv_wy: f32 = 1.0 - wy;
+            const row0 = pixels[cy0 * row_stride ..];
+            const row1 = pixels[cy1 * row_stride ..];
+            const dst_row = my * model_w;
+            if (pad_x_u > 0) {
+                inline for (0..3) |ch| {
+                    @memset(tensor[ch * plane + dst_row .. ch * plane + dst_row + pad_x_u], pad_val);
+                }
+            }
+            const active_dst = dst_row + pad_x_u;
             for (0..rw) |xx| {
-                const mx = xx + @as(usize, @intCast(pad_x));
-                if (mx >= model_w) break;
-                const sx: usize = @intFromFloat(@floor((@as(f64, @floatFromInt(xx)) + 0.5) / scale - 0.5));
-                const sx_clamped = @min(sx, @as(usize, @intCast(w - 1)));
-                const src = (sy_clamped * @as(usize, @intCast(w)) + sx_clamped) * 4;
-                const dst = my * model_w + mx;
-                self.tensor[dst] = @as(f32, @floatFromInt(rgba[src])) / 255.0;
-                self.tensor[plane + dst] = @as(f32, @floatFromInt(rgba[src + 1])) / 255.0;
-                self.tensor[2 * plane + dst] = @as(f32, @floatFromInt(rgba[src + 2])) / 255.0;
+                const o0 = x0_off[xx];
+                const o1 = x1_off[xx];
+                const wx = x_wx[xx];
+                const inv_wx: f32 = 1.0 - wx;
+                const d = active_dst + xx;
+
+                const r00: f32 = @floatFromInt(row0[o0 + r_idx]);
+                const r10: f32 = @floatFromInt(row0[o1 + r_idx]);
+                const r01: f32 = @floatFromInt(row1[o0 + r_idx]);
+                const r11: f32 = @floatFromInt(row1[o1 + r_idx]);
+                tensor[d] = ((r00 * inv_wx + r10 * wx) * inv_wy + (r01 * inv_wx + r11 * wx) * wy) * inv_255;
+
+                const g00: f32 = @floatFromInt(row0[o0 + 1]);
+                const g10: f32 = @floatFromInt(row0[o1 + 1]);
+                const g01: f32 = @floatFromInt(row1[o0 + 1]);
+                const g11: f32 = @floatFromInt(row1[o1 + 1]);
+                tensor[plane + d] = ((g00 * inv_wx + g10 * wx) * inv_wy + (g01 * inv_wx + g11 * wx) * wy) * inv_255;
+
+                const b00: f32 = @floatFromInt(row0[o0 + b_idx]);
+                const b10: f32 = @floatFromInt(row0[o1 + b_idx]);
+                const b01: f32 = @floatFromInt(row1[o0 + b_idx]);
+                const b11: f32 = @floatFromInt(row1[o1 + b_idx]);
+                tensor[2 * plane + d] = ((b00 * inv_wx + b10 * wx) * inv_wy + (b01 * inv_wx + b11 * wx) * wy) * inv_255;
+            }
+            if (right_len > 0) {
+                inline for (0..3) |ch| {
+                    @memset(tensor[ch * plane + dst_row + right_start .. ch * plane + dst_row + model_w], pad_val);
+                }
             }
         }
 
@@ -147,8 +250,8 @@ pub const Detector = struct {
         var shape = [4]i64{ 1, 3, @intCast(model_h), @intCast(model_w) };
         if (!self.checkStatus(api.CreateTensorWithDataAsOrtValue.?(
             self.ort_ocr.meminfo,
-            self.tensor.ptr,
-            self.tensor.len * @sizeOf(f32),
+            tensor.ptr,
+            tensor.len * @sizeOf(f32),
             &shape,
             4,
             c.ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
@@ -159,7 +262,7 @@ pub const Detector = struct {
         const in_names = [_][*c]const u8{@ptrCast(inp)};
         const out_names = [_][*c]const u8{@ptrCast(outp)};
         var out_val: ?*c.OrtValue = null;
-        if (!self.checkStatus(api.Run.?(sess, null, &in_names, &input_val, 1, &out_names, 1, &out_val))) return 0;
+        if (!self.checkStatus(api.Run.?(sess, self.run_options, &in_names, &input_val, 1, &out_names, 1, &out_val))) return 0;
         defer api.ReleaseValue.?(out_val);
         if (out_val == null) return 0;
 
@@ -229,7 +332,7 @@ pub const Detector = struct {
             var suppressed = false;
             for (0..nkeep) |ki| {
                 const other = boxes[keep[ki]];
-                if (other.class_id != boxes[idx].class_id) continue;
+                // Class-agnostic NMS matching AALC's cv2.dnn.NMSBoxes.
                 const a = boxes[idx];
                 const ix1 = @max(a.cx - a.w / 2, other.cx - other.w / 2);
                 const iy1 = @max(a.cy - a.h / 2, other.cy - other.h / 2);

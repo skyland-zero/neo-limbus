@@ -17,11 +17,18 @@ pub const CallError = error{
     OutOfMemory,
 };
 
+pub const ScreenshotStatus = enum {
+    updated,
+    unchanged,
+};
+
 pub const VTable = struct {
     screenshot: *const fn (*anyopaque, std.mem.Allocator) CallError!vision.RgbaImage,
     /// 可选：抓帧写入调用方提供的 dst（复用 dst.pix 缓冲，仅尺寸变化时重分配）。
     /// 空则调用方走 screenshot 拥有式路径。
     screenshot_into: ?*const fn (*anyopaque, std.mem.Allocator, *vision.RgbaImage) CallError!void = null,
+    /// 可选：带调用方序列号的零拷贝抓帧（画面自 seq_ptr.* 起未变时直接返回 .unchanged，不写 dst）。
+    screenshot_if_newer: ?*const fn (*anyopaque, std.mem.Allocator, *vision.RgbaImage, *u64) CallError!ScreenshotStatus = null,
     screenshot_raw_into: ?*const fn (*anyopaque, std.mem.Allocator, *vision.RgbaImage) CallError!void = null,
     tap: *const fn (*anyopaque, f64, f64) CallError!void,
     swipe: *const fn (*anyopaque, f64, f64, f64, f64, i32) CallError!void,
@@ -56,6 +63,14 @@ pub const Device = struct {
             return true;
         }
         return false;
+    }
+
+    /// 带序列号门控的复用缓冲抓帧；设备不支持时返回 null。
+    pub fn screenshotIfNewer(self: Device, allocator: std.mem.Allocator, dst: *vision.RgbaImage, seq_ptr: *u64) CallError!?ScreenshotStatus {
+        if (self.vtable.screenshot_if_newer) |f| {
+            return try f(self.ptr, allocator, dst, seq_ptr);
+        }
+        return null;
     }
 
     pub fn trimBuffers(self: Device) void {

@@ -165,16 +165,18 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) !
     const rpc_addr = @intFromPtr(&bindings.hostRpc);
     const json_path = try std.fs.path.join(alloc, &.{ game_dir, "shared", "json.lua" });
     defer alloc.free(json_path);
-    var json_src: []const u8 = "";
+    var json_src: []u8 = &.{};
     if (std.Io.Dir.cwd().readFileAlloc(io, json_path, alloc, .limited(max_chunk_bytes))) |bytes| {
         json_src = bytes;
     } else |_| {}
+    defer if (json_src.len > 0) alloc.free(json_src);
     const cfg_path = try std.fs.path.join(alloc, &.{ game_dir, "shared", "cfg_defaults.lua" });
     defer alloc.free(cfg_path);
-    var cfg_src: []const u8 = "";
+    var cfg_src: []u8 = &.{};
     if (std.Io.Dir.cwd().readFileAlloc(io, cfg_path, alloc, .limited(max_chunk_bytes))) |bytes| {
         cfg_src = bytes;
     } else |_| {}
+    defer if (cfg_src.len > 0) alloc.free(cfg_src);
     var aw = std.Io.Writer.Allocating.init(alloc);
     errdefer aw.deinit();
     const bw = &aw.writer;
@@ -183,7 +185,7 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) !
         "local host_tbl, bind_lanes, text_slice, HOST = ...\n" ++
         "local ffi = require('ffi')\n" ++
         "local rpc_fn = ffi.cast('int32_t (*)(void *, const char *, size_t, const char *, size_t, char *, size_t, size_t *)', 0x{x})\n" ++
-        "local rpc_out = ffi.new('char[2097152]')\n" ++
+        "local rpc_out = ffi.new('char[262144]')\n" ++
         "local rpc_len = ffi.new('size_t[1]')\n",
         .{rpc_addr},
     );
@@ -202,7 +204,7 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) !
         "local function __rpc_raw(op, args)\n" ++
         "  args = args or '{}'\n" ++
         "  if type(args) ~= 'string' then args = json_lib.encode(args) end\n" ++
-        "  local rc = rpc_fn(HOST, op, #op, args, #args, rpc_out, 2097152, rpc_len)\n" ++
+        "  local rc = rpc_fn(HOST, op, #op, args, #args, rpc_out, 262144, rpc_len)\n" ++
         "  return rc, ffi.string(rpc_out, rpc_len[0])\n" ++
         "end\n" ++
         "local function __rpc(...)\n" ++
@@ -234,6 +236,12 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8) !
         "  return 0\n" ++
         "end\n" ++
         "function Auto.now_s() return Auto.now_ms() / 1000.0 end\n" ++
+        "function Auto.wall_ms()\n" ++
+        "  local r = __rpc('wall_ms', {})\n" ++
+        "  if type(r) == 'table' and r.ms then return tonumber(r.ms) or 0 end\n" ++
+        "  return 0\n" ++
+        "end\n" ++
+        "function Auto.wall_s() return Auto.wall_ms() / 1000.0 end\n" ++
         "function Auto.sleep(seconds)\n" ++
         "  local ms = math.floor((tonumber(seconds) or 0) * 1000)\n" ++
         "  if ms > 0 then __rpc_raw('sleep_ms', '{\"ms\":' .. tostring(ms) .. '}') end\n" ++
@@ -268,11 +276,8 @@ pub fn runTask(
     opts_json: []const u8,
 ) Outcome {
     if (!isSafeTaskId(task_id)) return .fault;
-    const rc_alloc = std.heap.page_allocator;
     const th = bindings.createTaskHost(allocator, io, limbus_engine, ctx, game_dir) catch return .fault;
     defer bindings.destroyTaskHost(th);
-    // Keep th pointer alive for VM lifetime via static (only one task runs at a time in Engine).
-    th_allocator_ptr = rc_alloc;
 
     const lua_path = std.fs.path.join(allocator, &.{ lua_root, task_id, "dist", task_id }) catch return .fault;
     defer allocator.free(lua_path);
@@ -365,26 +370,31 @@ pub fn runTask(
         last_size = st.size;
     } else |_| {}
 
+    var last_reload_check_ns: i96 = std.Io.Timestamp.now(io, .awake).toNanoseconds();
     while (true) {
         if (ctx.isCancelled()) {
             _ = vm.call("stop");
             return .cancelled;
         }
-        // Hot reload check
-        if (std.Io.Dir.cwd().statFile(io, lua_file, .{})) |st| {
-            if (st.mtime.nanoseconds != last_mtime or st.size != last_size) {
-                if (std.Io.Dir.cwd().readFileAlloc(io, lua_file, allocator, .limited(max_chunk_bytes))) |new_src| {
-                    defer allocator.free(new_src);
-                    if (vm.reload(new_src, chunk_name) == lua_lib.status.ok) {
-                        last_mtime = st.mtime.nanoseconds;
-                        last_size = st.size;
-                        ctx.log("info", "Lua 任务已热重载");
-                    } else {
-                        ctx.log("warn", std.fmt.allocPrint(allocator, "Lua 热重载编译失败(保留旧版本): {s}", .{vm.lastError()}) catch "reload failed");
-                    }
-                } else |_| {}
-            }
-        } else |_| {}
+        // Throttle hot-reload statFile check to 1 Hz (was 50 Hz).
+        const now_ns = std.Io.Timestamp.now(io, .awake).toNanoseconds();
+        if (now_ns - last_reload_check_ns >= 1_000_000_000) {
+            last_reload_check_ns = now_ns;
+            if (std.Io.Dir.cwd().statFile(io, lua_file, .{})) |st| {
+                if (st.mtime.nanoseconds != last_mtime or st.size != last_size) {
+                    if (std.Io.Dir.cwd().readFileAlloc(io, lua_file, allocator, .limited(max_chunk_bytes))) |new_src| {
+                        defer allocator.free(new_src);
+                        if (vm.reload(new_src, chunk_name) == lua_lib.status.ok) {
+                            last_mtime = st.mtime.nanoseconds;
+                            last_size = st.size;
+                            ctx.log("info", "Lua 任务已热重载");
+                        } else {
+                            ctx.log("warn", std.fmt.allocPrint(allocator, "Lua 热重载编译失败(保留旧版本): {s}", .{vm.lastError()}) catch "reload failed");
+                        }
+                    } else |_| {}
+                }
+            } else |_| {}
+        }
 
         vm.resetDeadline();
         out_ret = 0;
@@ -417,6 +427,4 @@ pub fn runTask(
         _ = ctx.sleepMs(20);
     }
 }
-
-var th_allocator_ptr: std.mem.Allocator = undefined;
 

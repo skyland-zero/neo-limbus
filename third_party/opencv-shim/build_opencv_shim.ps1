@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   构建裁剪版 OpenCV 静态 shim DLL（automation_opencv_shim.dll，约 5.4 MB）。
 
@@ -122,7 +122,7 @@ $bat = @"
 call "$vcvars" >nul
 cl /nologo /EHsc /O2 /MT /std:c++17 /utf-8 /c /I "$incCore" /I "$incImgproc" /I "$incGeom" /I "$incFlann" /I "$BuildDir" "$shimCpp" /Fo:"$shimObj"
 if errorlevel 1 exit /b %ERRORLEVEL%
-link /nologo /DLL /OUT:"$dllOut" /IMPLIB:"$libOut" "$shimObj" /LIBPATH:"$libDir" /LIBPATH:"$thirdLib" /LIBPATH:"$avx2Core" /LIBPATH:"$avx2Img" opencv_imgproc${verSuffix}.lib opencv_imgproc_AVX2.lib opencv_core${verSuffix}.lib opencv_core_AVX2.lib opencv_geometry${verSuffix}.lib opencv_flann${verSuffix}.lib libclapack.lib ittnotify.lib ws2_32.lib comctl32.lib advapi32.lib user32.lib ole32.lib oleaut32.lib /EXPORT:ocv_abi_version /EXPORT:ocv_set_threads /EXPORT:ocv_create /EXPORT:ocv_update /EXPORT:ocv_match /EXPORT:ocv_tmpl_create /EXPORT:ocv_tmpl_destroy /EXPORT:ocv_match_tmpl /EXPORT:ocv_count_components /EXPORT:ocv_match_all /EXPORT:ocv_resize /EXPORT:ocv_resize_flipped /EXPORT:ocv_crop /EXPORT:ocv_trim_thread_scratch /EXPORT:ocv_destroy /EXPORT:ocv_ccoeff_match /EXPORT:ocv_ccoeff_match_all /EXPORT:ocv_red_dot_regions /EXPORT:ocv_rgba_to_gray_bbox /EXPORT:ocv_resize_gray
+link /nologo /DLL /OUT:"$dllOut" /IMPLIB:"$libOut" "$shimObj" /LIBPATH:"$libDir" /LIBPATH:"$thirdLib" /LIBPATH:"$avx2Core" /LIBPATH:"$avx2Img" opencv_imgproc${verSuffix}.lib opencv_imgproc_AVX2.lib opencv_core${verSuffix}.lib opencv_core_AVX2.lib opencv_geometry${verSuffix}.lib opencv_flann${verSuffix}.lib libclapack.lib ittnotify.lib ws2_32.lib comctl32.lib advapi32.lib user32.lib ole32.lib oleaut32.lib /EXPORT:ocv_abi_version /EXPORT:ocv_set_threads /EXPORT:ocv_create /EXPORT:ocv_update /EXPORT:ocv_match /EXPORT:ocv_tmpl_create /EXPORT:ocv_tmpl_destroy /EXPORT:ocv_match_tmpl /EXPORT:ocv_count_components /EXPORT:ocv_match_all /EXPORT:ocv_resize /EXPORT:ocv_resize_flipped /EXPORT:ocv_crop /EXPORT:ocv_trim_thread_scratch /EXPORT:ocv_destroy /EXPORT:ocv_ccoeff_match /EXPORT:ocv_ccoeff_match_all /EXPORT:ocv_ccoeff_match_gray /EXPORT:ocv_ccoeff_match_all_gray /EXPORT:ocv_red_dot_regions /EXPORT:ocv_red_dot_regions_bgra /EXPORT:ocv_bgra_to_gray /EXPORT:ocv_rgba_to_gray /EXPORT:ocv_rgba_to_gray_bbox /EXPORT:ocv_resize_gray
 exit /b %ERRORLEVEL%
 "@
 Set-Content -Path $batPath -Value $bat -Encoding ascii

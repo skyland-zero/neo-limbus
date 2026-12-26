@@ -1,14 +1,23 @@
 const std = @import("std");
-const backend = @import("backend.zig");
 const automation = @import("neo_automation");
 const limbus = @import("neo_limbus_game");
 const win32 = automation.win32;
 const autohost_mod = @import("automation_host.zig");
 
+extern "kernel32" fn CreateEventW(lpEventAttributes: ?*anyopaque, bManualReset: i32, bInitialState: i32, lpName: ?[*:0]const u16) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn SetEvent(hEvent: *anyopaque) callconv(.winapi) i32;
+extern "kernel32" fn WaitForSingleObject(hHandle: *anyopaque, dwMilliseconds: u32) callconv(.winapi) u32;
+extern "kernel32" fn CloseHandle(hObject: *anyopaque) callconv(.winapi) i32;
+
 const NlcFrame = win32.Frame;
 
 var g_autohost: ?*autohost_mod.AutomationHost = null;
 var g_io: ?std.Io = null;
+var g_preview_event: ?*anyopaque = null;
+
+fn wakePreviewThread() void {
+    if (g_preview_event) |ev| _ = SetEvent(ev);
+}
 
 const PIPE_DEFAULT = "neo-limbus-agent";
 const RING_DEFAULT = "C:\\Users\\Public\\NeoLimbus\\frame-ring.bin";
@@ -129,8 +138,8 @@ fn findQuoted(line: []const u8, key: []const u8) ?[]const u8 {
 /// Extract a JSON field value as raw text: handles quoted strings (unescaping
 /// basic JSON escapes into `buf`) as well as raw objects/arrays/numbers/bools.
 fn extractJsonField(line: []const u8, field: []const u8, buf: []u8) ?[]const u8 {
-    const needle = std.fmt.allocPrint(std.heap.page_allocator, "\"{s}\"", .{field}) catch return null;
-    defer std.heap.page_allocator.free(needle);
+    var needle_buf: [128]u8 = undefined;
+    const needle = std.fmt.bufPrint(&needle_buf, "\"{s}\"", .{field}) catch return null;
     const at = std.mem.indexOf(u8, line, needle) orelse return null;
     var i = at + needle.len;
     while (i < line.len and line[i] != ':') : (i += 1) {}
@@ -190,12 +199,20 @@ fn findInt(line: []const u8, key: []const u8, fallback: u32) u32 {
 }
 
 fn sendJsonEscapedWithPrefix(prefix: []const u8, payload: []const u8) void {
-    const alloc = std.heap.page_allocator;
+    const alloc = std.heap.smp_allocator;
     const esc = jsonEscape(alloc, payload) catch return;
     defer alloc.free(esc);
     const line = std.fmt.allocPrint(alloc, "{{\"event\":\"{s}\",\"ok\":true,\"result\":\"{s}\"}}", .{ prefix, esc }) catch return;
     defer alloc.free(line);
     sendRaw(line);
+}
+
+fn maybeShutdownWgcIfIdle() void {
+    if (g_preview_on.load(.acquire) != 0) return;
+    if (g_autohost) |ah| {
+        if (ah.engine.isRunning()) return;
+    }
+    win32.nlc_capture_trim_idle();
 }
 
 fn handleAutomationCommand(allocator: std.mem.Allocator, cmd: []const u8, line: []const u8) bool {
@@ -234,6 +251,7 @@ fn handleAutomationCommand(allocator: std.mem.Allocator, cmd: []const u8, line: 
     if (std.mem.eql(u8, cmd, "taskStop")) {
         if (g_autohost) |ah| {
             ah.engine.stopTask();
+            maybeShutdownWgcIfIdle();
             sendRaw("{\"event\":\"taskStop\",\"ok\":true}");
         } else sendError("taskStop", "automation host not started");
         return true;
@@ -327,12 +345,15 @@ fn handleCommand(
         const clamped = @min(@max(interval, 100), 5000);
         g_interval_ms.store(clamped, .release);
         g_preview_on.store(1, .release);
+        wakePreviewThread();
         var buf: [256]u8 = undefined;
         sendFmt(&buf, "{{\"event\":\"preview\",\"on\":true,\"intervalMs\":{}}}", .{clamped});
         return;
     }
     if (std.mem.eql(u8, cmd, "previewOff")) {
         g_preview_on.store(0, .release);
+        wakePreviewThread();
+        maybeShutdownWgcIfIdle();
         sendRaw("{\"event\":\"preview\",\"on\":false}");
         return;
     }
@@ -412,6 +433,7 @@ fn handleCommand(
         sendRaw("{\"event\":\"bye\"}");
         win32.nlc_sleep_ms(150);
         g_quit.store(1, .release);
+        wakePreviewThread();
         return;
     }
     sendError("unknown", "unknown command");
@@ -438,6 +460,8 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
     var next_capture: u64 = 0;
     var next_heartbeat: u64 = 0;
     var last_error_log: u64 = 0;
+    var cached_hwnd: ?*anyopaque = null;
+    var last_wgc_seq: u64 = 0;
 
     while (g_quit.load(.acquire) == 0) {
         const now = win32.nlc_ticks_ms();
@@ -445,32 +469,44 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
             const interval = g_interval_ms.load(.acquire);
             next_capture = now + interval;
 
-            var hwnd: ?*anyopaque = null;
-            const found = !force_desktop and win32.nlc_find_process_window(target.ptr, &hwnd) != 0;
+            var found = false;
+            if (!force_desktop) {
+                if (cached_hwnd) |ch| {
+                    if (win32.wni_is_window(ch) != 0) {
+                        found = true;
+                    } else {
+                        cached_hwnd = null;
+                        last_wgc_seq = 0;
+                    }
+                }
+                if (!found) {
+                    var h: ?*anyopaque = null;
+                    if (win32.nlc_find_process_window(target.ptr, &h) != 0) {
+                        cached_hwnd = h;
+                        found = true;
+                    }
+                }
+            }
             var cf: NlcFrame = undefined;
-            const ok: c_int = if (found)
-                win32.nlc_capture_window(hwnd, &cf)
+            var new_seq: u64 = 0;
+            const rc: c_int = if (found)
+                win32.nlc_capture_window_ex(cached_hwnd, last_wgc_seq, &cf, &new_seq)
             else
                 win32.nlc_capture_screen(&cf);
 
-            if (ok != 0) {
-                if (cf.pixels) |p| {
-                    const frame = backend.Frame{
-                        .pixels = p,
-                        .width = @intCast(cf.width),
-                        .height = @intCast(cf.height),
-                        .stride = @intCast(cf.stride),
-                        .seq = cf.seq,
-                        .timestamp_ms = cf.timestamp_ms,
-                        .backend = cf.backend,
-                    };
-                    _ = backend.onFrame(&frame);
+            if (rc == 2) {
+                g_last_ok.store(1, .release);
+            } else if (rc == 1) {
+                if (found and new_seq != 0) last_wgc_seq = new_seq;
+                if (cf.pixels != null) {
                     _ = win32.nlc_framering_write(&cf);
                     frames += 1;
                     g_frames.store(frames, .monotonic);
                     g_last_ok.store(1, .release);
                 }
             } else {
+                cached_hwnd = null;
+                last_wgc_seq = 0;
                 g_last_ok.store(0, .release);
                 if (found) {
                     win32.nlc_framering_error("window capture failed");
@@ -489,7 +525,21 @@ fn previewThread(target: [:0]const u8, force_desktop: bool) void {
             next_heartbeat = now + 1000;
             heartbeat(frames);
         }
-        win32.nlc_sleep_ms(25);
+        // Sleep dynamically until the next due capture or heartbeat (0ms wake on previewOn/quit).
+        const after = win32.nlc_ticks_ms();
+        var wake_at: u64 = next_heartbeat;
+        if (g_preview_on.load(.acquire) != 0 and next_capture < wake_at) {
+            wake_at = next_capture;
+        }
+        const wait_ms: u32 = if (wake_at > after)
+            @intCast(@min(wake_at - after, 1000))
+        else
+            1;
+        if (g_preview_event) |ev| {
+            _ = WaitForSingleObject(ev, wait_ms);
+        } else {
+            win32.nlc_sleep_ms(wait_ms);
+        }
     }
 }
 
@@ -518,6 +568,7 @@ fn controlLoop(
             handleCommand(allocator, line, &authorized, pipe_name, target);
         }
         g_preview_on.store(0, .release);
+        maybeShutdownWgcIfIdle();
         win32.nlc_pipe_disconnect();
         log(allocator, "pipe: client disconnected", .{});
     }
@@ -531,7 +582,7 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn run(init: std.process.Init) !void {
-    const allocator = std.heap.page_allocator;
+    const allocator = std.heap.smp_allocator;
     g_io = init.io;
     const args = try init.minimal.args.toSlice(allocator);
 
@@ -618,13 +669,19 @@ fn run(init: std.process.Init) !void {
         }
     }
 
+    g_preview_event = CreateEventW(null, 0, 0, null);
     const thread = std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, previewThread, .{ target_z, force_desktop }) catch |err| {
         log(allocator, "preview thread spawn failed: {s}", .{@errorName(err)});
         return err;
     };
     controlLoop(allocator, pipe_name, target);
     g_quit.store(1, .release);
+    wakePreviewThread();
     thread.join();
+    if (g_preview_event) |ev| {
+        _ = CloseHandle(ev);
+        g_preview_event = null;
+    }
 
     win32.nlc_pipe_shutdown();
     win32.nlc_framering_close();

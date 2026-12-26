@@ -5,7 +5,7 @@ const automation = @import("neo_automation");
 const limbus = @import("neo_limbus_game");
 
 pub fn main(init: std.process.Init) !void {
-    const alloc = std.heap.page_allocator;
+    const alloc = std.heap.smp_allocator;
     const io = init.io;
     automation.host.shrinkStdIoStack(io);
 

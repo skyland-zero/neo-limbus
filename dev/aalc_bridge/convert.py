@@ -25,7 +25,7 @@ SHARED_DIR = os.path.join(LIMBUS_ROOT, "shared")
 
 DEFAULT_AALC = os.environ.get(
     "AALC_ROOT",
-    r"<local-temp>\AhabAssistantLimbusCompany",
+    os.path.join(BRIDGE_ROOT, "temp", "AhabAssistantLimbusCompany"),
 )
 
 # module name -> relative python path in AALC
@@ -83,8 +83,8 @@ PKG_IMPORT_MAP = {
 
 # Pure functions in specific modules that we replace with clean native-friendly implementations.
 STUB_RET = {
-    "reward_red_dot_mask": "nil",
-    "clear_badge_mask": "nil",
+    "reward_red_dot_mask": "{ r_min = 110, rg_diff_min = 100, g_max = 30, b_max = 30, close_size = 3, close_iter = 2 }",
+    "clear_badge_mask": "{ r_min = 190, rg_diff_min = 60, g_max = 255, b_max = 255, close_size = 3, close_iter = 2 }",
     "black_out_red": "nil",
     "_game_processes": "{}",
     "_alive_game_processes": "{}",
@@ -406,6 +406,12 @@ class Transpiler:
         # Predeclare module functions and classes in scope
         self.collect_module_symbols()
         self.process_imports(self.tree.body)
+        # Pre-scan function-local imports for DAG-safe literal requires (e.g. back_init_menu in make_enkephalin_module)
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.ImportFrom) and node.module in DOTTED_TO_MOD:
+                tmod = DOTTED_TO_MOD[node.module]
+                if tmod != self.mod and (self.mod, tmod) in ALLOWED_LITERAL_REQUIRE:
+                    self.direct_mod_refs.add(tmod)
 
         # Emit literal requires for DAG-safe cross-module dependencies (so build_lua.zig bundles them).
         for tmod in sorted(self.direct_mod_refs):
@@ -487,7 +493,247 @@ class Transpiler:
         self.w('py.register("' + self.mod + '", M)')
         self.w('rawset(_G.__AALC_MODS, "' + self.mod + '", M)')
         self.w("return M")
-        return "\n".join(self.lines) + "\n"
+        out = "\n".join(self.lines) + "\n"
+        out = self._apply_post_patches(out)
+        return out
+
+    def _apply_post_patches(self, out: str) -> str:
+        if self.mod == "back_init_menu":
+            # Guard the "battle settings" branch: click give_up directly when visible;
+            # only click battle/setting_assets.png when NOT on home/drive or home/window.
+            old = 'if py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then'
+            new = (
+                'if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  }))'
+                ' or py.truthy(Auto.click_element({ "battle/normal_give_up_assets.png" }, {  })) then\n'
+                '            break\n'
+                '        end\n'
+                '        if (not py.truthy(Auto.find_element({ "home/drive_assets.png" }, {  })))'
+                ' and (not py.truthy(Auto.find_element({ "home/window_assets.png" }, {  })))'
+                ' and py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then'
+            )
+            if old in out:
+                out = out.replace(old, new, 1)
+        elif self.mod == "event_handling":
+            marker = "EventHandling.ACTION_RETRY_INTERVAL = 0.75"
+            if marker in out:
+                out = out.replace(
+                    marker,
+                    marker + "\nEventHandling.JUDGMENT_VERY_HIGH_THRESHOLD = 0.85",
+                    1,
+                )
+            insert_before = "EventHandling.decision_event_handling_ocr = function(self, now)"
+            if insert_before in out:
+                judgment_lua = '''EventHandling.judgment_event_handling = function(self)
+    local now = Auto.now_s()
+    if (not py.truthy(Auto.find_language_text({ { "判定阈值", "判定闻值" }, { "check threshold" } }, {  }))) then
+        return false
+    end
+    if (not py.truthy(py.mcall(self, "_can_retry", py.pack(now)))) then
+        return true
+    end
+    local sc = (py.num(cfg.set_win_size) / py.num(1440))
+    local button_crop = py.tup(2000 * sc, 1200 * sc, 2560 * sc, 1440 * sc)
+    local perform_btn = Auto.find_language_text({ { "进行判定", "开始判定" }, { "perform the check", "perform check" } }, { my_crop = button_crop })
+    if py.truthy(perform_btn) then
+        do local _ = Auto.mouse_click({ py.sub(perform_btn, 0), py.sub(perform_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击进行判定", nil) end
+        return true
+    end
+    local continue_btn = Auto.find_language_text({ { "继续", "确定", "确认" }, { "continue", "proceed", "confirm" } }, { my_crop = button_crop })
+    if py.truthy(continue_btn) then
+        do local _ = Auto.mouse_click({ py.sub(continue_btn, 0), py.sub(continue_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击继续", nil) end
+        return true
+    end
+    local skip_pos = Auto.find_element({ "event/skip_assets.png" }, { threshold = 0.75 })
+    if (not py.truthy(skip_pos)) then
+        return false
+    end
+    local result_txt = Auto.find_language_text({ { "判定失败", "判定成功" }, { "check failed", "check succeeded" } }, {  })
+    if py.truthy(result_txt) then
+        do local _ = Auto.mouse_click({ py.sub(skip_pos, 0), py.sub(skip_pos, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：判定结果出现，点击 SKIP", nil) end
+        return true
+    end
+    local title = Auto.find_language_text({ { "应该让谁完成", "让谁完成", "选择一位罪人" }, { "who should", "choose a sinner" } }, {  })
+    if (not py.truthy(title)) then
+        return false
+    end
+    if self.sinner_bbox == nil then
+        local bbox_img = Auto.load_image("event/all_sinner_bbox.png")
+        if bbox_img ~= nil then
+            self.sinner_bbox = Auto.get_bbox(bbox_img)
+        end
+    end
+    local best_pos = nil
+    local is_fallback = false
+    if py.truthy(Auto.take_screenshot({  }, { gray = false })) then
+        Auto.black_out_red(self.sinner_bbox)
+        local c = Auto.find_element({ "event/very_high.png" }, { find_type = "image_with_multiple_targets", threshold = self.JUDGMENT_VERY_HIGH_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/high.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/normal.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        do local _ = Auto.take_screenshot({  }, {  }) end
+        local c = Auto.find_element({ "event/low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/very_low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        best_pos = py.tup((150 + 140 * self.fallback_offset) * sc, 1300 * sc)
+        is_fallback = true
+    end
+    if is_fallback then
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0), py.sub(best_pos, 1) }, {  }) end
+    else
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0) + 20 * sc, py.sub(best_pos, 1) + 60 * sc }, {  }) end
+    end
+    self.last_action_time = now
+    self.fallback_offset = py.mod(py.add(self.fallback_offset, 1), self.SINNER_COUNT)
+    do local _ = py.log_level("info", "新版判定事件：已选择罪人卡片", nil) end
+    return true
+end
+'''
+                out = out.replace(insert_before, judgment_lua + insert_before, 1)
+        elif self.mod == "battle":
+            old_b = 'if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then'
+            new_b = (
+                'if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then\n'
+                '                    break\n'
+                '                end\n'
+                '                if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then'
+            )
+            if old_b in out:
+                out = out.replace(old_b, new_b, 1)
+        elif self.mod == "mirror":
+            init_marker = "self.first_battle = true"
+            if init_marker in out:
+                out = out.replace(
+                    init_marker,
+                    init_marker + "\nself.claim_chain = false\nself.claim_chain_steps = 0",
+                    1,
+                )
+            retry_marker = 'if py.truthy(((__req_mod_retry.retry() == false))) then\n            return false\n        end'
+            if retry_marker in out:
+                out = out.replace(
+                    retry_marker,
+                    retry_marker
+                    + '\n        if py.truthy(py.mcall(self, "claim_pending_rewards", py.pack())) then\n'
+                    + '            loop_count = py.minus(loop_count, 1)\n'
+                    + '            break\n'
+                    + '        end',
+                    1,
+                )
+            run_marker = "Mirror.run = function(self)"
+            if run_marker in out:
+                claim_lua = '''Mirror.claim_pending_rewards = function(self)
+    if py.truthy(cfg.save_rewards) then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        return false
+    end
+    local in_lobby = py.truthy(Auto.find_language_text({ { "西西弗之镜", "探索状态" }, { "mirror dungeon" } }, {  }))
+    local pending_entry = Auto.find_language_text({ { "待领取奖励", "待领取" }, { "pending reward" } }, {  })
+    if py.truthy(pending_entry) then
+        if self.claim_chain_steps >= 15 then
+            self.claim_chain = false
+            self.claim_chain_steps = 0
+            do local _ = py.log_level("warn", "镜牢大厅：待领取奖励处理超过最大步数，放弃本次链式领取", nil) end
+            return false
+        end
+        self.claim_chain = true
+        self.claim_chain_steps = self.claim_chain_steps + 1
+        do local _ = Auto.mouse_click({ py.sub(pending_entry, 0), py.sub(pending_entry, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：发现待领取奖励，点击领取入口", nil) end
+        return true
+    end
+    if (not py.truthy(self.claim_chain)) then
+        return false
+    end
+    if self.claim_chain_steps >= 15 then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("warn", "镜牢大厅：待领取奖励链超过15步，终止", nil) end
+        return false
+    end
+    self.claim_chain_steps = self.claim_chain_steps + 1
+    local rewards_title = Auto.find_language_text({ { "探索结束奖励", "获得奖励", "每周加成", "等级提升", "通行证" }, { "rewards acquired", "exploration end reward", "battle pass" } }, {  })
+    if py.truthy(rewards_title) then
+        if py.truthy(cfg.no_weekly_bonuses) then
+            local no_bonus = Auto.find_language_text({ { "不领取", "跳过加成", "不消耗" }, { "do not claim", "skip bonus" } }, {  })
+            if py.truthy(no_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(no_bonus, 0), py.sub(no_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        elseif py.truthy(self.hard_mode) and py.truthy(cfg.hard_mirror_single_bonuses) then
+            local single_bonus = Auto.find_language_text({ { "普通加成", "单倍加成", "领取一次" }, { "normal bonus", "single bonus" } }, {  })
+            if py.truthy(single_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(single_bonus, 0), py.sub(single_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        end
+    end
+    local claim_button = py.truthy(rewards_title) and Auto.find_language_text({ "领取", "claim" }, {  }) or false
+    if py.truthy(claim_button) then
+        do local _ = Auto.mouse_click({ py.sub(claim_button, 0), py.sub(claim_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击领取探索结束奖励", nil) end
+        return true
+    end
+    local confirm_button = py.truthy(rewards_title) and Auto.find_language_text({ "确认", "confirm" }, {  }) or false
+    if py.truthy(confirm_button) then
+        do local _ = Auto.mouse_click({ py.sub(confirm_button, 0), py.sub(confirm_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：确认奖励弹窗", nil) end
+        return true
+    end
+    if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, {  })) then
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击奖励确认按钮", nil) end
+        return true
+    end
+    local skip_button = py.truthy(rewards_title) and Auto.find_language_text({ "跳过", "skip" }, {  }) or false
+    if py.truthy(skip_button) then
+        do local _ = Auto.mouse_click({ py.sub(skip_button, 0), py.sub(skip_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：跳过奖励升级提示", nil) end
+        return true
+    end
+    if in_lobby then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("info", "镜牢大厅：待领取奖励已处理完毕", nil) end
+    end
+    return false
+end
+'''
+                out = out.replace(run_marker, claim_lua + run_marker, 1)
+            old_m_ev = 'if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then'
+            new_m_ev = (
+                'if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then\n'
+                '            break\n'
+                '        end\n'
+                '        if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then'
+            )
+            if old_m_ev in out:
+                out = out.replace(old_m_ev, new_m_ev, 1)
+        return out
 
     def is_skipped_import(self, name: str) -> bool:
         # `retry` module name collision with function `retry` in retry.py:
@@ -639,11 +885,14 @@ class Transpiler:
                             self.scope.declare(nm, ("skip_sym", a.name))
                         elif resolved.startswith("module.game_and_screen.") or resolved.startswith("module.system_actions") or resolved == "playsound3":
                             self.scope.declare(nm, ("skip_sym", a.name))
-                        elif (level == 1 and resolved == "retry") or resolved == "tasks.base.retry" and nm == "retry" and a.name == "retry" and False:
-                            self.scope.declare(nm, ("py_alias", '__retry_fn'))
+                        elif level == 1 and resolved == "retry":
+                            self.direct_mod_refs.add("retry")
+                            self.lazy_fn_owner[clean_name(nm)] = ("retry", a.name)
+                            self.scope.declare(nm, ("py_alias", f"__req_mod_retry.{a.name}"))
+                            self.pending_lazy[clean_name(nm)] = f"py.lazy('retry', '{a.name}')"
                         elif resolved == "task_hooks" and a.name == "get_task_hooks":
                             self.scope.declare(nm, ("get_hooks_fn",))
-                            self.w(f"local {clean_name(nm)} = function() return {{ on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }} end")
+                            self.w(f"local {clean_name(nm)} = function() return {{ on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }} end")
                         elif level == 1 and resolved in DOTTED_TO_MOD:
                             target_mod = DOTTED_TO_MOD[resolved]
                             if (self.mod, target_mod) in ALLOWED_LITERAL_REQUIRE:
@@ -658,12 +907,15 @@ class Transpiler:
                         elif resolved == "tasks.base.task_hooks":
                             if a.name == "get_task_hooks":
                                 self.scope.declare(nm, ("get_hooks_fn",))
-                                aliases.append((nm, 'function() return { on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end'))
+                                aliases.append((nm, 'function() return { on_enkephalin_stall = function(msg) log.error(msg); error("cannotOperateGameError: " .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end'))
                             else:
                                 self.scope.declare(nm, ("skip_sym", a.name))
                         elif resolved == "tasks.base.retry_monitor":
-                            self.scope.declare(nm, ("skip_sym", a.name))
-                            self.w(f"local {clean_name(nm)} = {{ start = function() end, stop = function() end }}")
+                            self.scope.declare(nm, ("py_alias", clean_name(nm)))
+                            self.w(f"local {clean_name(nm)} = {{ start = function() Auto.retry_monitor_start() end, stop = function() Auto.retry_monitor_stop() end }}")
+                        elif resolved == "tasks.battle.enemy_skill_detector" and a.name == "find_enemy_skills":
+                            self.scope.declare(nm, ("py_alias", "Auto.find_enemy_skills"))
+                            aliases.append((nm, "Auto.find_enemy_skills"))
                         elif resolved == "tasks.base" and a.name == "update_model_for_retry":
                             self.scope.declare(nm, ("local_custom_fn", "update_model_for_retry"))
                             _fs = FuncSig.__new__(FuncSig)
@@ -685,6 +937,8 @@ class Transpiler:
                                 self.scope.declare(nm, ("py_alias", f"py_const.{field}"))
                                 aliases.append((nm, f"py_const.{field}"))
                             else:
+                                if (self.mod, target_mod) in ALLOWED_LITERAL_REQUIRE:
+                                    self.direct_mod_refs.add(target_mod)
                                 self.scope.declare(nm, ("singleton", field))
                                 aliases.append((nm, None))
                                 # Always use lazy_singleton proxy so module load order never matters and
@@ -953,7 +1207,7 @@ class Transpiler:
                     self.w("    for _, asset in ipairs(py.iter_list(assets)) do")
                     self.w("        local pos = Auto.find_element({ target = asset, threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })")
                     self.w("        if py.truthy(pos) then")
-                    self.w("            auto.mouse_action_with_pos({ py.sub(pos, 0), py.sub(pos, 1) }, { offset = false })")
+                    self.w("            auto.mouse_action_with_pos({ { py.sub(pos, 0), py.sub(pos, 1) } }, { offset = false })")
                     self.w("            self.last_action_time = now; self.fallback_offset = 0; return true")
                     self.w("        end")
                     self.w("    end")
@@ -1053,6 +1307,21 @@ class Transpiler:
             self.w(f"{target_var} = function({lua_param_str})")
             self.w('    log.debug("初始化游戏")')
             self.w("    Auto.init_input()")
+            self.w("    if not Auto.check_game_running() then")
+            self.w('        local target = (cfg and type(cfg.game_path) == "string" and cfg.game_path ~= "") and cfg.game_path or "steam://rungameid/1973530"')
+            self.w('        log.info("检测到游戏未运行，正在启动: " .. target)')
+            self.w("        Auto.launch(target)")
+            self.w("        local deadline = Auto.now_s() + 90")
+            self.w("        local started = false")
+            self.w("        while Auto.now_s() < deadline do")
+            self.w("            Auto.sleep(2)")
+            self.w("            if Auto.check_game_running() then started = true; break end")
+            self.w("        end")
+            self.w("        if not started then")
+            self.w('            log.error("启动游戏超时（90s 内未检测到 LimbusCompany 窗口）")')
+            self.w("            return false")
+            self.w("        end")
+            self.w("    end")
             self.w("    Auto.take_screenshot({})")
             self.w("    return true")
             self.w("end")
@@ -1062,20 +1331,47 @@ class Transpiler:
             self.w("    return Auto.identify_nodes(bus_x)")
             self.w("end")
             return
+        if name == "_click_first_hit" and class_name == "EventHandling":
+            pass
+        if name == "black_out_red":
+            self.w(f"{target_var} = function({lua_param_str})")
+            bbox_p = lua_params[1] if len(lua_params) >= 2 else "bbox"
+            self.w(f"    Auto.black_out_red({bbox_p})")
+            self.w("    return nil")
+            self.w("end")
+            return
         if name == "deal_with_spills":
-            # Safe fallback: OCR normal_to_battle region, if sinner count > max click selected extras.
-            # Keep faithful behavior via simple OCR using existing RPCs without numpy ops.
+            # Faithful port of AALC team_formation.py:204-275.
+            # bitwise_not -> inRange(220, 255) -> bitwise_not equals threshold=35, invert=false.
             self.w(f"{target_var} = function({lua_param_str})")
             self.w("    local bb = Auto.get_bbox('battle/normal_to_battle_assets.png')")
             self.w("    if not bb then return end")
             self.w("    local scale = py.cfg_get(cfg, 'set_win_size', 1080) / 1440")
             self.w("    local crop = { bb[1], bb[2] - 115 * scale, bb[3], bb[4] - 115 * scale }")
-            self.w("    local txt = Auto.ocr_rec_text(crop, 180, true)")
-            self.w("    local nums = {}")
-            self.w("    for d in string.gmatch(tostring(txt or ''), '%d+') do nums[#nums + 1] = tonumber(d) end")
-            self.w("    if #nums >= 2 and nums[1] > nums[2] then")
-            self.w("        local sel = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}")
-            self.w("        for i = 1, #sel do Auto.mouse_click({ sel[i][1], sel[i][2] }) end")
+            self.w("    local res = Auto.ocr_img({ __img = true, crop = crop, threshold = 35, invert = false, det_rec = true })")
+            self.w("    local txt = table.concat((res and res.txts) or {}, '')")
+            self.w("    log.debug('对于配队人数OCR得到：' .. txt)")
+            self.w("    if not string.find(txt, '/', 1, true) then return end")
+            self.w("    local parts = {}")
+            self.w("    for part in string.gmatch(txt, '[^/]+') do parts[#parts + 1] = part end")
+            self.w("    if #parts < 2 then return end")
+            self.w("    local now_s = string.gsub(parts[#parts - 1], '%D', '')")
+            self.w("    local max_s = string.gsub(parts[#parts], '%D', '')")
+            self.w("    local now_n = tonumber(now_s)")
+            self.w("    local max_n = tonumber(max_s)")
+            self.w("    if not (now_n and max_n and now_n > max_n) then return end")
+            self.w("    local all_selected = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}")
+            self.w("    for i = 1, #all_selected do")
+            self.w("        local selected = all_selected[i]")
+            self.w("        local sx, sy = selected[1], selected[2]")
+            self.w("        local order_bbox = { sx - 40 * scale, sy - 120 * scale, sx + 40 * scale, sy - 30 * scale }")
+            self.w("        local r2 = Auto.ocr_img({ __img = true, crop = order_bbox, det_rec = true })")
+            self.w("        local t2 = table.concat((r2 and r2.txts) or {}, '')")
+            self.w("        if t2 == 'G' then t2 = '6' end")
+            self.w("        local ord = tonumber(string.match(t2, '%d+'))")
+            self.w("        if ord and ord > max_n then")
+            self.w("            Auto.mouse_click({ sx, sy })")
+            self.w("        end")
             self.w("    end")
             self.w("end")
             return
@@ -1095,7 +1391,7 @@ class Transpiler:
             self.w("    local kw = nil")
             self.w("    if #args > 0 and type(args[#args]) == 'table' and args[#args].__py_kw then kw = table.remove(args) end")
             self.w("    local r = py.call_fn_kw(fn, py.pack(unpack(args)), kw)")
-            self.w("    return r, Auto.now_s() - t0")
+            self.w("    return py.tup(r, Auto.now_s() - t0)")
             self.w("end")
             return
 
@@ -1108,6 +1404,8 @@ class Transpiler:
         prev_scope = self.scope
         prev_cls = getattr(self, '_cur_class_name', None)
         prev_predeclared = getattr(self, '_func_predeclared', set())
+        prev_pcall_depth = self.in_pcall_depth
+        self.in_pcall_depth = 0
         if class_name: self._cur_class_name = class_name
         self.scope = fn_scope
         for n in assigned:
@@ -1136,8 +1434,8 @@ class Transpiler:
         for n in sorted(assigned):
             if n not in param_set and n not in fn_scope.globals_declared and n not in fn_scope.nonlocals_declared and is_ident(clean_name(n)) and n != "self":
                 decl_names.append(clean_name(n))
-        # Nested function names:
-        for item in node.body:
+        # Nested function names anywhere inside this function's own body (including try/if/for blocks):
+        for item in self.walk_own(node.body):
             if isinstance(item, ast.FunctionDef) and clean_name(item.name) not in decl_names and item.name not in fn_scope.globals_declared and item.name not in param_set:
                 decl_names.append(clean_name(item.name))
         self._func_predeclared = set(decl_names)
@@ -1175,18 +1473,25 @@ class Transpiler:
         # If a kw-only param was passed via keyword in our mapped calls, transpiler places it in its slot directly.
         # Unpack trailing / in-slot __py_kw table into named parameters first, then fill defaults.
         if all_pos_with_defaults:
-            self.w("    do")
-            chk_vars = ", ".join(clean_name(a.arg) for a in node.args.args if not (method_kind in ("method", "init") and a.arg == "self"))
+            chk_names = [a.arg for a in node.args.args if not (method_kind in ("method", "init") and a.arg == "self")]
             for k, _ in kw_defaults:
-                chk_vars += (", " if chk_vars else "") + clean_name(k)
+                chk_names.append(k)
+            chk_vars = ", ".join(clean_name(p) for p in chk_names)
+            self.w("    do")
             self.w(f"        local __args_check = py.pack({chk_vars})")
+            self.w("        local __kw_tbl = nil")
             self.w("        for __i = 1, __args_check.n do")
             self.w("            local __a = __args_check[__i]")
             self.w("            if type(__a) == 'table' and __a.__py_kw then")
+            self.w("                __kw_tbl = __a")
+            for pname in chk_names:
+                self.w(f"                if {clean_name(pname)} == __a then {clean_name(pname)} = nil end")
+            self.w("            end")
+            self.w("        end")
+            self.w("        if __kw_tbl ~= nil then")
             for pname, _, _ in all_pos_with_defaults:
                 if pname != "self":
-                    self.w(f"                if __a[{lua_str(pname)}] ~= nil then {clean_name(pname)} = __a[{lua_str(pname)}] end")
-            self.w("            end")
+                    self.w(f"            if __kw_tbl[{lua_str(pname)}] ~= nil then {clean_name(pname)} = __kw_tbl[{lua_str(pname)}] end")
             self.w("        end")
             self.w("    end")
         for pname, d, is_kw in all_pos_with_defaults:
@@ -1198,6 +1503,7 @@ class Transpiler:
         self.scope = prev_scope
         self._cur_class_name = prev_cls
         self._func_predeclared = prev_predeclared
+        self.in_pcall_depth = prev_pcall_depth
         self.w("end")
         if is_static and target_var and "." in target_var and method_kind == "static":
             # wrap with staticmethod so `Battle.to_battle()` and `self:to_battle()` both work
@@ -1206,14 +1512,18 @@ class Transpiler:
     def emit_get_current_enkephalin_body(self):
         self.w("    local enkephalin_bbox = Auto.get_bbox('enkephalin/enkephalin_now_bbox.png')")
         self.w("    if not enkephalin_bbox then return nil end")
-        self.w("    for _, th in ipairs({ 110, 150, 150 }) do")
+        self.w("    local schedule = { { 110, false }, { 110, false }, { 150 } }")
+        self.w("    for _, ths in ipairs(schedule) do")
         self.w("        local ss = Auto.take_screenshot()")
         self.w("        if ss ~= nil then")
-        self.w("            local txt = Auto.ocr_rec_text(enkephalin_bbox, th, false) or ''")
-        self.w("            txt = string.gsub(txt, ' ', '')")
-        self.w("            local m = string.match(txt, '^(%d+)%.?/') or string.match(txt, '^(%d+)%.?／')")
-        self.w("            if m then return tonumber(m) end")
-        self.w("            if th == 150 and #txt >= 1 and #txt <= 3 and string.match(txt, '^%d+$') then return tonumber(txt) end")
+        self.w("            for _, th in ipairs(ths) do")
+        self.w("                local res = Auto.ocr_img({ __img = true, crop = enkephalin_bbox, threshold = (th == false and nil or th), det_rec = true })")
+        self.w("                local texts = (res and res.txts) or {}")
+        self.w("                local txt = string.gsub(table.concat(texts, ''), ' ', '')")
+        self.w("                local m = string.match(txt, '^(%d+)%.?/') or string.match(txt, '^(%d+)%.?／')")
+        self.w("                if m then return tonumber(m) end")
+        self.w("                if th == 150 and #texts == 1 and string.match(string.gsub(tostring(texts[1] or ''), '^%s*(.-)%s*$', '%1'), '^%d%d?%d?$') then return tonumber(txt) end")
+        self.w("            end")
         self.w("        end")
         self.w("    end")
         self.w("    return nil")
@@ -1322,7 +1632,7 @@ class Transpiler:
                             self.scope.declare(nm, ("py_alias", f"__req_mod_{tmod}.{a.name}"))
                         else:
                             self.lazy_fn_owner[cnm] = (tmod, a.name)
-                            self.scope.declare(nm, ("py_alias", f"__req_mod_{tmod}.{a.name}"))
+                            self.scope.declare(nm, ("py_alias", cnm))
                         self.w(f"{prefix}{cnm} = py.lazy('{tmod}', '{a.name}')" if not is_cls else f"{prefix}{cnm} = __req_mod_{tmod}.{a.name}")
                     else:
                         is_cls = a.name in CLASSES_BY_MOD.get(tmod, {})
@@ -1623,6 +1933,10 @@ class Transpiler:
                     self.scope.declare(el.id, ("var", el.id))
                 elif isinstance(el, ast.Attribute):
                     self.w(f"{self.lhs_ref(el)} = py.sub({it_var}, {i})")
+                elif isinstance(el, (ast.Tuple, ast.List)):
+                    sub_tmp = self.tmp("__sub")
+                    self.w(f"local {sub_tmp} = py.sub({it_var}, {i})")
+                    self.emit_unpack_from(el, sub_tmp)
         # ensure assigned names declared in scope
         for nm in self.collect_target_names(target):
             if self.scope.lookup_local_only(nm) is None and nm not in self.scope.globals_declared:
@@ -1654,7 +1968,7 @@ class Transpiler:
         for k in range(len(self.ctrl_stack) - 1, idx, -1):
             if self.ctrl_stack[k][0] == "try":
                 pcall_since = True
-        if pcall_since or self.in_pcall_depth > 0:
+        if pcall_since:
             self.w(f"{brk} = true")
             self.w("return py.__make_brk()")
         else:
@@ -1671,7 +1985,7 @@ class Transpiler:
         for k in range(len(self.ctrl_stack) - 1, idx, -1):
             if self.ctrl_stack[k][0] == "try":
                 pcall_since = True
-        if pcall_since or self.in_pcall_depth > 0:
+        if pcall_since:
             self.w("return py.__make_cont()")
         else:
             # break out of repeat ... until true (continue)
@@ -1726,6 +2040,7 @@ class Transpiler:
         if has_handlers:
             self.w("if not __ok and not __is_ret and not __is_brk and not __is_cont then")
             self.indent += 1
+            self.w("if py.is_cancel_err(__err) then error(__err, 0) end")
             first = True
             for h in node.handlers:
                 if h.type is None:
@@ -1839,10 +2154,7 @@ class Transpiler:
                 ename = ast.unparse(fn)
                 short = ename.split(".")[-1]
                 msg = self.expr(exc.args[0]) if exc.args else lua_str(short)
-                if short in ("backMainWinError", "cannotOperateGameError", "unableToFindTeamError", "InputAttributeError", "ValueError", "RuntimeError", "Exception"):
-                    self.w(f"error(tostring({msg}), 0)")
-                else:
-                    self.w(f"error({lua_str(short)} .. ': ' .. tostring({msg}), 0)")
+                self.w(f"error({lua_str(short)} .. ': ' .. tostring({msg}), 0)")
         elif isinstance(exc, ast.Attribute) and exc.attr == "RestartGame":
             self.w("error('RestartGame', 0)")
         else:
@@ -2070,6 +2382,10 @@ class Transpiler:
         # cfg.config.teams -> cfg.teams
         if attr == "config" and self.is_cfg_expr(val_node):
             return "cfg"
+
+        # screen.handle.hwnd -> Auto.get_hwnd()
+        if attr == "hwnd" and isinstance(val_node, ast.Attribute) and val_node.attr == "handle":
+            return "Auto.get_hwnd()"
 
         # `team_setting.field` -> if team_setting is dict-like cfg table, direct `.field` works
         # Special: `theme_list.preferred_thresholds`
@@ -2380,6 +2696,10 @@ class Transpiler:
     def name_call_expr(self, node: ast.Call, name: str) -> str:
         scope_info_early = self.scope.lookup(name)
         if scope_info_early and scope_info_early[0] == "skip_sym":
+            if name == "get_after_completion_config":
+                return 'py.tup({}, "none")'
+            if name == "execute_after_completion":
+                return "false"
             return "nil"
         # Builtins
         if name == "range":
@@ -2477,7 +2797,7 @@ class Transpiler:
         if name == "TextMatchResult":
             return f"py.mk_text_match({self.positional_args_list(node.args)})"
         if name == "get_task_hooks":
-            return "{ on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }"
+            return "{ on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }"
         if name in ("lru_cache", "begin_and_finish_time_log"):
             return "nil"
 
@@ -2489,7 +2809,7 @@ class Transpiler:
                 return f"{callee}{mapped}"
             return f"{callee}({mapped})"
         if name == "get_task_hooks":
-            return "{ on_enkephalin_stall = nil, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }"
+            return "{ on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }"
         sig = None
         callee = clean_name(name)
         scope_info = self.scope.lookup(name)
@@ -2757,6 +3077,10 @@ class Transpiler:
             if method == "ones":
                 return "{}"
 
+        # ---- cv2.inRange(img, lo, hi) -> thresholded image handle for OCR ----
+        if isinstance(obj, ast.Name) and obj.id == "cv2" and method == "inRange" and len(node.args) >= 2:
+            return f"Auto.threshold_img({self.expr(node.args[0])}, {self.expr(node.args[1])})[2]"
+
         # ---- screen / game_process / retry_monitor / skip module calls ----
         if isinstance(obj, ast.Name):
             sinfo = self.scope.lookup(obj.id)
@@ -2918,6 +3242,7 @@ ALLOWED_LITERAL_REQUIRE = {
     ("back_init_menu", "reward_card"),
     ("luxcavation", "back_init_menu"),
     ("make_enkephalin_module", "back_init_menu"),
+    ("make_enkephalin_module", "retry"),
     ("get_prize", "retry"),
     ("battle", "back_init_menu"),
     ("battle", "event_handling"),

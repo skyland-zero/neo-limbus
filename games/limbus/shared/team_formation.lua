@@ -97,11 +97,16 @@ team_formation = function(sinner_team)
 local first_sinner, i, reset_team, scale, sinner
     do
         local __args_check = py.pack(sinner_team)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["sinner_team"] ~= nil then sinner_team = __a["sinner_team"] end
+                __kw_tbl = __a
+                if sinner_team == __a then sinner_team = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["sinner_team"] ~= nil then sinner_team = __kw_tbl["sinner_team"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -145,11 +150,16 @@ end
 _ordered_team_page_swipe_distance = function(page_index)
     do
         local __args_check = py.pack(page_index)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["page_index"] ~= nil then page_index = __a["page_index"] end
+                __kw_tbl = __a
+                if page_index == __a then page_index = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_index"] ~= nil then page_index = __kw_tbl["page_index"] end
         end
     end
     if page_index == nil then page_index = nil end
@@ -167,13 +177,20 @@ end
 _team_list_reset_swipe_distance = function(start_y, window_height, scale)
     do
         local __args_check = py.pack(start_y, window_height, scale)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["start_y"] ~= nil then start_y = __a["start_y"] end
-                if __a["window_height"] ~= nil then window_height = __a["window_height"] end
-                if __a["scale"] ~= nil then scale = __a["scale"] end
+                __kw_tbl = __a
+                if start_y == __a then start_y = nil end
+                if window_height == __a then window_height = nil end
+                if scale == __a then scale = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_y"] ~= nil then start_y = __kw_tbl["start_y"] end
+            if __kw_tbl["window_height"] ~= nil then window_height = __kw_tbl["window_height"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
         end
     end
 return py.max(0, py.minus(py.minus(window_height, start_y), py.mul(TEAM_LIST_RESET_BOTTOM_MARGIN, scale)))
@@ -182,12 +199,18 @@ _team_list_reset_swipe_count = function(reset_distance, scale)
 local scroll_extent
     do
         local __args_check = py.pack(reset_distance, scale)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["reset_distance"] ~= nil then reset_distance = __a["reset_distance"] end
-                if __a["scale"] ~= nil then scale = __a["scale"] end
+                __kw_tbl = __a
+                if reset_distance == __a then reset_distance = nil end
+                if scale == __a then scale = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["reset_distance"] ~= nil then reset_distance = __kw_tbl["reset_distance"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
         end
     end
 scroll_extent = py.mul(py.minus(py.mul(py.minus(ORDERED_TEAM_LAST_PAGE_START, 1), ORDERED_TEAM_ROW_HEIGHT), ORDERED_TEAM_BOTTOM_PAGE_OFFSET), scale)
@@ -197,11 +220,16 @@ _ordered_team_location = function(num)
 local logical_page_start, page_count, visible_page_start
     do
         local __args_check = py.pack(num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["num"] ~= nil then num = __a["num"] end
+                __kw_tbl = __a
+                if num == __a then num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
         end
     end
 page_count = py.fdiv(py.minus(num, 1), ORDERED_TEAM_PAGE_SIZE)
@@ -213,12 +241,18 @@ _ordered_team_click_offset = function(page_count, team_order)
 local offset
     do
         local __args_check = py.pack(page_count, team_order)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["page_count"] ~= nil then page_count = __a["page_count"] end
-                if __a["team_order"] ~= nil then team_order = __a["team_order"] end
+                __kw_tbl = __a
+                if page_count == __a then page_count = nil end
+                if team_order == __a then team_order = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_count"] ~= nil then page_count = __kw_tbl["page_count"] end
+            if __kw_tbl["team_order"] ~= nil then team_order = __kw_tbl["team_order"] end
         end
     end
 offset = py.mul(ORDERED_TEAM_ROW_HEIGHT, team_order)
@@ -231,11 +265,16 @@ select_battle_team = function(num)
 local _, back_button, find, first_position, i, identify_position, msg, my_position, ordered_page_distance, page_index, position, position_bbox, reset_distance, reset_swipe_count, scale, team_name_en, team_name_zh, team_order, team_position, team_range
     do
         local __args_check = py.pack(num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["num"] ~= nil then num = __a["num"] end
+                __kw_tbl = __a
+                if num == __a then num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -353,12 +392,30 @@ deal_with_spills = function()
     if not bb then return end
     local scale = py.cfg_get(cfg, 'set_win_size', 1080) / 1440
     local crop = { bb[1], bb[2] - 115 * scale, bb[3], bb[4] - 115 * scale }
-    local txt = Auto.ocr_rec_text(crop, 180, true)
-    local nums = {}
-    for d in string.gmatch(tostring(txt or ''), '%d+') do nums[#nums + 1] = tonumber(d) end
-    if #nums >= 2 and nums[1] > nums[2] then
-        local sel = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}
-        for i = 1, #sel do Auto.mouse_click({ sel[i][1], sel[i][2] }) end
+    local res = Auto.ocr_img({ __img = true, crop = crop, threshold = 35, invert = false, det_rec = true })
+    local txt = table.concat((res and res.txts) or {}, '')
+    log.debug('对于配队人数OCR得到：' .. txt)
+    if not string.find(txt, '/', 1, true) then return end
+    local parts = {}
+    for part in string.gmatch(txt, '[^/]+') do parts[#parts + 1] = part end
+    if #parts < 2 then return end
+    local now_s = string.gsub(parts[#parts - 1], '%D', '')
+    local max_s = string.gsub(parts[#parts], '%D', '')
+    local now_n = tonumber(now_s)
+    local max_n = tonumber(max_s)
+    if not (now_n and max_n and now_n > max_n) then return end
+    local all_selected = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}
+    for i = 1, #all_selected do
+        local selected = all_selected[i]
+        local sx, sy = selected[1], selected[2]
+        local order_bbox = { sx - 40 * scale, sy - 120 * scale, sx + 40 * scale, sy - 30 * scale }
+        local r2 = Auto.ocr_img({ __img = true, crop = order_bbox, det_rec = true })
+        local t2 = table.concat((r2 and r2.txts) or {}, '')
+        if t2 == 'G' then t2 = '6' end
+        local ord = tonumber(string.match(t2, '%d+'))
+        if ord and ord > max_n then
+            Auto.mouse_click({ sx, sy })
+        end
     end
 end
 check_team = function()
@@ -382,11 +439,16 @@ load_team_code_in_game = function(team_code)
 local _, max_retries
     do
         local __args_check = py.pack(team_code)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["team_code"] ~= nil then team_code = __a["team_code"] end
+                __kw_tbl = __a
+                if team_code == __a then team_code = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_code"] ~= nil then team_code = __kw_tbl["team_code"] end
         end
     end
 if (not py.truthy(Auto.find_element({ "mirror/road_to_mir/select_team_confirm_assets.png" }, {  }))) then

@@ -5,6 +5,8 @@ const automation = @import("neo_automation");
 const WinDevice = automation.device_win.WinDevice;
 const aalc_mod = @import("core/aalc_engine.zig");
 const lua_engine = @import("core/lua_engine.zig");
+pub const template_pack = @import("core/template_pack.zig");
+pub const enemy_skill_detector = @import("core/enemy_skill_detector.zig");
 
 pub const device_win = automation.device_win;
 pub const aalc = aalc_mod;
@@ -74,7 +76,7 @@ fn runLuaTask(entry_ptr: *anyopaque, ctx: *automation.context.Context, task_id: 
         ctx.log("error", "Limbus runtime not initialized");
         return;
     };
-    const alloc = std.heap.page_allocator;
+    const alloc = std.heap.smp_allocator;
     // Preload AALC mouse_action_interval into click interval.
     const outcome = lua_engine.runTask(alloc, rt.io, ctx, rt.limbus_engine, rt.lua_root, rt.game_dir, task_id, opts_json);
     const msg = std.fmt.allocPrint(alloc, "任务 {s} 结束: {s}", .{ task_id, @tagName(outcome) }) catch null;

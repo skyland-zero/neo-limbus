@@ -3,11 +3,19 @@ local runner = require("neo_task_runner")
 
 local function build_args(opts)
     if type(opts) ~= "table" then opts = {} end
-    local out = {}; for k, v in pairs(opts) do out[k] = v end; rawset(cfg, "set_EXP_count", tonumber(opts.set_exp_count) or 3); return {}
+    if opts.set_exp_count ~= nil then rawset(cfg, "set_EXP_count", tonumber(opts.set_exp_count) or 3) end
+    if opts.set_thread_count ~= nil then rawset(cfg, "set_thread_count", tonumber(opts.set_thread_count) or 3) end
+    return {}
 end
 
 return runner.make({
     module = mod,
-    entry = "Daily_task_wrapper, script_task_scheme.Daily_task_wrapper",
+    entry = function()
+        local fn = mod.Daily_task_wrapper()
+        if type(fn) == "function" then
+            return fn()
+        end
+        error("Daily_task_wrapper did not return a callable wrapper", 0)
+    end,
     build_args = build_args,
 })

@@ -37,9 +37,29 @@ __reqmap["shared.team_formation"] = {
 __reqmap["shared.neo_task_runner"] = {
   ["json"] = "shared.json",
 }
+__reqmap["shared.retry"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+}
+__reqmap["shared.reward_card"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.back_init_menu"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["retry"] = "shared.retry",
+  ["reward_card"] = "shared.reward_card",
+}
 __reqmap["team_formation.init"] = {
   ["team_formation"] = "shared.team_formation",
   ["neo_task_runner"] = "shared.neo_task_runner",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["back_init_menu"] = "shared.back_init_menu",
 }
 
 __mods["shared.py_runtime"] = function(__load)
@@ -89,6 +109,19 @@ local function now_s()
     return 0
 end
 M.now = now_s
+
+local function wall_s()
+    local g = rawget(_G, "Auto")
+    if g and type(g.wall_s) == "function" then
+        local ok, v = pcall(g.wall_s)
+        if ok and type(v) == "number" and v > 0 then return v end
+    end
+    if os and os.time then return os.time() end
+    return now_s()
+end
+M.wall = wall_s
+
+local key_of -- forward declared for set_diff
 
 function M.sleep(sec)
     sec = tonumber(sec) or 0
@@ -199,11 +232,24 @@ function M.lazy_singleton(mod_name, field)
     return proxy
 end
 
-function M.zip(a, b)
-    local la, lb = M.iter_list(a), M.iter_list(b)
-    local n = math.min(#la, #lb)
+function M.zip(...)
+    local nargs = select("#", ...)
+    if nargs == 0 then return {} end
+    local lists = {}
+    local n = m_huge
+    for i = 1, nargs do
+        local l = M.iter_list(select(i, ...))
+        lists[i] = l
+        if #l < n then n = #l end
+    end
+    if n == m_huge then return {} end
     local out = {}
-    for i = 1, n do out[i] = M.tup(la[i], lb[i]) end
+    for i = 1, n do
+        local row = {}
+        for j = 1, nargs do row[j] = lists[j][i] end
+        row.n = nargs
+        out[i] = setmetatable(row, M.tuple_mt)
+    end
     return out
 end
 
@@ -282,10 +328,13 @@ function M.truthy(v)
     if g_type(v) == "table" then
         local mt = getmetatable(v)
         if mt == dict_mt or mt == set_mt or mt == tuple_mt or mt == pack_mt or (mt and (mt.__pytype == "tuple" or mt.__pytype == "dict")) then
-            for k in pairs(v) do
-                if k ~= "__kt" and k ~= "n" then return true end
+            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then
+                if v.n ~= nil then return v.n > 0 end
+                return #v > 0
             end
-            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then return #v > 0 end
+            for k in pairs(v) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "n" then return true end
+            end
             return false
         end
         if mt and mt.__cls then return true end
@@ -317,6 +366,8 @@ end
 function M.eq(a, b)
     if a == b then return true end
     local ta, tb = g_type(a), g_type(b)
+    if (ta == "boolean" and tb == "number") then return (a and 1 or 0) == b end
+    if (ta == "number" and tb == "boolean") then return a == (b and 1 or 0) end
     if ta ~= "table" or tb ~= "table" then return false end
     local ma, mb = getmetatable(a), getmetatable(b)
     -- Class instances and special objects compare by identity (like Python default).
@@ -325,25 +376,37 @@ function M.eq(a, b)
         return false
     end
     if ma == enum_member_mt or mb == enum_member_mt then return a == b end
-    local seen = {}
+    local function is_meta_key(k) return k == "__kt" or k == "__order" or k == "n" end
     local function deq(x, y)
         if x == y then return true end
-        if g_type(x) ~= "table" or g_type(y) ~= "table" then return false end
+        local tx, ty = g_type(x), g_type(y)
+        if (tx == "boolean" and ty == "number") then return (x and 1 or 0) == y end
+        if (tx == "number" and ty == "boolean") then return x == (y and 1 or 0) end
+        if tx ~= "table" or ty ~= "table" then return false end
         local mx, my = getmetatable(x), getmetatable(y)
         if (mx and (mx.__cls or mx == dt_mt)) or (my and (my.__cls or my == dt_mt)) then return false end
         if mx == enum_member_mt or my == enum_member_mt then return false end
+        local is_x_tup = (mx == tuple_mt or (mx and mx.__pytype == "tuple"))
+        local is_y_tup = (my == tuple_mt or (my and my.__pytype == "tuple"))
+        if is_x_tup ~= is_y_tup then return false end
+        if is_x_tup then
+            local nx, ny = x.n or #x, y.n or #y
+            if nx ~= ny then return false end
+            for i = 1, nx do
+                if not deq(x[i], y[i]) then return false end
+            end
+            return true
+        end
         local kx, ky = 0, 0
         for k, v in pairs(x) do
-            if k ~= "__kt" then
+            if not is_meta_key(k) then
                 kx = kx + 1
-                local yk = k
-                if y[yk] == nil and y.__kt == nil and g_type(k) == "table" then yk = k end
-                if y[yk] == nil then return false end
-                if not deq(v, y[yk]) then return false end
+                if y[k] == nil then return false end
+                if not deq(v, y[k]) then return false end
             end
         end
         for k in pairs(y) do
-            if k ~= "__kt" then ky = ky + 1 end
+            if not is_meta_key(k) then ky = ky + 1 end
         end
         return kx == ky
     end
@@ -368,6 +431,17 @@ function M.num(v)
 end
 
 function M.int(v)
+    if g_type(v) == "string" then
+        local s = v:gsub("^%s+", ""):gsub("%s+$", "")
+        local n = s_match(s, "^([%+%-]?%d+)$")
+        if not n then
+            error("ValueError: invalid literal for int() with base 10: '" .. v .. "'", 0)
+        end
+        return g_tonumber(n)
+    end
+    if v == nil then
+        error("TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'", 0)
+    end
     local n = M.num(v)
     if n ~= n then return 0 end
     if n >= 0 then return m_floor(n) end
@@ -512,7 +586,9 @@ end
 
 -- Tuple key support for dict keys like (node_x, node_y).
 function M.tup(...)
-    return setmetatable({ ... }, tuple_mt)
+    local t = { ... }
+    t.n = select("#", ...)
+    return setmetatable(t, tuple_mt)
 end
 
 local function is_tuple_tbl(k)
@@ -527,7 +603,8 @@ local function tkey(k)
     if t == "table" then
         if is_tuple_tbl(k) then
             local parts = {}
-            for i = 1, #k do parts[i] = tkey(k[i]) end
+            local n = k.n or #k
+            for i = 1, n do parts[i] = tkey(k[i]) end
             return "T(" .. table.concat(parts, ",") .. ")"
         end
         return "O:" .. g_tostring(k)
@@ -535,7 +612,7 @@ local function tkey(k)
     return "X:" .. g_tostring(k)
 end
 
-local function key_of(k)
+key_of = function(k)
     if is_tuple_tbl(k) then
         return tkey(k), true
     end
@@ -552,9 +629,37 @@ local function is_plain_array(t)
 end
 M.is_plain_array = is_plain_array
 
+dict_mt.__index = function(self, k)
+    if k == "get" then
+        return function(key, default)
+            local v = M.sub(self, key)
+            if v == nil then return default end
+            return v
+        end
+    elseif k == "keys" then
+        return function() return M.keys(self) end
+    elseif k == "values" then
+        return function() return M.values(self) end
+    elseif k == "items" then
+        return function() return M.items(self) end
+    elseif k == "copy" then
+        return function() return M.copy(self) end
+    elseif k == "pop" then
+        return function(key, default) return M.mcall(self, "pop", M.pack(key, default)) end
+    end
+    return nil
+end
+
 function M.dict(init_tbl)
-    local t = setmetatable({}, dict_mt)
+    local t = setmetatable({ __order = {} }, dict_mt)
     if init_tbl then
+        if getmetatable(init_tbl) == dict_mt then
+            for _, ek in ipairs(init_tbl.__order or {}) do
+                local orig = (init_tbl.__kt and init_tbl.__kt[ek] ~= nil) and init_tbl.__kt[ek] or ek
+                M.setsub(t, orig, init_tbl[ek])
+            end
+            return t
+        end
         if #init_tbl > 0 and g_type(init_tbl[1]) == "table" then
             for _, p in ipairs(init_tbl) do
                 M.setsub(t, M.sub(p, 0), M.sub(p, 1))
@@ -562,7 +667,7 @@ function M.dict(init_tbl)
             return t
         end
         for k, v in pairs(init_tbl) do
-            if k ~= "__kt" then M.setsub(t, k, v) end
+            if k ~= "__kt" and k ~= "__order" then M.setsub(t, k, v) end
         end
     end
     return t
@@ -570,14 +675,23 @@ end
 M.dict_mt_ctor = M.dict
 
 function M.sub(t, k)
-    if t == nil then return nil end
+    if t == nil then
+        error("TypeError: 'NoneType' object is not subscriptable", 0)
+    end
     local tt = g_type(t)
     if tt == "string" then
-        if g_type(k) ~= "number" then return nil end
+        if g_type(k) ~= "number" then
+            error("TypeError: string indices must be integers", 0)
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
+        if idx < 1 or idx > #t then
+            error("IndexError: string index out of range", 0)
+        end
         return s_sub(t, idx, idx)
     end
-    if tt ~= "table" then return nil end
+    if tt ~= "table" then
+        error("TypeError: object is not subscriptable", 0)
+    end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local ek = key_of(k)
@@ -586,7 +700,24 @@ function M.sub(t, k)
     if mt == set_mt then
         return t[key_of(k)] and true or nil
     end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if g_type(k) ~= "number" then return t[k] end
+        local n = t.n or #t
+        local idx = k >= 0 and (k + 1) or (n + k + 1)
+        if idx < 1 or idx > n then
+            error("IndexError: tuple index out of range", 0)
+        end
+        return t[idx]
+    end
     if g_type(k) == "number" then
+        if mt == nil and (t.__order == nil) then
+            local n = #t
+            local idx = k >= 0 and (k + 1) or (n + k + 1)
+            if idx < 1 or idx > n then
+                error("IndexError: list index out of range", 0)
+            end
+            return t[idx]
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
         return t[idx]
     end
@@ -596,12 +727,38 @@ end
 function M.setsub(t, k, v)
     if t == nil or g_type(t) ~= "table" then return end
     local mt = getmetatable(t)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
         local ek, is_s = key_of(k)
-        t[ek] = v
+        local ord = rawget(t, "__order")
+        if not ord then ord = {}; rawset(t, "__order", ord) end
+        if v == nil then
+            if rawget(t, ek) ~= nil then
+                for i = 1, #ord do
+                    if ord[i] == ek then table.remove(ord, i); break end
+                end
+            end
+            rawset(t, ek, nil)
+            if rawget(t, "__kt") then rawget(t, "__kt")[ek] = nil end
+        else
+            if rawget(t, ek) == nil then
+                ord[#ord + 1] = ek
+            end
+            rawset(t, ek, v)
+            if is_s then
+                local kt = rawget(t, "__kt")
+                if not kt then kt = {}; rawset(t, "__kt", kt) end
+                kt[ek] = k
+            end
+        end
+        return
+    end
+    if mt == set_mt then
+        local ek, is_s = key_of(k)
+        rawset(t, ek, v)
         if is_s then
-            t.__kt = t.__kt or {}
-            t.__kt[ek] = k
+            local kt = rawget(t, "__kt")
+            if not kt then kt = {}; rawset(t, "__kt", kt) end
+            kt[ek] = k
         end
         return
     end
@@ -670,18 +827,31 @@ function M.len(v)
     if tv == "string" then return #v end
     if tv ~= "table" then return 0 end
     local mt = getmetatable(v)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
+        local ord = rawget(v, "__order")
+        if ord then return #ord end
         local n = 0
         for k in pairs(v) do
-            if k ~= "__kt" then n = n + 1 end
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
         end
         return n
+    end
+    if mt == set_mt then
+        local n = 0
+        for k in pairs(v) do
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
+        end
+        return n
+    end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if v.n ~= nil then return v.n end
+        return #v
     end
     if mt == pack_mt then return v.n or #v end
     if #v > 0 then return #v end
     local n = 0
     for k in pairs(v) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
     end
     return n
 end
@@ -693,10 +863,20 @@ end
 
 local function collect_keys(d)
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            if rawget(d, ek) ~= nil then
+                out[#out + 1] = (kt and kt[ek] ~= nil) and kt[ek] or ek
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            if d.__kt and d.__kt[k] ~= nil then
-                out[#out + 1] = d.__kt[k]
+        if k ~= "__kt" and k ~= "__order" then
+            if kt and kt[k] ~= nil then
+                out[#out + 1] = kt[k]
             else
                 out[#out + 1] = k
             end
@@ -713,7 +893,7 @@ local function is_map_like(t)
     if mt and mt.__cls then return false end
     if #t > 0 then return false end
     for k in pairs(t) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
             return true
         end
     end
@@ -728,10 +908,18 @@ end
 
 function M.values(d)
     if g_type(d) ~= "table" then return {} end
-    if getmetatable(d) == set_mt then return collect_keys(d) end
+    local mt = getmetatable(d)
+    if mt == set_mt then return collect_keys(d) end
     local out = {}
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then out[#out + 1] = val end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
+        if k ~= "__kt" and k ~= "__order" then
             out[#out + 1] = d[k]
         end
     end
@@ -741,9 +929,21 @@ end
 function M.items(d)
     if g_type(d) ~= "table" then return {} end
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then
+                local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                out[#out + 1] = M.tup(orig, val)
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            local orig = (d.__kt and d.__kt[k] ~= nil) and d.__kt[k] or k
+        if k ~= "__kt" and k ~= "__order" then
+            local orig = (kt and kt[k] ~= nil) and kt[k] or k
             out[#out + 1] = M.tup(orig, d[k])
         end
     end
@@ -791,25 +991,40 @@ function M.dict_items_iter(d)
     return M.items(d)
 end
 
+-- Shallow copy matching Python list.copy() / dict.copy() / set.copy().
 function M.copy(t)
     if g_type(t) ~= "table" then return t end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local out = M.dict()
-        for k in pairs(t) do
-            if k ~= "__kt" then
-                local v = t[k]
-                if g_type(v) == "table" then v = M.copy(v) end
-                M.setsub(out, k, v)
+        local kt = rawget(t, "__kt")
+        local ord = rawget(t, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local val = rawget(t, ek)
+                if val ~= nil then
+                    local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                    M.setsub(out, orig, val)
+                end
+            end
+        else
+            for k, v in pairs(t) do
+                if k ~= "__kt" and k ~= "__order" then
+                    local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                    M.setsub(out, orig, v)
+                end
             end
         end
         return out
     end
+    if mt == set_mt then
+        return M.set(collect_keys(t))
+    end
     local out = {}
     for k, v in pairs(t) do
-        if g_type(v) == "table" and mt == nil then v = M.copy(v) end
         out[k] = v
     end
+    if mt then setmetatable(out, mt) end
     return out
 end
 
@@ -877,18 +1092,23 @@ end
 local function key_lt(a, b)
     local ta, tb = g_type(a), g_type(b)
     if ta == "table" and tb == "table" then
-        local n = math.max(#a, #b)
+        local na = a.n or #a
+        local nb = b.n or #b
+        local n = math.max(na, nb)
         for i = 1, n do
             local x, y = a[i], b[i]
-            if x == nil and y == nil then return false end
-            if x == nil then return false end
-            if y == nil then return true end
-            if not M.eq(x, y) then return key_lt(x, y) end
+            if i > na and i > nb then return false end
+            if i > na then return true end
+            if i > nb then return false end
+            if x == nil and y == nil then
+            elseif x == nil then return true
+            elseif y == nil then return false
+            elseif not M.eq(x, y) then return key_lt(x, y) end
         end
         return false
     end
-    if g_type(a) == "boolean" then a = a and 1 or 0 end
-    if g_type(b) == "boolean" then b = b and 1 or 0 end
+    if ta == "boolean" then a = a and 1 or 0; ta = "number" end
+    if tb == "boolean" then b = b and 1 or 0; tb = "number" end
     if ta ~= tb then
         if ta == "number" and tb == "string" then return tostring(a) < b end
         if ta == "string" and tb == "number" then return a < tostring(b) end
@@ -898,13 +1118,20 @@ local function key_lt(a, b)
     return a < b
 end
 
+-- Stable sort matching Python Timsort guarantees.
 local function sort_impl(t, key_fn, reverse)
     local n = #t
     local items = {}
-    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i] } end
+    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i], idx = i } end
     table.sort(items, function(a, b)
-        if reverse then return key_lt(b.k, a.k) end
-        return key_lt(a.k, b.k)
+        if reverse then
+            if key_lt(b.k, a.k) then return true end
+            if key_lt(a.k, b.k) then return false end
+            return a.idx < b.idx
+        end
+        if key_lt(a.k, b.k) then return true end
+        if key_lt(b.k, a.k) then return false end
+        return a.idx < b.idx
     end)
     for i = 1, #items do t[i] = items[i].v end
     for i = #items + 1, n do t[i] = nil end
@@ -1066,7 +1293,19 @@ end
 function M.round(x, n)
     x = M.num(x)
     local f = 10 ^ (n or 0)
-    return m_floor(x * f + 0.5) / f
+    local scaled = x * f
+    local fl = m_floor(scaled)
+    local frac = scaled - fl
+    local r
+    if frac < 0.5 then
+        r = fl
+    elseif frac > 0.5 then
+        r = fl + 1
+    else
+        -- Bankers rounding (round half to even), matching Python 3 round().
+        r = (fl % 2 == 0) and fl or (fl + 1)
+    end
+    return r / f
 end
 
 function M.divmod(a, b)
@@ -1170,8 +1409,8 @@ end
 function M.staticmethod(cls_tbl, fn)
     local expected_self = function(v)
         if v == cls_tbl then return true end
-        local mt = g_type(v) == "table" and getmetatable(v)
-        return mt ~= nil and mt.__cls_table == cls_tbl
+        local mt = g_type(v) == "table" and getmetatable(v) or nil
+        return g_type(mt) == "table" and mt.__cls_table == cls_tbl
     end
     return function(...)
         local a = M.pack(...)
@@ -1232,12 +1471,13 @@ function M.re_match(pat, s)
         return nil
     end
     if pat == "^(\\d+)%.?[/／]" or pat == "(\\d+)%.?[/／]" then
-        local m = s_match(s, "^(%d+)%.?/")
-        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") end
+        local m = s_match(s, "^(%d+)%.?/") or s_match(s, "^(%d+)%.?／")
+        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") or s_match(s, "^(%d+)%s*%.?%s*／") end
         if m then return make_match_obj(m, { m }) end
         return nil
     end
     local lp = lua_pat(pat)
+    if s_sub(lp, 1, 1) ~= "^" then lp = "^" .. lp end
     local st, en = s_find(s, lp, 1)
     if not st then return nil end
     local caps = {}
@@ -1308,8 +1548,16 @@ function str_methods.strip(s, chars)
     local pat = "[" .. esc_lua(M.str(chars)) .. "]"
     return (s:gsub("^" .. pat .. "+", ""):gsub(pat .. "+$", ""))
 end
-function str_methods.lstrip(s) return (s:gsub("^%s+", "")) end
-function str_methods.rstrip(s) return (s:gsub("%s+$", "")) end
+function str_methods.lstrip(s, chars)
+    if chars == nil then return (s:gsub("^%s+", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub("^" .. pat .. "+", ""))
+end
+function str_methods.rstrip(s, chars)
+    if chars == nil then return (s:gsub("%s+$", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub(pat .. "+$", ""))
+end
 function str_methods.replace(s, old, new, count)
     if old == nil or old == "" then return s end
     return (s_gsub(s, esc_lua(M.str(old)), function() return new end, count))
@@ -1342,10 +1590,14 @@ function str_methods.startswith(s, prefix, start)
     local idx = start and (M.int(start) + 1) or 1
     return s_sub(s, idx, idx + #prefix - 1) == prefix
 end
-function str_methods.endswith(s, suffix, endpos)
+function str_methods.endswith(s, suffix, start, endpos)
     if suffix == nil then return false end
-    local n = endpos and M.int(endpos) or #s
-    return s_sub(s, n - #suffix + 1, n) == suffix
+    local st = start and (M.int(start) + 1) or 1
+    local en = endpos and M.int(endpos) or #s
+    if st < 1 then st = 1 end
+    if en > #s then en = #s end
+    if en - st + 1 < #suffix then return false end
+    return s_sub(s, en - #suffix + 1, en) == suffix
 end
 function str_methods.isdigit(s)
     return #s > 0 and s_match(s, "^%d+$") ~= nil
@@ -1391,16 +1643,15 @@ function M.strfmt(spec, v)
     return M.str(v)
 end
 
--- Datetime / time helpers ----------------------------------------------------
+-- Datetime / time helpers (Asia/Seoul UTC+9, matching AALC utils/utils.py) --
 
 local function epoch_parts(ts)
-    -- Approximate local civil parts using UTC+8 offset (good enough for logging).
-    local sec = m_floor(ts) + 8 * 3600
+    local sec = m_floor(ts) + 9 * 3600
     local day_sec = sec % 86400
     local hour = m_floor(day_sec / 3600)
     local minute = m_floor((day_sec % 3600) / 60)
     local second = day_sec % 60
-    -- Days since 1970-01-01 (Thursday). Python Monday=0 weekday: (days + 3) % 7, isoweekday +1
+    -- Days since 1970-01-01 (Thursday). Python isoweekday: Mon=1..Sun=7.
     local days = m_floor(sec / 86400)
     local isow = ((days + 3) % 7) + 1
     return isow, hour, minute, second, day_sec
@@ -1413,15 +1664,15 @@ local function make_dt(ts)
 end
 
 M.datetime = {
-    now = function(tz) return make_dt(now_s()) end,
+    now = function(tz) return make_dt(wall_s()) end,
     fromtimestamp = function(ts, tz) return make_dt(M.num(ts)) end,
 }
 
 M.time_mod = {
-    time = function() return now_s() end,
+    time = function() return wall_s() end,
     monotonic = function() return now_s() end,
     sleep = function(s) M.sleep(s) end,
-    localtime = function(t) return t or now_s() end,
+    localtime = function(t) return t or wall_s() end,
     strftime = function(fmt, t)
         local _, h, m, s = epoch_parts(M.num(t))
         local out = M.str(fmt)
@@ -1434,7 +1685,7 @@ M.platform_mod = { system = function() return "Windows" end }
 M.os_mod = { system = function(...) return 0 end, path = { join = function(...) return table.concat({ ... }, "/") end, exists = function() return false end } }
 
 function M.get_day_of_week()
-    local isow, hour = epoch_parts(now_s())
+    local isow, hour = epoch_parts(wall_s())
     local day = isow
     if hour < 6 and day == 1 then return 7 end
     if hour < 6 then day = day - 1 end
@@ -1450,20 +1701,35 @@ function M.calculate_the_teams()
 end
 
 function M.check_hard_mirror_time(last_change)
-    -- Hard mirror resets Thursdays at 05:00 Asia/Shanghai (03:00 Seoul is close; use weekly cycle check).
+    if last_change == nil then
+        local c = rawget(_G, "cfg")
+        last_change = c and c.last_auto_change
+    end
+    last_change = tonumber(last_change)
     if not last_change or last_change <= 0 then return false end
+    local now = wall_s()
+    if last_change >= now then return false end
+    -- Hard mirror resets Thursdays 05:00 Asia/Seoul (Wednesday 20:00 UTC).
+    -- Since Unix epoch 0 is Thursday 00:00 UTC, adding +4h aligns boundaries to Wed 20:00 UTC.
     local week = 7 * 86400
-    local now = now_s()
-    local period = m_floor((now + 2 * 86400 - 5 * 3600) / week)
-    local last_period = m_floor((last_change + 2 * 86400 - 5 * 3600) / week)
+    local period = m_floor((now + 4 * 3600) / week)
+    local last_period = m_floor((last_change + 4 * 3600) / week)
     return last_period < period
 end
 
 -- Exceptions -----------------------------------------------------------------
 
+function M.is_cancel_err(err)
+    if err == nil then return false end
+    if g_type(err) == "table" and err.__pyflow then return false end
+    local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
+    return s_find(es, "__neo_cancelled__", 1, true) ~= nil or s_find(es, "flow lua: cancelled", 1, true) ~= nil
+end
+
 function M.exc_match(err, names)
     if err == nil then return false end
     if g_type(err) == "table" and err.__pyflow then return false end
+    if M.is_cancel_err(err) then return false end
     local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
     if names == nil or #names == 0 then return true end
     for _, n in ipairs(names) do
@@ -1507,7 +1773,18 @@ function py_sub_safe(t, i)
 end
 
 function img_methods.resize(img, size, ...)
-    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert }
+    local sc = img.scale or 1.0
+    local cur_w = 0
+    if img.crop then
+        cur_w = M.num(img.crop[3]) - M.num(img.crop[1])
+    end
+    if g_type(size) == "table" and cur_w > 0 then
+        local nw = M.num(size[1] or 0)
+        if nw > 0 then sc = nw / cur_w end
+    elseif g_type(size) == "table" then
+        sc = 2.0
+    end
+    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert, scale = sc, det_rec = true }
 end
 
 function img_methods.convert(img, mode)
@@ -1620,10 +1897,15 @@ function M.mcall(t, name, args, kw)
             if t.__kt then t.__kt[key_of(a1)] = nil end
             return nil
         elseif name == "pop" then
-            local k = next(t)
+            local k = nil
+            for cand in pairs(t) do
+                if cand ~= "__kt" and cand ~= "__order" then k = cand; break end
+            end
             if k == nil then return nil end
-            local v = (t.__kt and t.__kt[k]) or k
-            t[k] = nil
+            local kt = rawget(t, "__kt")
+            local v = (kt and kt[k] ~= nil) and kt[k] or k
+            rawset(t, k, nil)
+            if kt then kt[k] = nil end
             return v
         elseif name == "copy" then
             return M.set(M.iter_list(t))
@@ -1699,8 +1981,23 @@ function M.mcall(t, name, args, kw)
         return M.items(t)
     elseif name == "update" then
         if g_type(a1) == "table" then
-            for k, v in pairs(a1) do
-                if k ~= "__kt" then M.setsub(t, k, v) end
+            if getmetatable(a1) == dict_mt and rawget(a1, "__order") then
+                local kt = rawget(a1, "__kt")
+                for _, ek in ipairs(rawget(a1, "__order")) do
+                    local val = rawget(a1, ek)
+                    if val ~= nil then
+                        local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                        M.setsub(t, orig, val)
+                    end
+                end
+            else
+                local kt = rawget(a1, "__kt")
+                for k, v in pairs(a1) do
+                    if k ~= "__kt" and k ~= "__order" then
+                        local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                        M.setsub(t, orig, v)
+                    end
+                end
             end
         end
         return nil
@@ -1784,12 +2081,32 @@ end
 
 function M.dict_merge(base, extra)
     local d = M.dict()
-    for k, v in pairs(base or {}) do
-        if k ~= "__kt" and k ~= "__py_kw" then M.setsub(d, k, v) end
+    if g_type(base) == "table" then
+        local kt = rawget(base, "__kt")
+        local ord = rawget(base, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(base, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(base) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
+        end
     end
     if g_type(extra) == "table" then
-        for k, v in pairs(extra) do
-            if k ~= "__kt" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, k, v) end
+        local kt = rawget(extra, "__kt")
+        local ord = rawget(extra, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(extra, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(extra) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
         end
     end
     return d
@@ -1951,10 +2268,65 @@ function M.cfg_mcall(cfg, name, args, kw)
         if type(q) == "table" and #q > 1 then
             local first = table.remove(q, 1)
             q[#q + 1] = first
+            if type(cfg.teams_order) == "table" then
+                local ord = {}
+                for i = 1, #q do ord[i] = q[i] end
+                cfg.teams_order = ord
+            end
         end
         return true
     end
-    if name == "normalize_and_sync_team_state" then return true end
+    if name == "normalize_and_sync_team_state" then
+        local teams = cfg.teams
+        if type(teams) ~= "table" then teams = {}; cfg.teams = teams end
+        local cd = M.get_mod("cfg_defaults")
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 0 then
+            local sel = {}
+            local ord = {}
+            local valid_q = {}
+            for _, tid in ipairs(q) do
+                local id = M.int(tid)
+                if id >= 1 then
+                    local k = tostring(id)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = id })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = id
+                        sel[id] = true
+                        ord[#ord + 1] = id
+                    end
+                end
+            end
+            for i = 1, #valid_q do
+                if sel[i] == nil then sel[i] = false end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_be_select = sel
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        elseif type(cfg.teams_be_select) == "table" then
+            local valid_q = {}
+            local ord = {}
+            for i = 1, #cfg.teams_be_select do
+                if M.truthy(cfg.teams_be_select[i]) then
+                    local k = tostring(i)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = i })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = i
+                        ord[#ord + 1] = i
+                    end
+                end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        end
+        return true
+    end
     return M.mcall(cfg, name, args, kw)
 end
 
@@ -2311,7 +2683,7 @@ M.cfg = {
 ["config_version"] = 1794153600,
 ["game_title_name"] = "LimbusCompany",
 ["game_process_name"] = "LimbusCompany.exe",
-["game_path"] = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Limbus Company\\LimbusCompany.exe",
+["game_path"] = "steam://rungameid/1973530",
 ["keep_after_completion"] = false,
 ["language_in_program"] = "",
 ["shutdown_hotkey"] = "<ctrl>+q",
@@ -2480,17 +2852,26 @@ M.cfg = {
 ["max_keyword_refresh"] = 1,
 ["max_normal_refresh"] = 1,
 ["use_custom_theme_pack_weight"] = false,
-["remark_name"] = {},
+["remark_name"] = nil,
 ["use_team_code"] = false,
 ["team_code"] = "",
-["total_mirror_time_hard"] = {},
+["total_mirror_time_hard"] = {0.0, 0.0, 0.0},
 ["mirror_hard_count"] = 0,
-["total_mirror_time_normal"] = {},
+["total_mirror_time_normal"] = {0.0, 0.0, 0.0},
 ["mirror_normal_count"] = 0,
+["prioritize_skill_3"] = false,
+["defense_for_solo"] = false,
+["defense_for_solo_turns"] = 5,
     },
   },
 }
-M.cfg.get_value = function(key, default)
+M.cfg.get_value = function(a, b, c)
+  local key, default
+  if a == M.cfg then
+    key, default = b, c
+  else
+    key, default = a, b
+  end
   local v = M.cfg[key]
   if v == nil then return default end
   return v
@@ -2701,17 +3082,108 @@ M._en_hard = {
 ["Blade"] = -5,
 ["Unsever"] = -5,
 }
-M.theme_list = { preferred_thresholds = 0 }
+M.theme_list = { preferred_thresholds = 0, _cache = {} }
+
+local function build_ordered_dict(tbl)
+  local g_py = rawget(_G, "py")
+  if type(g_py) == "table" and type(g_py.dict) == "function" then
+    return g_py.dict(tbl)
+  end
+  if type(require) == "function" then
+    local ok_py, py = pcall(require, "py_runtime")
+    if ok_py and type(py) == "table" and type(py.dict) == "function" then
+      return py.dict(tbl)
+    end
+  end
+  local out = { __order = {} }
+  if type(tbl) == "table" then
+    for k, v in pairs(tbl) do
+      if k ~= "__kt" and k ~= "__order" then
+        out.__order[#out.__order + 1] = k
+        out[k] = v
+      end
+    end
+  end
+  return out
+end
+
+local function merge_pack_entries(dst, src)
+  if type(src) ~= "table" then return end
+  if src[1] ~= nil and type(src[1]) == "table" then
+    for _, pair in ipairs(src) do
+      if type(pair) == "table" and pair[1] ~= nil then
+        local k = pair[1]
+        local v = pair[2]
+        if type(dst) == "table" and dst.__order ~= nil then
+          local exists = false
+          for _, ek in ipairs(dst.__order) do
+            if ek == k then exists = true; break end
+          end
+          if not exists then dst.__order[#dst.__order + 1] = k end
+        end
+        dst[k] = v
+      end
+    end
+    return
+  end
+  for k, v in pairs(src) do
+    if k ~= "__kt" and k ~= "__order" then
+      if type(dst) == "table" and dst.__order ~= nil then
+        local exists = false
+        for _, ek in ipairs(dst.__order) do
+          if ek == k then exists = true; break end
+        end
+        if not exists then dst.__order[#dst.__order + 1] = k end
+      end
+      dst[k] = v
+    end
+  end
+end
 
 function M.theme_list.get_effective_theme_pack_list(hard_mode, language, team_num, use_custom)
-  local base
-  if language == "zh_cn" then
-    base = hard_mode and M._zh_hard or M._zh_normal
-  else
-    base = hard_mode and M._en_hard or M._en_normal
+  if language ~= "zh_cn" and language ~= "en" then
+    language = "en"
   end
-  local out = {}
-  for k, v in pairs(base) do out[k] = v end
+  local tn = math.floor(tonumber(team_num) or 1)
+  local uc = use_custom == true
+  local cache_key = tostring(tn) .. ":" .. tostring(uc)
+  local remote = M.theme_list._cache[cache_key]
+  if remote == nil then
+    local g_auto = rawget(_G, "Auto")
+    if type(g_auto) == "table" and type(g_auto.get_theme_pack_config) == "function" then
+      local ok, cfg_tbl = pcall(g_auto.get_theme_pack_config, tn, uc)
+      if ok and type(cfg_tbl) == "table" then
+        remote = cfg_tbl
+        M.theme_list._cache[cache_key] = remote
+      else
+        M.theme_list._cache[cache_key] = false
+      end
+    end
+  end
+  if type(remote) == "table" then
+    if remote.preferred_thresholds ~= nil then
+      M.theme_list.preferred_thresholds = tonumber(remote.preferred_thresholds) or 0
+    end
+    local norm_sec = (language == "zh_cn") and remote.theme_pack_list_cn or remote.theme_pack_list
+    local hard_sec = (language == "zh_cn") and remote.theme_pack_list_hard_cn or remote.theme_pack_list_hard
+    if type(norm_sec) == "table" or type(hard_sec) == "table" then
+      local out = build_ordered_dict({})
+      merge_pack_entries(out, norm_sec)
+      if hard_mode then
+        merge_pack_entries(out, hard_sec)
+      end
+      if next(out) ~= nil then
+        return out
+      end
+    end
+  end
+  local out = build_ordered_dict({})
+  local norm_tbl = (language == "zh_cn") and M._zh_normal or M._en_normal
+  merge_pack_entries(out, norm_tbl)
+  if hard_mode then
+    local hard_tbl = (language == "zh_cn") and M._zh_hard or M._en_hard
+    merge_pack_entries(out, hard_tbl)
+  end
   return out
 end
 
@@ -2976,29 +3448,31 @@ M.log_obj = log_obj
 
 -- Path manager ----------------------------------------------------------------
 
+-- Mirrors AALC `utils/path_manager.py`: current_theme/current_language stay
+-- unknown (nil) until a template match identifies them; DEFAULT_ACTIVE_PATHS is
+-- the fixed priority order [dark/zh_cn, dark/en, dark/share, default/zh_cn,
+-- default/en, default/share] with runtime dark/zh_cn elimination.
 local path_manager = {
-    current_theme = "default",
-    current_language = "zh_cn",
+    current_theme = nil,
+    current_language = nil,
+    is_dark_eliminated = false,
+    is_zh_cn_eliminated = false,
     pic_path = {},
 }
 
+local DEFAULT_ACTIVE_PATHS = {
+    "dark/zh_cn", "dark/en", "dark/share",
+    "default/zh_cn", "default/en", "default/share",
+}
+
 local function recompute_pic_paths()
-    local theme = path_manager.current_theme
-    local lang = path_manager.current_language
-    local t_theme = theme == "dark" and "dark" or "default"
-    local other_theme = theme == "dark" and "default" or "dark"
     local list = {}
-    if lang == "zh_cn" then
-        list[#list + 1] = t_theme .. "/zh_cn"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = other_theme .. "/zh_cn"
-        list[#list + 1] = other_theme .. "/share"
-    else
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = other_theme .. "/en"
-        list[#list + 1] = other_theme .. "/share"
+    for _, p in ipairs(DEFAULT_ACTIVE_PATHS) do
+        local dark = p:sub(1, 5) == "dark/"
+        local zh = p:sub(-5) == "zh_cn"
+        if not (dark and path_manager.is_dark_eliminated) and not (zh and path_manager.is_zh_cn_eliminated) then
+            list[#list + 1] = p
+        end
     end
     path_manager.pic_path = list
 end
@@ -3015,14 +3489,37 @@ function path_manager.get_current_theme()
     return path_manager.current_theme
 end
 
+function path_manager.eliminate_dark_paths()
+    if path_manager.is_dark_eliminated then return false end
+    path_manager.is_dark_eliminated = true
+    recompute_pic_paths()
+    return true
+end
+
+function path_manager.eliminate_zh_cn_paths()
+    if path_manager.is_zh_cn_eliminated then return false end
+    path_manager.is_zh_cn_eliminated = true
+    path_manager.current_language = "en"
+    recompute_pic_paths()
+    return true
+end
+
 function path_manager.set_language(lang)
-    if lang ~= "zh_cn" and lang ~= "en" then return end
+    if lang ~= "zh_cn" and lang ~= "en" then return false end
+    local changed = path_manager.current_language ~= lang
     call("set_language", { lang = lang })
     path_manager.current_language = lang
-    recompute_pic_paths()
+    if lang == "en" then path_manager.eliminate_zh_cn_paths() end
+    return changed
 end
 
 function path_manager.initialize_paths()
+    path_manager.is_dark_eliminated = false
+    path_manager.is_zh_cn_eliminated = false
+    path_manager.current_theme = nil
+    path_manager.current_language = nil
+    M._bbox_cache = {}
+    call("reset_paths", {})
     path_manager.get_current_theme()
     local langv = call("get_language", {})
     if langv and langv.lang and langv.lang ~= "" then
@@ -3032,8 +3529,10 @@ function path_manager.initialize_paths()
 end
 
 function path_manager.set_theme(theme)
+    if theme ~= "dark" and theme ~= "default" then return false end
+    if path_manager.current_theme == theme then return false end
     path_manager.current_theme = theme
-    recompute_pic_paths()
+    return true
 end
 
 path_manager.initialize_paths()
@@ -3103,7 +3602,7 @@ local function format_text_result(v, target)
     end
     if v.all_true then return true end
     local pos = to_point_array(v.pos or v) or { v.x or 0, v.y or 0 }
-    return mk_tuple(pos[1], pos[2])
+    return { pos[1], pos[2] }
 end
 
 -- Image handle emulation ------------------------------------------------------
@@ -3113,22 +3612,17 @@ img_mt.__index = function(self, k)
     if k == "height" then
         local c = self.crop
         if c then return c[4] - c[2] end
-        local v = call("width", {})
-        return (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
+        return M.Auto.height()
     elseif k == "width" then
         local c = self.crop
         if c then return c[3] - c[1] end
-        local v = call("width", {})
-        return (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+        return M.Auto.width()
     elseif k == "mode" then
         return self.gray == false and "RGB" or "L"
     elseif k == "size" then
         local c = self.crop
         if c then return { c[3] - c[1], c[4] - c[2] } end
-        local v = call("width", {})
-        local w = (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
-        local h = (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
-        return { w, h }
+        return { M.Auto.width(), M.Auto.height() }
     end
     return nil
 end
@@ -3164,20 +3658,84 @@ M.Auto = Auto
 
 function Auto.now_s() return now_s() end
 function Auto.now_ms() return now_ms() end
+function Auto.wall_s()
+    if raw_global_auto and type(raw_global_auto.wall_s) == "function" then
+        return raw_global_auto.wall_s()
+    end
+    local v = call("wall_ms", {})
+    if v and v.ms then return v.ms / 1000.0 end
+    return now_s()
+end
 function Auto.sleep(s) M.sleep(s) end
 function Auto.get_restore_time() return nil end
+function Auto.get_hwnd()
+    local v = call("get_hwnd", {})
+    if v and v.hwnd then return v.hwnd end
+    return 0
+end
+function Auto.black_out_red(bbox)
+    call("black_out_red", { bbox = to_crop_array(bbox) })
+end
+function Auto.find_enemy_skills()
+    local v = call("find_enemy_skills", {})
+    if v and type(v.targets) == "table" then return v.targets end
+    return {}
+end
+function Auto.retry_monitor_start()
+    call("retry_monitor_start", {})
+end
+function Auto.retry_monitor_stop()
+    call("retry_monitor_stop", {})
+end
+function Auto.get_theme_pack_config(team_num, use_custom)
+    local v = call("get_theme_pack_config", {
+        team_num = math.floor(tonumber(team_num) or 1),
+        use_custom = use_custom == true,
+    })
+    if type(v) == "table" and v.ok == true then
+        return v
+    end
+    return nil
+end
+M.wall_s = Auto.wall_s
+
+local function sync_client_size(w, h)
+    if w and w > 0 and h and h > 0 then
+        M._w = w
+        M._h = h
+        if type(cfg_obj) == "table" then
+            rawset(cfg_obj, "set_win_size", h)
+        end
+        local gc = rawget(_G, "cfg")
+        if type(gc) == "table" then
+            rawset(gc, "set_win_size", h)
+        end
+    end
+end
+
+M._model = "clam"
+M._model_synced = false
+M._w = 0
+M._h = 0
+M._bbox_cache = {}
 
 function Auto.get_model()
+    if M._model_synced then return M._model or "clam" end
     local v = call("get_model", {})
-    if v and v.model then return v.model end
+    if v and v.model then
+        M._model = v.model
+        M._model_synced = true
+        return v.model
+    end
     return M._model or "clam"
 end
 
 function Auto.set_model(m)
+    if M._model_synced and M._model == m then return end
     M._model = m
+    M._model_synced = true
     call("set_model", { model = m })
 end
-M._model = "clam"
 
 function Auto.get_theme() return path_manager:get_current_theme() end
 function Auto.get_language() return path_manager:get_current_language() end
@@ -3185,19 +3743,31 @@ function Auto.set_language(lang) path_manager.set_language(lang) end
 
 function Auto.screenshot(gray)
     local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+    end
+    return v ~= nil and (v.ok == true or v.ok == 1)
+end
+
+local function refresh_client_size()
+    if M._w > 0 and M._h > 0 then return M._w, M._h end
+    local v = call("width", {})
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+        return M._w, M._h
+    end
+    local dh = cfg_get("set_win_size", 1080)
+    return math.floor(dh * 16 / 9), dh
 end
 
 function Auto.height()
-    local v = call("width", {})
-    if v and v.h and v.h > 0 then return v.h end
-    return cfg_get("set_win_size", 1080)
+    local _, h = refresh_client_size()
+    return h
 end
 
 function Auto.width()
-    local v = call("width", {})
-    if v and v.w and v.w > 0 then return v.w end
-    return math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+    local w, _ = refresh_client_size()
+    return w
 end
 
 M._last_shot_s = M._last_shot_s or 0
@@ -3219,12 +3789,14 @@ function Auto.take_screenshot(args, kw)
     local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85
     local t = now_s()
     if iv_s > 0 and t - M._last_shot_s < iv_s and t - M._last_shot_s >= 0 then
-        M.sleep(math.min(iv_s - (t - M._last_shot_s), 0.85))
+        M.sleep(iv_s - (t - M._last_shot_s))
     end
-    local iv_ms = math.floor(iv_s * 1000)
-    local v = call("screenshot", { interval_ms = iv_ms })
+    local v = call("screenshot", { interval_ms = 0 })
     M._last_shot_s = now_s()
     if v and (v.ok == true or v.ok == 1) then
+        if v.w and v.w > 0 and v.h and v.h > 0 then
+            sync_client_size(v.w, v.h)
+        end
         return make_img(nil, gray)
     end
     -- Yield cooperatively via sleep on failed capture so `while take_screenshot() is None` loops stay responsive.
@@ -3241,7 +3813,9 @@ function Auto.screen_img()
 end
 
 function Auto.load_image(path)
-    return { __img_path = path, crop = Auto.get_bbox(path) }
+    local b = Auto.get_bbox(path)
+    if b == nil then return nil end
+    return { __img_path = path, crop = b }
 end
 
 function Auto.img_crop(img, box)
@@ -3257,10 +3831,18 @@ function Auto.img_crop(img, box)
 end
 
 local function raw_template_bbox(path)
+    local cached = M._bbox_cache[path]
+    if cached ~= nil then
+        if cached == false then return nil end
+        return { cached[1], cached[2], cached[3], cached[4] }
+    end
     local v = call("get_bbox", { path = path })
     if v and v.found and type(v.bbox) == "table" then
-        return { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        local b = { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        M._bbox_cache[path] = b
+        return { b[1], b[2], b[3], b[4] }
     end
+    M._bbox_cache[path] = false
     return nil
 end
 
@@ -3274,10 +3856,10 @@ function Auto.get_bbox(arg1)
     if not b then return nil end
     local sc = Auto.height() / 1440
     return {
-        math.floor(b[1] * sc + 0.5),
-        math.floor(b[2] * sc + 0.5),
-        math.floor(b[3] * sc + 0.5),
-        math.floor(b[4] * sc + 0.5),
+        math.floor(b[1] * sc),
+        math.floor(b[2] * sc),
+        math.ceil(b[3] * sc),
+        math.ceil(b[4] * sc),
     }
 end
 
@@ -3333,15 +3915,35 @@ local function pack_args(arg1, ...)
 end
 
 local function map_call(arg1, kwargs, param_names)
-    local pos = pack_args(arg1)
     local kw = type(kwargs) == "table" and kwargs or {}
+    local pos = {}
+    if type(arg1) == "table" then
+        local looks_like_kw = false
+        for _, pname in ipairs(param_names) do
+            if arg1[pname] ~= nil then
+                looks_like_kw = true
+                break
+            end
+        end
+        if looks_like_kw and arg1[1] == nil then
+            local merged = {}
+            for k, v in pairs(kw) do merged[k] = v end
+            for k, v in pairs(arg1) do
+                if merged[k] == nil then merged[k] = v end
+            end
+            kw = merged
+        else
+            pos = arg1
+        end
+    elseif arg1 ~= nil then
+        pos = { arg1 }
+    end
     local out = {}
     for i, pname in ipairs(param_names) do
         local v = pos[i]
         if v == nil then v = kw[pname] end
         if v ~= nil then out[pname] = v end
     end
-    -- Also accept direct keyword call form `Auto.find_element(kw_table)` when first arg is map with keys.
     return out
 end
 
@@ -3363,6 +3965,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if not take_ss then max_retries = 1 end
     if max_retries < 1 then max_retries = 1 end
 
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
     local body = {
         target = target,
         find_type = ft,
@@ -3372,6 +3975,7 @@ function Auto.find_element(arg1, kwargs, ...)
         model = model,
         my_crop = to_crop_array(req.my_crop),
         min_dist = tonumber(req.min_dist) or 10,
+        screenshot_interval_ms = ss_iv_ms,
     }
 
     if ft == "image_with_multiple_targets" then
@@ -3390,7 +3994,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if ft == "text" then
         local tv = call("find_text", body)
         local r = format_text_result(tv, target)
-        if r == false or r == nil then return false end
+        if r == false or r == nil then return nil end
         return r
     end
 
@@ -3423,14 +4027,47 @@ function Auto.find_text_element(arg1, kwargs)
     return r
 end
 
+local function ordered_dict_pairs(t)
+    if type(t) ~= "table" or is_string_array(t) then return nil end
+    local ord = rawget(t, "__order")
+    if type(ord) == "table" and #ord > 0 then
+        local pairs_out = {}
+        for _, k in ipairs(ord) do
+            local v = rawget(t, k)
+            if v ~= nil then
+                pairs_out[#pairs_out + 1] = { tostring(k), v }
+            end
+        end
+        if #pairs_out > 0 then return pairs_out end
+    end
+    local pairs_out = {}
+    for k, v in pairs(t) do
+        if k ~= "__kt" and k ~= "__order" and not (type(k) == "string" and k:sub(1, 2) == "__") then
+            pairs_out[#pairs_out + 1] = { tostring(k), v }
+        end
+    end
+    if #pairs_out > 0 then return pairs_out end
+    return nil
+end
+
 function Auto.find_language_text(arg1, kwargs)
     local req = map_call(arg1, kwargs, FIND_LANG_PARAM_NAMES)
     local body = {
-        zh = req.zh_text,
-        en = req.en_text,
         my_crop = to_crop_array(req.my_crop),
         all_text = req.all_text == true,
     }
+    local zh_pairs = ordered_dict_pairs(req.zh_text)
+    if zh_pairs then
+        body.zh_pairs = zh_pairs
+    else
+        body.zh = req.zh_text
+    end
+    local en_pairs = ordered_dict_pairs(req.en_text)
+    if en_pairs then
+        body.en_pairs = en_pairs
+    else
+        body.en = req.en_text
+    end
     local v = call("find_language_text", body)
     -- Dict target: check whether the matched target was a dict (zh or en dict)
     local tgt_for_fmt = req.zh_text
@@ -3443,10 +4080,9 @@ function Auto.find_language_text(arg1, kwargs)
     end
     local r = format_text_result(v, tgt_for_fmt)
     if r == nil or r == false then return false end
-    -- Keep Lua path_manager language synced with Zig engine language detection.
-    local lg = call("get_language", {})
-    if lg and lg.lang and lg.lang ~= "" then
-        path_manager.current_language = lg.lang
+    -- Keep Lua path_manager language synced directly from Zig response (no extra RPC).
+    if type(v) == "table" and v.lang and v.lang ~= "" then
+        path_manager.current_language = v.lang
     end
     return r
 end
@@ -3463,13 +4099,33 @@ function Auto.find_regions_by_color(arg1, kwargs)
     local roi = to_crop_array(req.roi)
     local min_area = tonumber(req.min_area) or 300
     local min_dist = tonumber(req.min_dist) or 80
-    local v = call("find_regions_by_color", { roi = roi, min_area = min_area, min_dist = min_dist })
-    if not v then return nil end
+    local payload = {
+        roi = roi,
+        min_area = min_area,
+        min_dist = min_dist,
+        retry_screenshot = req.retry_screenshot ~= false,
+    }
+    if type(req.mask_fn) == "function" then
+        local ok, spec = pcall(req.mask_fn)
+        if ok and type(spec) == "table" then
+            payload.r_min = spec.r_min
+            payload.rg_diff_min = spec.rg_diff_min
+            payload.g_max = spec.g_max
+            payload.b_max = spec.b_max
+            payload.close_size = spec.close_size
+            payload.close_iter = spec.close_iter
+        end
+    end
+    local v = call("find_regions_by_color", payload)
+    if not v or v.ok == false then return nil end
     local out = {}
     if type(v.items) == "table" then
         for _, it in ipairs(v.items) do
             local pt = to_point_array(it)
-            if pt then out[#out + 1] = pt end
+            if pt then
+                local area = (type(it) == "table" and (it[3] or it.area)) or 0
+                out[#out + 1] = { pt[1], pt[2], area }
+            end
         end
     end
     return out
@@ -3483,6 +4139,8 @@ function Auto.click_element(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, CLICK_ELEMENT_PARAM_NAMES)
     local interval = tonumber(req.interval) or 0.5
     local mouse_iv = tonumber(cfg_get("mouse_action_interval", interval)) or interval
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
+    local drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000)
     local body = {
         target = req.target,
         find_type = req.find_type or "image",
@@ -3497,13 +4155,16 @@ function Auto.click_element(arg1, kwargs, ...)
         dy = tonumber(req.dy) or 0,
         action = req.action or "click",
         interval = interval == 0.5 and mouse_iv or interval,
+        drag_ms = drag_ms,
+        screenshot_interval_ms = ss_iv_ms,
     }
     local v = call("click_element", body)
     return v ~= nil and v.clicked == true
 end
 
 function Auto.get_screenshot_crop(crop)
-    return make_img(to_crop_array(crop), true)
+    Auto.take_screenshot({}, { gray = false })
+    return make_img(to_crop_array(crop), false)
 end
 
 function Auto.get_restore_time() return nil end
@@ -3515,18 +4176,32 @@ function Auto.ocr_rec_text(crop, threshold, invert)
 end
 
 function Auto.ocr_img(img)
-    -- Run full det+rec on an image handle (or rec-only on cropped/binarized region).
+    -- Run full det+rec on an image handle (supporting scale/threshold/invert via ocrLinesEx).
     local crop = nil
     local threshold = nil
     local invert = false
+    local scale = nil
+    local det_rec = false
     if type(img) == "table" then
         crop = to_crop_array(img.crop)
         threshold = img.threshold
         invert = img.invert == true
+        scale = img.scale
+        det_rec = img.det_rec == true
     elseif type(img) == "string" then
         crop = Auto.get_bbox(img)
     end
-    if threshold ~= nil or invert then
+    if scale ~= nil or det_rec or threshold ~= nil then
+        local v = call("get_text_from_screenshot", {
+            my_crop = crop,
+            scale = scale,
+            threshold = threshold,
+            invert = invert,
+        })
+        local items = (v and type(v.items) == "table") and v.items or {}
+        return { txts = items }
+    end
+    if invert then
         local txt = Auto.ocr_rec_text(crop, threshold, invert)
         local arr = {}
         if txt ~= "" then arr[1] = txt end
@@ -3534,21 +4209,22 @@ function Auto.ocr_img(img)
     end
     local v = call("get_text_from_screenshot", { my_crop = crop })
     local items = (v and type(v.items) == "table") and v.items or {}
-    if type(img) == "table" and (img.threshold ~= nil or img.invert ~= nil) and #items == 0 then
-        local txt = Auto.ocr_rec_text(crop, threshold, invert)
-        if txt ~= "" then items[1] = txt end
-    end
     return { txts = items }
 end
 
-function Auto.find_skill3(sc, sin_color)
+function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
     -- Sin color skill-3 detection: delegate to Zig skill color clustering if present.
     local crop = (type(sc) == "table" and to_crop_array(sc.crop)) or nil
     local rgb = sin_color
     if type(sin_color) == "table" and sin_color[1] == nil and sin_color.x then
         rgb = { sin_color.x, sin_color.y, sin_color.z }
     end
-    local v = call("find_skill3", { crop = crop, color = rgb, threshold = 40, min_pixels = 10 })
+    local v = call("find_skill3", {
+        crop = crop,
+        color = rgb,
+        threshold = tonumber(threshold) or 40,
+        min_pixels = math.floor(tonumber(min_pixels) or 10),
+    })
     local out = {}
     if v and type(v.centers) == "table" then
         for _, p in ipairs(v.centers) do
@@ -3590,16 +4266,17 @@ function Auto.identify_nodes(bus_x)
 end
 
 function Auto.find_feature_element(target, pic_crop, min_matches)
-    -- Approximate AALC ORB feature fallback with template matching on the node crop.
     local t = target
     local pc = pic_crop
+    local mm = tonumber(min_matches) or 8
     if type(pic_crop) == "number" then
-        -- called as (target, min_matches) with pic_crop as positional 2nd arg? not expected
+        mm = pic_crop
         pc = nil
     end
-    local v = call("find_element", {
-        target = t, find_type = "image", threshold = 0.72, take_screenshot = false,
-        my_crop = to_crop_array(pc), model = "aggressive",
+    local v = call("find_feature", {
+        target = t,
+        my_crop = to_crop_array(pc),
+        min_matches = math.floor(mm),
     })
     return v ~= nil and v.found == true
 end
@@ -3613,6 +4290,10 @@ local function ensure_pos(coords, fallback_x, fallback_y)
     return tonumber(coords) or fallback_x or 1, fallback_y or 1
 end
 
+local function is_true(x)
+    return x == true or x == 1
+end
+
 function Auto.mouse_click(arg1, kwargs, ...)
     if select("#", ...) > 0 then
         local pos = { arg1, kwargs, ... }
@@ -3623,7 +4304,7 @@ function Auto.mouse_click(arg1, kwargs, ...)
     local y = math.floor(tonumber(req.y) or 1)
     local times = math.floor(tonumber(req.times) or 1)
     local v = call("mouse_click", { x = x, y = y, times = times })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.mouse_action_with_pos(arg1, kwargs, ...)
@@ -3634,9 +4315,21 @@ function Auto.mouse_action_with_pos(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, MOUSE_POS_NAMES)
     local coords = req.coordinates
     if type(coords) == "table" and req.find_type == "image_with_multiple_targets" then
-        for _, c in ipairs(coords) do
+        local multi_iv = tonumber(req.interval)
+        if multi_iv == nil then multi_iv = 1.0 end
+        local dt = req.drag_time
+        for i, c in ipairs(coords) do
+            if i > 1 and multi_iv > 0 then M.sleep(multi_iv) end
             local x, y = ensure_pos(c)
-            call("mouse_action_with_pos", { x = x, y = y, offset = req.offset ~= false, action = req.action or "click", times = req.times or 1 })
+            call("mouse_action_with_pos", {
+                x = math.floor(x), y = math.floor(y),
+                offset = req.offset ~= false,
+                action = req.action or "click",
+                times = math.floor(tonumber(req.times) or 1),
+                dx = math.floor(tonumber(req.dx) or 0),
+                dy = math.floor(tonumber(req.dy) or 0),
+                drag_ms = dt and math.floor(tonumber(dt) * 1000) or 100,
+            })
         end
         return true
     end
@@ -3716,35 +4409,53 @@ end
 
 function Auto.mouse_click_blank(arg1, kwargs)
     local req = map_call(arg1, kwargs, CLICK_BLANK_NAMES)
-    call("mouse_click_blank", { times = math.floor(tonumber(req.times) or 1) })
+    local payload = { times = math.floor(tonumber(req.times) or 1) }
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_click_blank", payload)
     return true
 end
 
 function Auto.mouse_to_blank(arg1, kwargs)
-    call("mouse_to_blank", {})
+    local req = map_call(arg1, kwargs, { "coordinate", "move_back" })
+    local payload = {}
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_to_blank", payload)
     return true
 end
 
 function Auto.mouse_move(x, y)
+    if type(x) == "table" then
+        local pt = to_point_array(x)
+        if pt then
+            x, y = pt[1], pt[2]
+        else
+            x, y = x[1], x[2]
+        end
+    end
     call("mouse_move", { x = math.floor(tonumber(x) or 1), y = math.floor(tonumber(y) or 1) })
     return true
 end
 
-function Auto.mouse_drag_link(positions)
-    local list = positions
-    if type(positions) == "table" and positions.position then list = positions.position end
-    call("mouse_drag_link", { points = list or {} })
+function Auto.mouse_drag_link(arg1, kwargs)
+    local req = map_call(arg1, kwargs, DRAG_LINK_NAMES)
+    local list = req.position or {}
+    call("mouse_drag_link", {
+        points = list,
+        drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000),
+    })
     return true
 end
 
 function Auto.mouse_scroll(direction)
     local v = call("mouse_scroll", { direction = math.floor(tonumber(direction) or -3) })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.key_press(key)
     local v = call("key_press", { key = tostring(key) })
-    return v ~= nil and v.pressed == true
+    return v ~= nil and is_true(v.pressed)
 end
 
 function Auto.input_text(text)
@@ -3753,8 +4464,14 @@ function Auto.input_text(text)
 end
 
 function Auto.check_game_running()
-    local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    -- AALC `utils.utils.check_game_running` checks the game process/window,
+    -- not a screenshot; capture failures must not look like "game not running".
+    local v = call("game_running", {})
+    if v ~= nil and v.running ~= nil then
+        return is_true(v.running)
+    end
+    v = call("screenshot", { interval_ms = 0 })
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.kill_game_native()
@@ -3769,10 +4486,17 @@ function Auto.save_frame(path)
     call("save_frame", { path = path })
 end
 
-function Auto.clear_img_cache() end
+function Auto.clear_img_cache()
+    M._bbox_cache = {}
+    call("clear_img_cache", {})
+end
 function Auto.init_input() call("set_input_mode", { background = true }) end
-function Auto.suspend_interactions() end
-function Auto.resume_interactions() end
+function Auto.suspend_interactions()
+    call("suspend_interactions", {})
+end
+function Auto.resume_interactions()
+    call("resume_interactions", {})
+end
 
 -- `auto` object compatibility surface (dot-callable with Python positional arrays or kwargs).
 
@@ -3798,14 +4522,32 @@ auto.find_regions_by_color = Auto.find_regions_by_color
 auto.get_template_position = Auto.get_template_position
 auto.get_screenshot_crop = Auto.get_screenshot_crop
 auto.find_feature_element = Auto.find_feature_element
+auto.wall_s = Auto.wall_s
+auto.get_hwnd = Auto.get_hwnd
+auto.black_out_red = Auto.black_out_red
+auto.find_enemy_skills = Auto.find_enemy_skills
+auto.retry_monitor_start = Auto.retry_monitor_start
+auto.retry_monitor_stop = Auto.retry_monitor_stop
+auto.suspend_interactions = Auto.suspend_interactions
+auto.resume_interactions = Auto.resume_interactions
+auto.get_theme_pack_config = Auto.get_theme_pack_config
 
 function auto.find_element(arg1, kwargs) return Auto.find_element(arg1, kwargs) end
 function auto.click_element(arg1, kwargs) return Auto.click_element(arg1, kwargs) end
 function auto.take_screenshot(arg1, kw) return Auto.take_screenshot(arg1, kw) end
 function auto.get_restore_time() return nil end
-function auto.clear_img_cache() end
+function auto.clear_img_cache() Auto.clear_img_cache() end
 function auto.init_input() Auto.init_input() end
 function auto.screenshot() return make_img(nil, true) end
+
+-- Export `auto` methods onto module table `M` so `local auto = _amod; py.mcall(auto, "key_press", ...)`
+-- and `auto.mouse_action_with_pos(...)` work in all transpiled modules.
+for k, v in pairs(auto) do
+    if M[k] == nil then
+        M[k] = v
+    end
+end
+M.auto = auto
 
 -- IPC-friendly direct helpers
 M.find_element = function(target, find_type, threshold, my_crop, model, take_screenshot)
@@ -3824,7 +4566,7 @@ M.json = json
 
 function Auto.threshold_img(img, threshold)
     local crop = (type(img) == "table") and img.crop or nil
-    return { false, { __img = true, crop = crop, threshold = threshold } }
+    return { false, { __img = true, crop = crop, threshold = threshold, det_rec = true } }
 end
 
 -- Merge pure-Lua helpers onto the global `Auto` table while keeping the bridge
@@ -3841,7 +4583,7 @@ do
     -- Wrap global Auto._rpc so BOTH conventions work safely.
     do
         local existing_rpc = g._rpc
-        if type(existing_rpc) == "function" and existing_rpc ~= raw_rpc then
+        if type(existing_rpc) == "function" then
             local adapter = function(a, b, ...)
                 if type(a) == "table" and b == nil and type(a.op) == "string" then
                     local op = a.op
@@ -4099,11 +4841,16 @@ team_formation = function(sinner_team)
 local first_sinner, i, reset_team, scale, sinner
     do
         local __args_check = py.pack(sinner_team)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["sinner_team"] ~= nil then sinner_team = __a["sinner_team"] end
+                __kw_tbl = __a
+                if sinner_team == __a then sinner_team = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["sinner_team"] ~= nil then sinner_team = __kw_tbl["sinner_team"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -4147,11 +4894,16 @@ end
 _ordered_team_page_swipe_distance = function(page_index)
     do
         local __args_check = py.pack(page_index)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["page_index"] ~= nil then page_index = __a["page_index"] end
+                __kw_tbl = __a
+                if page_index == __a then page_index = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_index"] ~= nil then page_index = __kw_tbl["page_index"] end
         end
     end
     if page_index == nil then page_index = nil end
@@ -4169,13 +4921,20 @@ end
 _team_list_reset_swipe_distance = function(start_y, window_height, scale)
     do
         local __args_check = py.pack(start_y, window_height, scale)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["start_y"] ~= nil then start_y = __a["start_y"] end
-                if __a["window_height"] ~= nil then window_height = __a["window_height"] end
-                if __a["scale"] ~= nil then scale = __a["scale"] end
+                __kw_tbl = __a
+                if start_y == __a then start_y = nil end
+                if window_height == __a then window_height = nil end
+                if scale == __a then scale = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_y"] ~= nil then start_y = __kw_tbl["start_y"] end
+            if __kw_tbl["window_height"] ~= nil then window_height = __kw_tbl["window_height"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
         end
     end
 return py.max(0, py.minus(py.minus(window_height, start_y), py.mul(TEAM_LIST_RESET_BOTTOM_MARGIN, scale)))
@@ -4184,12 +4943,18 @@ _team_list_reset_swipe_count = function(reset_distance, scale)
 local scroll_extent
     do
         local __args_check = py.pack(reset_distance, scale)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["reset_distance"] ~= nil then reset_distance = __a["reset_distance"] end
-                if __a["scale"] ~= nil then scale = __a["scale"] end
+                __kw_tbl = __a
+                if reset_distance == __a then reset_distance = nil end
+                if scale == __a then scale = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["reset_distance"] ~= nil then reset_distance = __kw_tbl["reset_distance"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
         end
     end
 scroll_extent = py.mul(py.minus(py.mul(py.minus(ORDERED_TEAM_LAST_PAGE_START, 1), ORDERED_TEAM_ROW_HEIGHT), ORDERED_TEAM_BOTTOM_PAGE_OFFSET), scale)
@@ -4199,11 +4964,16 @@ _ordered_team_location = function(num)
 local logical_page_start, page_count, visible_page_start
     do
         local __args_check = py.pack(num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["num"] ~= nil then num = __a["num"] end
+                __kw_tbl = __a
+                if num == __a then num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
         end
     end
 page_count = py.fdiv(py.minus(num, 1), ORDERED_TEAM_PAGE_SIZE)
@@ -4215,12 +4985,18 @@ _ordered_team_click_offset = function(page_count, team_order)
 local offset
     do
         local __args_check = py.pack(page_count, team_order)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["page_count"] ~= nil then page_count = __a["page_count"] end
-                if __a["team_order"] ~= nil then team_order = __a["team_order"] end
+                __kw_tbl = __a
+                if page_count == __a then page_count = nil end
+                if team_order == __a then team_order = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_count"] ~= nil then page_count = __kw_tbl["page_count"] end
+            if __kw_tbl["team_order"] ~= nil then team_order = __kw_tbl["team_order"] end
         end
     end
 offset = py.mul(ORDERED_TEAM_ROW_HEIGHT, team_order)
@@ -4233,11 +5009,16 @@ select_battle_team = function(num)
 local _, back_button, find, first_position, i, identify_position, msg, my_position, ordered_page_distance, page_index, position, position_bbox, reset_distance, reset_swipe_count, scale, team_name_en, team_name_zh, team_order, team_position, team_range
     do
         local __args_check = py.pack(num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["num"] ~= nil then num = __a["num"] end
+                __kw_tbl = __a
+                if num == __a then num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -4355,12 +5136,30 @@ deal_with_spills = function()
     if not bb then return end
     local scale = py.cfg_get(cfg, 'set_win_size', 1080) / 1440
     local crop = { bb[1], bb[2] - 115 * scale, bb[3], bb[4] - 115 * scale }
-    local txt = Auto.ocr_rec_text(crop, 180, true)
-    local nums = {}
-    for d in string.gmatch(tostring(txt or ''), '%d+') do nums[#nums + 1] = tonumber(d) end
-    if #nums >= 2 and nums[1] > nums[2] then
-        local sel = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}
-        for i = 1, #sel do Auto.mouse_click({ sel[i][1], sel[i][2] }) end
+    local res = Auto.ocr_img({ __img = true, crop = crop, threshold = 35, invert = false, det_rec = true })
+    local txt = table.concat((res and res.txts) or {}, '')
+    log.debug('对于配队人数OCR得到：' .. txt)
+    if not string.find(txt, '/', 1, true) then return end
+    local parts = {}
+    for part in string.gmatch(txt, '[^/]+') do parts[#parts + 1] = part end
+    if #parts < 2 then return end
+    local now_s = string.gsub(parts[#parts - 1], '%D', '')
+    local max_s = string.gsub(parts[#parts], '%D', '')
+    local now_n = tonumber(now_s)
+    local max_n = tonumber(max_s)
+    if not (now_n and max_n and now_n > max_n) then return end
+    local all_selected = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}
+    for i = 1, #all_selected do
+        local selected = all_selected[i]
+        local sx, sy = selected[1], selected[2]
+        local order_bbox = { sx - 40 * scale, sy - 120 * scale, sx + 40 * scale, sy - 30 * scale }
+        local r2 = Auto.ocr_img({ __img = true, crop = order_bbox, det_rec = true })
+        local t2 = table.concat((r2 and r2.txts) or {}, '')
+        if t2 == 'G' then t2 = '6' end
+        local ord = tonumber(string.match(t2, '%d+'))
+        if ord and ord > max_n then
+            Auto.mouse_click({ sx, sy })
+        end
     end
 end
 check_team = function()
@@ -4384,11 +5183,16 @@ load_team_code_in_game = function(team_code)
 local _, max_retries
     do
         local __args_check = py.pack(team_code)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["team_code"] ~= nil then team_code = __a["team_code"] end
+                __kw_tbl = __a
+                if team_code == __a then team_code = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_code"] ~= nil then team_code = __kw_tbl["team_code"] end
         end
     end
 if (not py.truthy(Auto.find_element({ "mirror/road_to_mir/select_team_confirm_assets.png" }, {  }))) then
@@ -4506,17 +5310,24 @@ local function rpc(payload)
 end
 
 local function is_cancelled()
-    local ok, res = pcall(rpc, { op = "cancelled" })
-    if ok and type(res) == "table" and res.cancelled then
-        return true
+    if not (Auto and Auto._rpc) then return false end
+    local ok, rc, s = pcall(Auto._rpc, "cancelled", "{}")
+    if ok then
+        if type(rc) == "table" then return rc.cancelled == true end
+        if type(s) == "string" and s:find('"cancelled":true', 1, true) then return true end
     end
     return false
 end
 
 local function now_ms()
-    local ok, res = pcall(rpc, { op = "now_ms" })
-    if ok and type(res) == "table" and type(res.ms) == "number" then
-        return res.ms
+    if not (Auto and Auto._rpc) then return 0 end
+    local ok, rc, s = pcall(Auto._rpc, "now_ms", "{}")
+    if ok then
+        if type(rc) == "table" and type(rc.ms) == "number" then return rc.ms end
+        if type(s) == "string" and #s > 0 then
+            local ok_d, d = pcall(json.decode, s)
+            if ok_d and type(d) == "table" and type(d.ms) == "number" then return d.ms end
+        end
     end
     return 0
 end
@@ -4545,14 +5356,26 @@ local function merge_opts_into_cfg(opts)
     end
     for k, v in pairs(opts) do
         if type(k) == "string" and k ~= "_cfg" then
+            local existing = rawget(cfg, k)
+            local coerced = v
+            if type(existing) == "boolean" and type(v) == "string" then
+                if v == "true" or v == "True" or v == "1" then
+                    coerced = true
+                elseif v == "false" or v == "False" or v == "0" then
+                    coerced = false
+                end
+            elseif type(existing) == "number" and type(v) == "string" then
+                local nv = tonumber(v)
+                if nv ~= nil then coerced = nv end
+            end
             pcall(function()
                 if type(rawget(cfg, "set_value")) == "function" and rawget(cfg, "_store") ~= nil then
-                    cfg:set_value(k, v)
+                    cfg:set_value(k, coerced)
                 else
-                    rawset(cfg, k, v)
+                    rawset(cfg, k, coerced)
                 end
             end)
-            rawset(cfg, k, v)
+            rawset(cfg, k, coerced)
         end
     end
 end
@@ -4618,6 +5441,7 @@ function M.make(spec)
     local state = 0 -- 0 running, 1 done, 2 failed, 3 cancelled
     local started_ms = 0
     local timeout_sec = tonumber(spec.timeout_sec) or 0
+    local restore_sleep = nil
 
     local function runner(opts)
         merge_opts_into_cfg(opts)
@@ -4641,7 +5465,9 @@ function M.make(spec)
         local restore = function()
             if Auto and saved_auto_sleep then Auto.sleep = saved_auto_sleep end
             M._active_sleep = nil
+            restore_sleep = nil
         end
+        restore_sleep = restore
 
         local ok, err
         if type(spec.pre) == "function" then
@@ -4659,8 +5485,13 @@ function M.make(spec)
                 restore()
                 error(args[1], 0)
             end
+            local call_args = args
+            if #args == 1 and type(args[1]) == "table" and args[1].__py_kw == nil then
+                call_args = args[1]
+            end
+            local unpack_fn = (type(table) == "table" and table.unpack) or unpack
             ok, err = pcall(function()
-                return entry(table.unpack(args))
+                return entry(unpack_fn(call_args, 1, call_args.n or #call_args))
             end)
         else
             ok, err = pcall(entry)
@@ -4701,7 +5532,7 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         -- start() contract: 0 = launched; step() reports done/failed/cancelled.
@@ -4711,11 +5542,13 @@ function M.make(spec)
     local function step()
         if finished or not co then return state end
         if is_cancelled() then
+            if restore_sleep then restore_sleep() end
             state = 3
             finished = true
             return state
         end
         if timeout_sec > 0 and (now_ms() - started_ms) > timeout_sec * 1000 then
+            if restore_sleep then restore_sleep() end
             if Auto and Auto.log then pcall(Auto.log, "error", "task timeout") end
             state = 2
             finished = true
@@ -4723,6 +5556,7 @@ function M.make(spec)
         end
         local ok, err = coroutine.resume(co)
         if not ok then
+            if restore_sleep then restore_sleep() end
             local msg = tostring(err)
             if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
                 state = 3
@@ -4732,13 +5566,15 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if restore_sleep then restore_sleep() end
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         return state
     end
 
     local function stop()
+        if restore_sleep then restore_sleep() end
         finished = true
         state = 3
         co = nil
@@ -4751,6 +5587,792 @@ end
 return M
 end
 
+__mods["shared.retry"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.retry"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (retry)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local check_game_running = Auto.check_game_running
+local sleep = function(sec) Auto.sleep(sec) end
+local _last_title_screen_tap_time, _last_simulator_alive_check_time, DEFAULT_TASK_STALL_TIMEOUT, MIN_TASK_STALL_TIMEOUT, ensure_simulator_game_started, click_title_screen_safely, _game_processes, _alive_game_processes, _terminate_game_processes, kill_game, get_task_stall_timeout, check_times, retry, restart_game
+_last_title_screen_tap_time = 0.0
+_last_simulator_alive_check_time = 0.0
+DEFAULT_TASK_STALL_TIMEOUT = 90
+MIN_TASK_STALL_TIMEOUT = 30
+ensure_simulator_game_started = function()
+    return false
+end
+click_title_screen_safely = function()
+local height, index, now, tap_points, width, x_ratio, y_ratio
+if (not py.truthy(cfg.simulator)) then
+    do local _ = Auto.mouse_click_blank({ times = 1 }) end
+    return
+end
+now = Auto.now_s()
+if py.truthy((py.lt(py.minus(now, M["_last_title_screen_tap_time"]), 15))) then
+    return
+end
+M["_last_title_screen_tap_time"] = now
+height = py.int(py.or_(cfg.set_win_size, function() return 1080 end))
+width = py.int((py.num(py.mul(height, 16)) / py.num(9)))
+tap_points = py.tup(py.tup(0.86, 0.8), py.tup(0.74, 0.83), py.tup(0.91, 0.58))
+index = py.mod(py.int(py.fdiv(now, 10)), py.len(tap_points))
+do local __u1 = py.sub(tap_points, index)
+x_ratio = py.sub(__u1, 0)
+y_ratio = py.sub(__u1, 1)
+end
+do local _ = Auto.mouse_click({ py.int(py.mul(width, x_ratio)), py.int(py.mul(height, y_ratio)) }, {  }) end
+end
+_game_processes = function()
+    return {}
+end
+_alive_game_processes = function(procs)
+    return {}
+end
+_terminate_game_processes = function(grace)
+local deadline, lingering, proc, procs
+    do
+        local __args_check = py.pack(grace)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if grace == __a then grace = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["grace"] ~= nil then grace = __kw_tbl["grace"] end
+        end
+    end
+    if grace == nil then grace = 10.0 end
+procs = py.to_list(_game_processes())
+if (not py.truthy(procs)) then
+    return 0
+end
+local __brk_1 = false
+for _, proc in ipairs(py.iter_list(procs)) do
+    local __cont_1 = false
+    repeat
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                do local _ = py.mcall(proc, "terminate", py.pack()) end
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
+                    break
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return __ret_val
+            end
+            if __is_brk then __brk_1 = true; break end
+            if __is_cont then break end
+        end
+    until true
+    if __brk_1 then break end
+end
+deadline = py.add(Auto.now_s(), grace)
+local __brk_2 = false
+while (py.truthy((py.lt(Auto.now_s(), deadline))) and py.truthy(_alive_game_processes(procs))) do
+    local __cont_2 = false
+    repeat
+        do local _ = Auto.sleep(1) end
+    until true
+    if __brk_2 then break end
+end
+lingering = _alive_game_processes(procs)
+local __brk_3 = false
+for _, proc in ipairs(py.iter_list(lingering)) do
+    local __cont_3 = false
+    repeat
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                do local _ = py.mcall(proc, "kill", py.pack()) end
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
+                    break
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return __ret_val
+            end
+            if __is_brk then __brk_3 = true; break end
+            if __is_cont then break end
+        end
+    until true
+    if __brk_3 then break end
+end
+if py.truthy(lingering) then
+    do local _ = py.log_level("warn", ("游戏进程未在 " .. py.strfmt(".0f", grace) .. "s 内退出，已强制结束 " .. py.str(py.len(lingering)) .. " 个"), nil) end
+end
+return py.len(procs)
+end
+kill_game = function()
+    Auto.kill_game_native()
+    Auto.sleep(2)
+end
+get_task_stall_timeout = function()
+local configured_timeout
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        configured_timeout = py.int(py.cfg_mcall(cfg, 'get_value', py.pack("task_stall_timeout", DEFAULT_TASK_STALL_TIMEOUT), nil))
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if py.exc_match(__err, {"TypeError", "ValueError", "OverflowError"}) then
+            return DEFAULT_TASK_STALL_TIMEOUT
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+return py.max(MIN_TASK_STALL_TIMEOUT, configured_timeout)
+end
+check_times = function(start_time, timeout, logs)
+local now_time
+    do
+        local __args_check = py.pack(start_time, timeout, logs)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if start_time == __a then start_time = nil end
+                if timeout == __a then timeout = nil end
+                if logs == __a then logs = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_time"] ~= nil then start_time = __kw_tbl["start_time"] end
+            if __kw_tbl["timeout"] ~= nil then timeout = __kw_tbl["timeout"] end
+            if __kw_tbl["logs"] ~= nil then logs = __kw_tbl["logs"] end
+        end
+    end
+    if timeout == nil then timeout = nil end
+    if logs == nil then logs = true end
+if py.truthy(((timeout == nil))) then
+    timeout = get_task_stall_timeout()
+end
+now_time = Auto.now_s()
+if ((py.truthy(logs) and py.truthy((py.gt(py.int(py.minus(now_time, start_time)), 9)))) and py.truthy((py.eq(py.mod(py.int(py.minus(now_time, start_time)), 10), 0)))) then
+    do local _ = py.log_level("info", ("初始时间为" .. py.str(py.time_mod.strftime("%H:%M:%S", py.time_mod.localtime(start_time))) .. "，此刻时间为" .. py.str(py.time_mod.strftime("%H:%M:%S", py.time_mod.localtime(now_time))) .. "，已卡死" .. py.str(py.int(py.minus(now_time, start_time))) .. "秒"), nil) end
+    do local _ = Auto.sleep(1) end
+end
+if py.truthy((py.gt(py.minus(now_time, start_time), timeout))) then
+    do local _ = py.log_level("info", ("已卡死超过" .. py.str(timeout) .. "秒，尝试关闭重启游戏"), nil) end
+    do local _ = kill_game() end
+    do local _ = restart_game() end
+    return true
+else
+    return false
+end
+end
+retry = function()
+local is_windows, position, saved_hwnd, start_time
+start_time = Auto.now_s()
+is_windows = (not py.truthy(cfg.simulator))
+if py.truthy(is_windows) then
+    saved_hwnd = Auto.get_hwnd()
+end
+local __brk_4 = false
+while py.truthy(true) do
+    local __cont_4 = false
+    repeat
+        if py.truthy(ensure_simulator_game_started()) then
+            start_time = Auto.now_s()
+            break
+        end
+        if (py.truthy(is_windows) and py.truthy(((not py.eq(Auto.get_hwnd(), saved_hwnd))))) then
+            saved_hwnd = Auto.get_hwnd()
+            start_time = Auto.now_s()
+        end
+        if py.truthy(((Auto.get_restore_time() ~= nil))) then
+            start_time = py.max(start_time, Auto.get_restore_time())
+        end
+        if py.truthy(check_times(start_time)) then
+            return false
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "base/connecting_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy((function() position = Auto.find_element({ "base/retry_countdown.png" }, {  }); return position end)()) then
+            do local _ = Auto.sleep(5) end
+            do local _ = Auto.mouse_click({ py.sub(position, 0), py.sub(position, 1) }, { times = 3 }) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "base/retry.png" }, { threshold = 0.9 })) then
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            break
+        end
+        if ((py.truthy(Auto.find_element({ "base/retry_countdown.png" }, {  })) or py.truthy(Auto.find_element({ "base/retry.png" }, {  }))) or py.truthy(Auto.find_element({ "base/try_again.png" }, {  }))) then
+            do local _ = Auto.click_element({ "base/retry.png" }, { threshold = 0.9 }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "base/clear_all_caches_assets.png" }, { model = "clam" })) then
+            if py.truthy(Auto.click_element({ "base/update_confirm_assets.png" }, {  })) then
+                break
+            end
+            do local _ = click_title_screen_safely() end
+            break
+        end
+        if py.truthy(Auto.click_element({ "base/only_option_assets.png" }, { model = "clam" })) then
+            do local _ = Auto.sleep(5) end
+            if (not py.truthy(Auto.check_game_running())) then
+                do local _ = py.log_level("debug", "检测到游戏未运行，调用 init_game() 重新初始化", nil) end
+                local init_game = py.lazy('script_task_scheme', 'init_game')
+                do local _ = py.lazy("script_task_scheme", "init_game")() end
+            end
+            break
+        end
+        __brk_4 = true
+        break
+    until true
+    if __brk_4 then break end
+end
+end
+restart_game = function()
+local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+local init_game = py.lazy('script_task_scheme', 'init_game')
+do local _ = py.lazy("script_task_scheme", "init_game")() end
+do local _ = Auto.sleep(3) end
+do local _ = py.lazy("back_init_menu", "back_init_menu")() end
+end
+M["_last_title_screen_tap_time"] = _last_title_screen_tap_time
+M["_last_simulator_alive_check_time"] = _last_simulator_alive_check_time
+M["DEFAULT_TASK_STALL_TIMEOUT"] = DEFAULT_TASK_STALL_TIMEOUT
+M["MIN_TASK_STALL_TIMEOUT"] = MIN_TASK_STALL_TIMEOUT
+M["ensure_simulator_game_started"] = ensure_simulator_game_started
+M["click_title_screen_safely"] = click_title_screen_safely
+M["_game_processes"] = _game_processes
+M["_alive_game_processes"] = _alive_game_processes
+M["_terminate_game_processes"] = _terminate_game_processes
+M["kill_game"] = kill_game
+M["get_task_stall_timeout"] = get_task_stall_timeout
+M["check_times"] = check_times
+M["retry"] = retry
+M["restart_game"] = restart_game
+py.register("retry", M)
+rawset(_G.__AALC_MODS, "retry", M)
+return M
+end
+
+__mods["shared.reward_card"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.reward_card"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (reward_card)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local monotonic = function() return Auto.now_s() end
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local retry = py.lazy('retry', 'retry')
+local reward_card_model, _CLAIM_RETRY_DELAY, get_reward_card
+reward_card_model = (function() local __d1 = py.dict(); py.setsub(__d1, 0, {"gain_starlight", "gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource"}); py.setsub(__d1, 1, {"gain_starlight", "gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource"}); py.setsub(__d1, 2, {"gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight"}); py.setsub(__d1, 3, {"gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight"}); return __d1 end)()
+_CLAIM_RETRY_DELAY = 5.0
+get_reward_card = function(model)
+local card, claim_retry_at, confirm_position, loop_count, reward_card, select_reward, state
+    do
+        local __args_check = py.pack(model)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if model == __a then model = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["model"] ~= nil then model = __kw_tbl["model"] end
+        end
+    end
+    if model == nil then model = 0 end
+loop_count = 30
+claim_retry_at = 0.0
+state = "select_reward"
+Auto.set_model("clam")
+reward_card = py.sub(reward_card_model, model)
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            return true
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { model = "clam" })) then
+            do local _ = py.log_level("debug", "奖励卡领取后识别到EGO确认，领取流程结束", nil) end
+            return true
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_card.png" }, {  })) then
+            do local _ = py.log_level("debug", "奖励卡领取后进入饰品选择，交回镜牢主循环处理", nil) end
+            return true
+        end
+        if py.truthy(Auto.click_element({ "mirror/get_reward_card/continue_choosing_assets.png" }, { model = "clam" })) then
+            state = "select_reward"
+            break
+        end
+        if py.truthy((py.eq(state, "claim_reward"))) then
+            if py.truthy((function() confirm_position = Auto.find_element({ "mirror/get_reward_card/get_reward_card_confirm_assets.png" }, { threshold = 0.75, model = "clam" }); return confirm_position end)()) then
+                do local _ = Auto.mouse_click({ py.sub(confirm_position, 0), py.sub(confirm_position, 1) }, {  }) end
+                claim_retry_at = py.add(monotonic(), _CLAIM_RETRY_DELAY)
+                state = "wait_result"
+                do local _ = py.log_level("debug", "已点击奖励卡领取按钮，等待页面切换", nil) end
+                break
+            end
+        elseif py.truthy((py.eq(state, "wait_result"))) then
+            if py.truthy((function() confirm_position = Auto.find_element({ "mirror/get_reward_card/get_reward_card_confirm_assets.png" }, { threshold = 0.75, model = "clam" }); return confirm_position end)()) then
+                if py.truthy((py.ge(monotonic(), claim_retry_at))) then
+                    do local _ = Auto.mouse_click({ py.sub(confirm_position, 0), py.sub(confirm_position, 1) }, {  }) end
+                    claim_retry_at = py.add(monotonic(), _CLAIM_RETRY_DELAY)
+                    do local _ = py.log_level("debug", "奖励卡领取按钮仍在原位置，重新点击", nil) end
+                    break
+                end
+            end
+        end
+        if py.truthy((py.eq(state, "select_reward"))) then
+            select_reward = false
+            local __brk_2 = false
+            for _, card in ipairs(py.iter_list(reward_card)) do
+                local __cont_2 = false
+                repeat
+                    if py.truthy(Auto.click_element({ ("mirror/get_reward_card/" .. py.str(card) .. ".png") }, {  })) then
+                        select_reward = true
+                        __brk_2 = true
+                        break
+                    end
+                until true
+                if __brk_2 then break end
+            end
+            if py.truthy(select_reward) then
+                state = "claim_reward"
+                break
+            end
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法获取奖励卡", nil) end
+            return false
+        end
+    until true
+    if __brk_1 then break end
+end
+end
+M["reward_card_model"] = reward_card_model
+M["_CLAIM_RETRY_DELAY"] = _CLAIM_RETRY_DELAY
+M["get_reward_card"] = get_reward_card
+py.register("reward_card", M)
+rawset(_G.__AALC_MODS, "reward_card", M)
+return M
+end
+
+__mods["shared.back_init_menu"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.back_init_menu"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (back_init_menu)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local update_model_for_retry = function(remaining, normal_at, aggressive_at)
+    normal_at = normal_at or 20
+    aggressive_at = aggressive_at or 10
+    if remaining < aggressive_at then Auto.set_model('aggressive')
+    elseif remaining < normal_at then Auto.set_model('normal') end
+end
+local monotonic = function() return Auto.now_s() end
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local __req_mod_reward_card = require("reward_card")
+py.register("reward_card", __req_mod_reward_card)
+local click_title_screen_safely = py.lazy('retry', 'click_title_screen_safely')
+local ensure_simulator_game_started = py.lazy('retry', 'ensure_simulator_game_started')
+local get_task_stall_timeout = py.lazy('retry', 'get_task_stall_timeout')
+local retry = py.lazy('retry', 'retry')
+local get_reward_card = py.lazy('reward_card', 'get_reward_card')
+local LOOP_COUNT, back_init_menu
+LOOP_COUNT = 30
+back_init_menu = function(allow_restart)
+local loop_count, msg, now_time, recovery_started_at, recovery_timeout, seoul_tz, time_remaining, today_10am, today_12pm, total_seconds
+    do
+        local __args_check = py.pack(allow_restart)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if allow_restart == __a then allow_restart = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["allow_restart"] ~= nil then allow_restart = __kw_tbl["allow_restart"] end
+        end
+    end
+    if allow_restart == nil then allow_restart = true end
+loop_count = LOOP_COUNT
+recovery_started_at = monotonic()
+recovery_timeout = __req_mod_retry.get_task_stall_timeout()
+Auto.set_model("clam")
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        loop_count = py.max(0, py.minus(loop_count, 1))
+        do local _ = update_model_for_retry(loop_count, 20, 10) end
+        if py.truthy((py.ge(py.minus(monotonic(), recovery_started_at), recovery_timeout))) then
+            if (not py.truthy(allow_restart)) then
+                do local _ = py.log_level("warn", "无法返回主界面，本次调用禁用内部重启，返回失败", nil) end
+                return false
+            end
+            local kill_game = py.lazy('retry', 'kill_game')
+            local restart_game = py.lazy('retry', 'restart_game')
+            do local _ = py.log_level("error", ("返回主界面等待超过" .. py.str(recovery_timeout) .. "秒，尝试重启游戏"), nil) end
+            do local _ = kill_game() end
+            do local _ = restart_game() end
+            recovery_started_at = monotonic()
+            loop_count = LOOP_COUNT
+            Auto.set_model("clam")
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(__req_mod_retry.ensure_simulator_game_started()) then
+            recovery_started_at = monotonic()
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if (py.truthy(Auto.click_element({ "home/window_assets.png" }, {  })) and py.truthy(Auto.find_element({ "home/mail_assets.png" }, { model = "normal" }))) then
+            return true
+        end
+        if py.truthy(Auto.find_element({ "base/notification_close_assets.png" }, {  })) then
+            local datetime = py.datetime
+            local ZoneInfo = __SKIP_FN__
+            local kill_game = py.lazy('retry', 'kill_game')
+            local restart_game = py.lazy('retry', 'restart_game')
+            local get_day_of_week = py.get_day_of_week
+            do local _ = kill_game() end
+            if py.truthy((py.eq(py.get_day_of_week(), 4))) then
+                seoul_tz = nil
+                now_time = py.datetime.now(seoul_tz)
+                today_10am = py.mcall(now_time, "replace", py.pack(), { __py_kw = true, hour = 10, minute = 0, second = 0, microsecond = 0 })
+                today_12pm = py.mcall(now_time, "replace", py.pack(), { __py_kw = true, hour = 12, minute = 0, second = 0, microsecond = 0 })
+                if py.truthy((py.truthy(py.le(today_10am, now_time)) and py.truthy(py.le(now_time, today_12pm)))) then
+                    time_remaining = py.minus(today_12pm, now_time)
+                    total_seconds = py.int(py.mcall(time_remaining, "total_seconds", py.pack()))
+                    msg = ("当前时间为Limbus周常维护时间，距离正常维护时间结束还有" .. py.str(total_seconds) .. "秒，脚本程序将暂停同样时间")
+                    do local _ = py.log_level("info", msg, nil) end
+                    do local _ = Auto.sleep(total_seconds) end
+                end
+            end
+            if (not py.truthy(allow_restart)) then
+                do local _ = py.log_level("warn", "检测到维护提示且本次调用禁用内部重启，返回失败", nil) end
+                return false
+            end
+            do local _ = restart_game() end
+            recovery_started_at = monotonic()
+            loop_count = LOOP_COUNT
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/to_window_assets.png" }, { threshold = 0.75 })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            do local _ = Auto.click_element({ "mirror/road_in_mir/setting_assets.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  })) then
+            do local _ = __req_mod_reward_card.get_reward_card() end
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_skip_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_skip_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_meun_assets.png" }, {  })) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "base/waiting_assets.png" }, {  })) or py.truthy(Auto.find_element({ "base/waiting_2_assets.png" }, {  }))) then
+            recovery_started_at = monotonic()
+            break
+        end
+        if (py.truthy(Auto.click_element({ "home/back_assets.png" }, {  })) or py.truthy(Auto.click_element({ "home/back2_assets.png" }, {  }))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  })) or py.truthy(Auto.click_element({ "battle/normal_give_up_assets.png" }, {  })) then
+            break
+        end
+        if (not py.truthy(Auto.find_element({ "home/drive_assets.png" }, {  }))) and (not py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) and py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            do local _ = Auto.click_element({ "battle/give_up_assets.png" }, { take_screenshot = true }) end
+            do local _ = Auto.click_element({ "battle/normal_give_up_assets.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/close_anniversary_event_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "base/clear_all_caches_assets.png" }, { model = "clam" })) then
+            if py.truthy(Auto.click_element({ "base/update_confirm_assets.png" }, {  })) then
+                recovery_started_at = monotonic()
+                break
+            end
+            do local _ = __req_mod_retry.click_title_screen_safely() end
+            loop_count = LOOP_COUNT
+            break
+        end
+        if py.truthy(Auto.click_element({ "base/only_option_assets.png" }, { model = "clam" })) then
+            break
+        end
+        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+        do local _ = py.mcall(auto, "key_press", py.pack("esc"), nil) end
+    until true
+    if __brk_1 then break end
+end
+end
+M["update_model_for_retry"] = update_model_for_retry
+M["LOOP_COUNT"] = LOOP_COUNT
+M["back_init_menu"] = back_init_menu
+py.register("back_init_menu", M)
+rawset(_G.__AALC_MODS, "back_init_menu", M)
+return M
+end
+
 __mods["team_formation.init"] = function(__load)
   local require = function(spec)
     local key = __reqmap["team_formation.init"][spec]
@@ -4759,6 +6381,85 @@ __mods["team_formation.init"] = function(__load)
   end
 local mod = require("team_formation")
 local runner = require("neo_task_runner")
+local amod = require("aalc_auto")
+local Auto = amod.Auto
+local log = amod.log_obj
+
+local function sleep(s)
+    Auto.sleep(s)
+end
+
+local function has(target, threshold)
+    return Auto.find_element({ target = target, find_type = "image", threshold = threshold or 0.8 }) ~= nil
+end
+
+-- AALC `clean_team` only works on the battle team-select screen (it locates the
+-- team-identify icon and clicks 600*scale below to open "clear selection").
+-- This task can be started from any screen, so navigate there first:
+-- home -> Drive -> Luxcavation EXP stage -> team select.
+local function ensure_team_select()
+    local loop_count = 30
+    Auto.set_model("clam")
+    local start = Auto.now_s()
+    while Auto.now_s() - start < 90 do
+        if Auto.take_screenshot() == nil then
+            sleep(0.2)
+        else
+            -- Team-select screen: both the identity icon and the start-battle
+            -- button are present. The button is dimmed when the team is empty
+            -- (score ~0.51), so use a lower threshold for it; the Sinners page
+            -- also matches the identity icon but has no start-battle button.
+            if has("teams/identify_assets.png") and has("battle/normal_to_battle_assets.png", 0.5) then
+                return true
+            end
+            if Auto.click_element({ target = "luxcavation/exp_enter.png", threshold = 0.85 }) then
+                sleep(1)
+                Auto.mouse_to_blank()
+                if has("battle/normal_to_battle_assets.png", 0.5) then return true end
+                -- If the click landed on a stage row that did not open, try the
+                -- first "enter" hit found by the single-target search again.
+                local p = Auto.find_element({ target = "luxcavation/exp_enter.png", threshold = 0.85 })
+                if p then
+                    Auto.mouse_click({ p[1], p[2] })
+                    sleep(1)
+                end
+            end
+            if Auto.find_element({ target = "home/first_prompt_assets.png", model = "clam" }) then
+                if Auto.find_element({ target = "home/back_assets.png", model = "normal" })
+                    or Auto.find_element({ target = "home/back2_assets.png", model = "normal" })
+                then
+                    Auto.key_press("esc")
+                end
+            end
+            if Auto.click_element({ target = "home/luxcavation_assets.png" }) then
+                loop_count = 30
+                Auto.sleep(0.5)
+            elseif Auto.find_element({ target = "home/inferno_bus_assets.png" })
+                and not Auto.find_element({ target = "home/luxcavation_assets.png" })
+            then
+                sleep(1)
+                Auto.click_element({ target = "home/window_assets.png" })
+            elseif Auto.click_element({ target = "home/drive_assets.png" }) then
+                sleep(0.5)
+            else
+                Auto.mouse_to_blank()
+                loop_count = loop_count - 1
+                if loop_count < 20 then Auto.set_model("normal") end
+                if loop_count < 10 then Auto.set_model("aggressive") end
+                if loop_count < 0 then break end
+            end
+        end
+        sleep(0.5)
+    end
+    return false
+end
+
+local function back_to_home()
+    -- Reuse the AALC recovery loop; it knows how to click out of the
+    -- Luxcavation / Drive screens. Never restart the game from this task.
+    local bim = require("back_init_menu")
+    return bim.back_init_menu(false)
+end
 
 local function build_args(opts)
     if type(opts) ~= "table" then opts = {} end
@@ -4767,7 +6468,18 @@ end
 
 return runner.make({
     module = mod,
-    entry = "clean_team, team_formation.clean_team",
+    entry = function()
+        if not ensure_team_select() then
+            log.error("编队整理：无法进入战斗编队界面")
+            return false
+        end
+        mod.clean_team()
+        if back_to_home() == false then
+            log.warning("编队整理：清理完成，但未能返回主界面")
+            return false
+        end
+        return true
+    end,
     build_args = build_args,
 })
 end

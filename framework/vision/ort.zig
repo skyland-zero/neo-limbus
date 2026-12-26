@@ -283,7 +283,15 @@ pub const OrtOcr = struct {
             std.debug.print("[warn] ocr: det 模型缺失，Area 将不可用\n", .{});
             return;
         }
-        self.det = self.createSession(self.det_path, 4, true) catch |err| {
+        // 启用 CPU arena（配合 RunOption arena shrinkage），避免高频 det 推理反复系统 malloc/free；
+        // 默认 2 线程（可用 AUTOMATION_OCR_THREADS 调整）避免打满多核抢占游戏帧率；
+        // 任务结束时由 trimBuffers() 统一释放 det 会话与临时缓冲。
+        var det_threads: i32 = 2;
+        if (env.getAlloc(self.allocator, "AUTOMATION_OCR_THREADS")) |v| {
+            defer self.allocator.free(v);
+            det_threads = std.fmt.parseInt(i32, v, 10) catch 2;
+        }
+        self.det = self.createSession(self.det_path, det_threads, false) catch |err| {
             std.debug.print("[warn] ocr: det 会话创建失败 ({s})，Area 将不可用\n", .{@errorName(err)});
             return;
         };
@@ -639,18 +647,11 @@ pub const OrtOcr = struct {
         const rec = self.rec orelse return error.OcrUnavailable;
         if (img.width == 0 or img.height == 0) return error.OcrUnavailable;
         const full_rect = vision.Rect{ .x = 0, .y = 0, .w = @intCast(img.width), .h = @intCast(img.height) };
-        // area() 结束后立即归还 det 输入与后处理临时缓冲（~7-15MB）。
-        defer {
-            self.freeDetPostScratch();
-            if (self.det_buf.len > 0) {
-                self.allocator.free(self.det_buf);
-                self.det_buf = &.{};
-            }
-        }
+        // 复用 det_buf 与 det 后处理缓冲跨调用免反复分配，空闲时由 trimBuffers() 统一回收。
 
         // det 推理 -> boxes（先算缩放后尺寸再分配 det_buf，防止 det_max_side > 960 越界写）。
         const det_limit_eff: f64 = if (filter.det_max_side > 0) @floatFromInt(filter.det_max_side) else det_limit;
-        const dd = computeDetDims(img.width, img.height, det_limit_eff);
+        const dd = computeDetDimsWithMin(img.width, img.height, det_limit_eff, @floatFromInt(filter.det_min_side));
         try self.ensureDetBuf(3 * dd.nw * dd.nh);
         preprocessDet(img, self.det_buf, dd);
         const det_data = self.det_buf[0 .. 3 * dd.nw * dd.nh];
@@ -665,7 +666,19 @@ pub const OrtOcr = struct {
             if (td.ndims != 4 or dims[0] != 1 or dims[1] != 1 or
                 dims[2] != @as(i64, @intCast(dd.nh)) or dims[3] != @as(i64, @intCast(dd.nw)) or
                 td.data.len < dd.nh * dd.nw) return error.OrtFailed;
-            boxesFromProb(self, alloc, td.data, dd.nh, dd.nw, dd.sx, dd.sy, &boxes) catch return error.OutOfMemory;
+            boxesFromProb(
+                self,
+                alloc,
+                td.data,
+                dd.nh,
+                dd.nw,
+                dd.sx,
+                dd.sy,
+                filter.box_thresh,
+                filter.unclip_ratio,
+                filter.use_dilation,
+                &boxes,
+            ) catch return error.OutOfMemory;
         }
         if (boxes.items.len == 0) {
             return alloc.alloc(ocr_mod.TextLine, 0) catch return error.OutOfMemory;
@@ -787,6 +800,29 @@ pub const OrtOcr = struct {
                 std.debug.print("[ocrbox] #{d} x={d} y={d} w={d} h={d} W={d} conf={d:.2} text={s}\n", .{
                     i, ln.rect.x, ln.rect.y, ln.rect.w, ln.rect.h, widths[i], ln.confidence, ln.text,
                 });
+            }
+        }
+        if (filter.min_text_score > 0.0) {
+            var kept: usize = 0;
+            for (results) |ln| {
+                if (ln.confidence >= filter.min_text_score) {
+                    results[kept] = ln;
+                    kept += 1;
+                } else if (ln.text.len > 0) {
+                    alloc.free(ln.text);
+                }
+            }
+            if (kept < results.len) {
+                const shrunk = alloc.alloc(ocr_mod.TextLine, kept) catch {
+                    for (results[0..kept]) |ln| {
+                        if (ln.text.len > 0) alloc.free(ln.text);
+                    }
+                    alloc.free(results);
+                    return error.OutOfMemory;
+                };
+                @memcpy(shrunk, results[0..kept]);
+                alloc.free(results);
+                return shrunk;
             }
         }
         return results;
@@ -1040,16 +1076,32 @@ fn parseDigits(text: []const u8) i64 {
 pub const DetDims = struct { nw: usize, nh: usize, sx: f64, sy: f64 };
 
 pub fn computeDetDims(fw: u32, fh: u32, limit: f64) DetDims {
-    const scale = @min(limit / @max(@as(f64, @floatFromInt(fw)), @as(f64, @floatFromInt(fh))), 1.0);
-    const nw_f = @floor(@as(f64, @floatFromInt(fw)) * scale / 32.0 + 0.5) * 32.0;
-    const nh_f = @floor(@as(f64, @floatFromInt(fh)) * scale / 32.0 + 0.5) * 32.0;
+    return computeDetDimsWithMin(fw, fh, limit, 0);
+}
+
+pub fn computeDetDimsWithMin(fw: u32, fh: u32, max_side: f64, min_side: f64) DetDims {
+    const fwf: f64 = @floatFromInt(fw);
+    const fhf: f64 = @floatFromInt(fh);
+    const max_dim = @max(fwf, fhf);
+    const min_dim = @min(fwf, fhf);
+    var scale: f64 = 1.0;
+    if (min_side > 0.0 and min_dim < min_side) {
+        scale = min_side / min_dim;
+        if (max_dim * scale > max_side) {
+            scale = max_side / max_dim;
+        }
+    } else {
+        scale = @min(max_side / max_dim, 1.0);
+    }
+    const nw_f = @floor(fwf * scale / 32.0 + 0.5) * 32.0;
+    const nh_f = @floor(fhf * scale / 32.0 + 0.5) * 32.0;
     const nw: usize = @intFromFloat(@max(@as(f64, 32), nw_f));
     const nh: usize = @intFromFloat(@max(@as(f64, 32), nh_f));
     return .{
         .nw = nw,
         .nh = nh,
-        .sx = @as(f64, @floatFromInt(nw)) / @as(f64, @floatFromInt(fw)),
-        .sy = @as(f64, @floatFromInt(nh)) / @as(f64, @floatFromInt(fh)),
+        .sx = @as(f64, @floatFromInt(nw)) / fwf,
+        .sy = @as(f64, @floatFromInt(nh)) / fhf,
     };
 }
 
@@ -1269,6 +1321,9 @@ fn boxesFromProb(
     W: usize,
     sx: f64,
     sy: f64,
+    box_thresh: f64,
+    unclip_ratio: f64,
+    use_dilation: bool,
     out: *std.ArrayList(Box),
 ) !void {
     const cell_n = H * W;
@@ -1280,6 +1335,24 @@ fn boxesFromProb(
         if (p > 0.3) bitSet(bin, i);
     }
     const seen = self.det_seen[0..bit_bytes];
+    if (use_dilation) {
+        // 2x2 dilation matching RapidOCR DBPostProcess (np.array([[1, 1], [1, 1]])).
+        @memset(seen, 0);
+        for (0..H) |y| {
+            const row = y * W;
+            const has_dn = (y + 1 < H);
+            for (0..W) |x| {
+                const idx = row + x;
+                const has_rt = (x + 1 < W);
+                const hit = bitGet(bin, idx) or
+                    (has_rt and bitGet(bin, idx + 1)) or
+                    (has_dn and bitGet(bin, idx + W)) or
+                    (has_rt and has_dn and bitGet(bin, idx + W + 1));
+                if (hit) bitSet(seen, idx);
+            }
+        }
+        @memcpy(bin, seen);
+    }
     @memset(seen, 0);
 
     const total: i32 = @intCast(cell_n);
@@ -1326,7 +1399,7 @@ fn boxesFromProb(
         if (cn < 4) continue;
         // 先按均值分过滤低分连通域，避免白跑 sort/convexHull/minAreaRect。
         const score = score_sum / @as(f64, @floatFromInt(cn));
-        if (score < 0.6) continue;
+        if (score < box_thresh) continue;
         try OrtOcr.ensureSliceCap(PtF, self.allocator, &self.det_pts, cn, false);
         try OrtOcr.ensureSliceCap(PtF, self.allocator, &self.det_hull, cn + 1, false);
         const comp_s = self.det_comp[0..cn];
@@ -1336,7 +1409,7 @@ fn boxesFromProb(
         }
         var rect = minAreaRect(pts, self.det_hull);
         if (@min(rect.w, rect.h) < 3) continue;
-        rect.unclip(1.5);
+        rect.unclip(unclip_ratio);
         const corners = orderCorners(rect.corners());
         if (@min(rect.w / sx, rect.h / sy) < 3) continue;
         var b: Box = .{ .pts = undefined, .score = score };
@@ -1477,6 +1550,20 @@ test "computeDetDims 与 preprocessDet 在 det_max_side > 960 时按实际尺寸
         }
     }
     try testing.expect(max_diff < 1e-5);
+}
+
+test "computeDetDimsWithMin 极扁小框短边放大与上限钳位" {
+    const testing = std.testing;
+    const d_small = computeDetDimsWithMin(170, 24, 1600, 96);
+    try testing.expectEqual(@as(usize, 672), d_small.nw);
+    try testing.expectEqual(@as(usize, 96), d_small.nh);
+    // 超宽极扁时受 max_side=1600 钳位
+    const d_wide = computeDetDimsWithMin(1000, 20, 1600, 96);
+    try testing.expect(d_wide.nw <= 1600);
+    // 默认 min_side=0 不放大
+    const d_nom = computeDetDimsWithMin(170, 24, 960, 0);
+    try testing.expectEqual(@as(usize, 160), d_nom.nw);
+    try testing.expectEqual(@as(usize, 32), d_nom.nh);
 }
 
 test "ort 门控实测 rec" {

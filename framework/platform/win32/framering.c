@@ -138,44 +138,102 @@ int nlc_framering_create(const char *path_utf8, int width, int height) {
     return 1;
 }
 
-static uint8_t clamp_u8(uint32_t v) {
-    return v > 255 ? 255 : (uint8_t)v;
+static int g_tab_sw = 0, g_tab_sh = 0, g_tab_dw = 0, g_tab_dh = 0;
+static int g_sx0[2048], g_sx1[2048], g_sy0[2048], g_sy1[2048];
+
+static void ensure_scale_tables(int sw, int sh, int dw, int dh) {
+    if (g_tab_sw == sw && g_tab_sh == sh && g_tab_dw == dw && g_tab_dh == dh) return;
+    g_tab_sw = sw; g_tab_sh = sh; g_tab_dw = dw; g_tab_dh = dh;
+    for (int x = 0; x < dw; x++) {
+        int s0 = (int)(((int64_t)x * sw) / dw);
+        int s1 = (int)(((int64_t)(x + 1) * sw) / dw);
+        if (s1 <= s0) s1 = s0 + 1;
+        if (s1 > sw) s1 = sw;
+        g_sx0[x] = s0;
+        g_sx1[x] = s1;
+    }
+    for (int y = 0; y < dh; y++) {
+        int s0 = (int)(((int64_t)y * sh) / dh);
+        int s1 = (int)(((int64_t)(y + 1) * sh) / dh);
+        if (s1 <= s0) s1 = s0 + 1;
+        if (s1 > sh) s1 = sh;
+        g_sy0[y] = s0;
+        g_sy1[y] = s1;
+    }
 }
 
 static void downscale(const uint8_t *src, int sw, int sh, int sstride,
                       uint8_t *dst, int dw, int dh) {
-    for (int y = 0; y < dh; y++) {
-        int sy0 = (int)(((int64_t)y * sh) / dh);
-        int sy1 = (int)(((int64_t)(y + 1) * sh) / dh);
-        if (sy1 <= sy0) sy1 = sy0 + 1;
-        if (sy0 < 0) sy0 = 0;
-        if (sy1 > sh) sy1 = sh;
-        for (int x = 0; x < dw; x++) {
-            int sx0 = (int)(((int64_t)x * sw) / dw);
-            int sx1 = (int)(((int64_t)(x + 1) * sw) / dw);
-            if (sx1 <= sx0) sx1 = sx0 + 1;
-            if (sx0 < 0) sx0 = 0;
-            if (sx1 > sw) sx1 = sw;
-            uint32_t b = 0, g = 0, r = 0, count = 0;
-            for (int sy = sy0; sy < sy1; sy++) {
-                const uint8_t *row = src + (size_t)sy * (size_t)sstride;
-                for (int sx = sx0; sx < sx1; sx++) {
-                    const uint8_t *p = row + (size_t)sx * 4;
-                    b += p[0];
-                    g += p[1];
-                    r += p[2];
-                    count++;
+    /* Fast path for exact 4x downscale (e.g. 1920x1080 -> 480x270):
+     * branchless 4x4 box average with shift (>> 4), no divisions or int64 math. */
+    if (sw == dw * 4 && sh == dh * 4) {
+        for (int y = 0; y < dh; y++) {
+            const uint8_t *r0 = src + (size_t)(y * 4 + 0) * (size_t)sstride;
+            const uint8_t *r1 = r0 + sstride;
+            const uint8_t *r2 = r1 + sstride;
+            const uint8_t *r3 = r2 + sstride;
+            uint8_t *q = dst + (size_t)y * (size_t)dw * 4;
+            for (int x = 0; x < dw; x++) {
+                const uint8_t *rows[4] = { r0 + x * 16, r1 + x * 16, r2 + x * 16, r3 + x * 16 };
+                uint32_t b = 0, g = 0, r = 0;
+                for (int ry = 0; ry < 4; ry++) {
+                    const uint8_t *p = rows[ry];
+                    b += p[0] + p[4] + p[8]  + p[12];
+                    g += p[1] + p[5] + p[9]  + p[13];
+                    r += p[2] + p[6] + p[10] + p[14];
                 }
+                q[0] = (uint8_t)(b >> 4);
+                q[1] = (uint8_t)(g >> 4);
+                q[2] = (uint8_t)(r >> 4);
+                q[3] = 255;
+                q += 4;
             }
-            uint8_t *q = dst + ((size_t)y * (size_t)dw + (size_t)x) * 4;
-            if (count) {
-                q[0] = clamp_u8(b / count);
-                q[1] = clamp_u8(g / count);
-                q[2] = clamp_u8(r / count);
-            } else {
-                q[0] = q[1] = q[2] = 0;
+        }
+        return;
+    }
+
+    if (dw <= 2048 && dh <= 2048) {
+        ensure_scale_tables(sw, sh, dw, dh);
+        for (int y = 0; y < dh; y++) {
+            int sy0 = g_sy0[y], sy1 = g_sy1[y];
+            int hcnt = sy1 - sy0;
+            uint8_t *q = dst + (size_t)y * (size_t)dw * 4;
+            for (int x = 0; x < dw; x++) {
+                int sx0 = g_sx0[x], sx1 = g_sx1[x];
+                uint32_t count = (uint32_t)(hcnt * (sx1 - sx0));
+                uint32_t b = 0, g = 0, r = 0;
+                for (int sy = sy0; sy < sy1; sy++) {
+                    const uint8_t *row = src + (size_t)sy * (size_t)sstride;
+                    for (int sx = sx0; sx < sx1; sx++) {
+                        const uint8_t *p = row + (size_t)sx * 4;
+                        b += p[0];
+                        g += p[1];
+                        r += p[2];
+                    }
+                }
+                q[0] = (uint8_t)(b / count);
+                q[1] = (uint8_t)(g / count);
+                q[2] = (uint8_t)(r / count);
+                q[3] = 255;
+                q += 4;
             }
+        }
+        return;
+    }
+
+    /* Fallback for oversized preview dimensions (> 2048). */
+    for (int y = 0; y < dh; y++) {
+        int sy = (int)(((int64_t)y * sh) / dh);
+        const uint8_t *row = src + (size_t)sy * (size_t)sstride;
+        uint8_t *q = dst + (size_t)y * (size_t)dw * 4;
+        for (int x = 0; x < dw; x++) {
+            int sx = (int)(((int64_t)x * sw) / dw);
+            const uint8_t *p = row + (size_t)sx * 4;
+            q[0] = p[0];
+            q[1] = p[1];
+            q[2] = p[2];
             q[3] = 255;
+            q += 4;
         }
     }
 }

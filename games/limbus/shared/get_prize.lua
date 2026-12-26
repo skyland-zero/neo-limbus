@@ -64,17 +64,22 @@ MAIL_DOT_ROI = py.tup(2245, 155, 2340, 220)
 REWARD_DOT_MIN_AREA = 500
 PASS_MISSION_PAGE_HEIGHT = py.mul(5, 174)
 reward_red_dot_mask = function(roi_rgb)
-    return nil
+    return { r_min = 110, rg_diff_min = 100, g_max = 30, b_max = 30, close_size = 3, close_iter = 2 }
 end
 _claim_pass_missions = function(start_time)
 local positions, x, y
     do
         local __args_check = py.pack(start_time)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["start_time"] ~= nil then start_time = __a["start_time"] end
+                __kw_tbl = __a
+                if start_time == __a then start_time = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_time"] ~= nil then start_time = __kw_tbl["start_time"] end
         end
     end
 local __brk_1 = false
@@ -116,12 +121,18 @@ get_pass_prize = function(claim_missions, claim_rewards)
 local alternate, name, season_position, start_time, tab_dots, tab_roi, target
     do
         local __args_check = py.pack(claim_missions, claim_rewards)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["claim_missions"] ~= nil then claim_missions = __a["claim_missions"] end
-                if __a["claim_rewards"] ~= nil then claim_rewards = __a["claim_rewards"] end
+                __kw_tbl = __a
+                if claim_missions == __a then claim_missions = nil end
+                if claim_rewards == __a then claim_rewards = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["claim_missions"] ~= nil then claim_missions = __kw_tbl["claim_missions"] end
+            if __kw_tbl["claim_rewards"] ~= nil then claim_rewards = __kw_tbl["claim_rewards"] end
         end
     end
     if claim_missions == nil then claim_missions = true end

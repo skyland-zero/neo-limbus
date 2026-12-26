@@ -66,6 +66,7 @@ EventHandling.WARN_LEVEL_ASSETS = py.tup("event/low.png", "event/very_low.png")
 EventHandling.SUCCESS_LEVEL_PRIORITY = py.tup("very high", "high", "normal", "low", "very low")
 EventHandling.SUCCESS_LEVEL_THRESHOLD = 0.74
 EventHandling.ACTION_RETRY_INTERVAL = 0.75
+EventHandling.JUDGMENT_VERY_HIGH_THRESHOLD = 0.85
 EventHandling.SINNER_COUNT = 12
 EventHandling.__init__ = function(self)
 self.last_action_time = py.float("-inf")
@@ -75,11 +76,16 @@ end
 EventHandling._can_retry = function(self, now)
     do
         local __args_check = py.pack(now)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["now"] ~= nil then now = __a["now"] end
+                __kw_tbl = __a
+                if now == __a then now = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["now"] ~= nil then now = __kw_tbl["now"] end
         end
     end
 return (py.ge(py.minus(now, self.last_action_time), self.ACTION_RETRY_INTERVAL))
@@ -112,21 +118,109 @@ EventHandling._click_first_hit = function(self, assets, now)
     for _, asset in ipairs(py.iter_list(assets)) do
         local pos = Auto.find_element({ target = asset, threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
         if py.truthy(pos) then
-            auto.mouse_action_with_pos({ py.sub(pos, 0), py.sub(pos, 1) }, { offset = false })
+            auto.mouse_action_with_pos({ { py.sub(pos, 0), py.sub(pos, 1) } }, { offset = false })
             self.last_action_time = now; self.fallback_offset = 0; return true
         end
     end
     return false
 end
+EventHandling.judgment_event_handling = function(self)
+    local now = Auto.now_s()
+    if (not py.truthy(Auto.find_language_text({ { "判定阈值", "判定闻值" }, { "check threshold" } }, {  }))) then
+        return false
+    end
+    if (not py.truthy(py.mcall(self, "_can_retry", py.pack(now)))) then
+        return true
+    end
+    local sc = (py.num(cfg.set_win_size) / py.num(1440))
+    local button_crop = py.tup(2000 * sc, 1200 * sc, 2560 * sc, 1440 * sc)
+    local perform_btn = Auto.find_language_text({ { "进行判定", "开始判定" }, { "perform the check", "perform check" } }, { my_crop = button_crop })
+    if py.truthy(perform_btn) then
+        do local _ = Auto.mouse_click({ py.sub(perform_btn, 0), py.sub(perform_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击进行判定", nil) end
+        return true
+    end
+    local continue_btn = Auto.find_language_text({ { "继续", "确定", "确认" }, { "continue", "proceed", "confirm" } }, { my_crop = button_crop })
+    if py.truthy(continue_btn) then
+        do local _ = Auto.mouse_click({ py.sub(continue_btn, 0), py.sub(continue_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击继续", nil) end
+        return true
+    end
+    local skip_pos = Auto.find_element({ "event/skip_assets.png" }, { threshold = 0.75 })
+    if (not py.truthy(skip_pos)) then
+        return false
+    end
+    local result_txt = Auto.find_language_text({ { "判定失败", "判定成功" }, { "check failed", "check succeeded" } }, {  })
+    if py.truthy(result_txt) then
+        do local _ = Auto.mouse_click({ py.sub(skip_pos, 0), py.sub(skip_pos, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：判定结果出现，点击 SKIP", nil) end
+        return true
+    end
+    local title = Auto.find_language_text({ { "应该让谁完成", "让谁完成", "选择一位罪人" }, { "who should", "choose a sinner" } }, {  })
+    if (not py.truthy(title)) then
+        return false
+    end
+    if self.sinner_bbox == nil then
+        local bbox_img = Auto.load_image("event/all_sinner_bbox.png")
+        if bbox_img ~= nil then
+            self.sinner_bbox = Auto.get_bbox(bbox_img)
+        end
+    end
+    local best_pos = nil
+    local is_fallback = false
+    if py.truthy(Auto.take_screenshot({  }, { gray = false })) then
+        Auto.black_out_red(self.sinner_bbox)
+        local c = Auto.find_element({ "event/very_high.png" }, { find_type = "image_with_multiple_targets", threshold = self.JUDGMENT_VERY_HIGH_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/high.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/normal.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        do local _ = Auto.take_screenshot({  }, {  }) end
+        local c = Auto.find_element({ "event/low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/very_low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        best_pos = py.tup((150 + 140 * self.fallback_offset) * sc, 1300 * sc)
+        is_fallback = true
+    end
+    if is_fallback then
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0), py.sub(best_pos, 1) }, {  }) end
+    else
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0) + 20 * sc, py.sub(best_pos, 1) + 60 * sc }, {  }) end
+    end
+    self.last_action_time = now
+    self.fallback_offset = py.mod(py.add(self.fallback_offset, 1), self.SINNER_COUNT)
+    do local _ = py.log_level("info", "新版判定事件：已选择罪人卡片", nil) end
+    return true
+end
 EventHandling.decision_event_handling_ocr = function(self, now)
 local level, levels, msg, ocr_data, order, scale, sinner_index, target_sinner
     do
         local __args_check = py.pack(now)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["now"] ~= nil then now = __a["now"] end
+                __kw_tbl = __a
+                if now == __a then now = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["now"] ~= nil then now = __kw_tbl["now"] end
         end
     end
     if now == nil then now = nil end
@@ -173,6 +267,7 @@ end)(), 0)
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             local e = tostring(__err)
             msg = ("OCR识别事件成功率失败，错误信息：" .. py.str(e))
@@ -228,18 +323,25 @@ do local _ = Auto.mouse_click({ py.sub(target, 0), py.sub(target, 1) }, {  }) en
 return true
 end
 black_out_red = function(frame_rgb, bbox)
+    Auto.black_out_red(bbox)
     return nil
 end
 is_edit_distance_one = function(s1, s2)
 local c1, c2, diff, i, j, len1, len2, remaining
     do
         local __args_check = py.pack(s1, s2)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["s1"] ~= nil then s1 = __a["s1"] end
-                if __a["s2"] ~= nil then s2 = __a["s2"] end
+                __kw_tbl = __a
+                if s1 == __a then s1 = nil end
+                if s2 == __a then s2 = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["s1"] ~= nil then s1 = __kw_tbl["s1"] end
+            if __kw_tbl["s2"] ~= nil then s2 = __kw_tbl["s2"] end
         end
     end
 do local __u4 = py.tup(py.len(s1), py.len(s2))
@@ -306,11 +408,16 @@ extract_levels = function(data)
 local exact_match, fuzzy_match, i, item, level_name, level_str, levels, matched, s, sub_len, substr
     do
         local __args_check = py.pack(data)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["data"] ~= nil then data = __a["data"] end
+                __kw_tbl = __a
+                if data == __a then data = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
         end
     end
 exact_match = py.dict({["low"] = "low"})

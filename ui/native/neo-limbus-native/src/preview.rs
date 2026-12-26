@@ -130,6 +130,7 @@ struct CaptureFlags {
 struct WgcCapture {
     flags: CaptureFlags,
     last: Option<std::time::Instant>,
+    downscale_buf: Vec<u8>,
 }
 
 type WgcError = Box<dyn std::error::Error + Send + Sync>;
@@ -143,6 +144,7 @@ impl GraphicsCaptureApiHandler for WgcCapture {
         Ok(Self {
             flags: ctx.flags,
             last: None,
+            downscale_buf: Vec::new(),
         })
     }
 
@@ -158,40 +160,49 @@ impl GraphicsCaptureApiHandler for WgcCapture {
             }
         }
 
-        let mut scratch = Vec::new();
-        let (width, height, data) = {
-            // The RDP viewer is 16:9 client + Win32 title bar. WGC frames the
-            // whole window; trim the bar by keeping a 16:9 crop from the top.
-            let full_w = frame.width();
-            let full_h = frame.height();
-            let cropped_h = (full_w * 9 / 16).min(full_h);
-            let crop_top = if full_h > cropped_h && full_h - cropped_h < full_h / 4 {
-                full_h - cropped_h
-            } else {
-                0
-            };
-            let buffer = frame.buffer_crop(0, crop_top, full_w, full_h)?;
-            let width = buffer.width();
-            let height = buffer.height();
-            (width, height, buffer.as_nopadding_buffer(&mut scratch).to_vec())
+        // The RDP viewer is 16:9 client + Win32 title bar. WGC frames the
+        // whole window; trim the bar by keeping a 16:9 crop from the top.
+        let full_w = frame.width();
+        let full_h = frame.height();
+        let cropped_h = (full_w * 9 / 16).min(full_h);
+        let crop_top = if full_h > cropped_h && full_h - cropped_h < full_h / 4 {
+            full_h - cropped_h
+        } else {
+            0
         };
-        if width == 0 || height == 0 || data.len() < (width as usize * height as usize * 4) {
+        let mut buffer = frame.buffer_crop(0, crop_top, full_w, full_h)?;
+        let width = buffer.width();
+        let height = buffer.height();
+        let row_pitch = buffer.row_pitch() as usize;
+        let raw = buffer.as_raw_buffer();
+        if width == 0 || height == 0 || row_pitch < (width as usize * 4) || raw.len() < row_pitch * (height as usize) {
             return Ok(());
         }
 
+        // Downscale directly from mapped DXGI rows into reusable downscale_buf (zero 8 MB copy).
         let target_width = PREVIEW_WIDTH.min(width);
         let target_height = ((height as u64 * target_width as u64 / width as u64) as u32).max(1);
-        let small = downscale_bgra(&data, width, height, target_width, target_height);
+        downscale_bgra_into(
+            raw,
+            width,
+            height,
+            row_pitch,
+            target_width,
+            target_height,
+            &mut self.downscale_buf,
+        );
 
-        {
+        let seq = {
             let mut slot = self.flags.frames.lock().unwrap_or_else(|e| e.into_inner());
             slot.width = target_width;
             slot.height = target_height;
-            slot.pixels = small;
+            std::mem::swap(&mut slot.pixels, &mut self.downscale_buf);
             slot.seq = slot.seq.wrapping_add(1);
+            slot.seq
+        };
+        if seq == 1 || seq % 60 == 0 {
             log(&format!(
-                "preview frame seq={} {}x{} (source {width}x{height})",
-                slot.seq, target_width, target_height
+                "preview frame seq={seq} {target_width}x{target_height} (source {width}x{height})"
             ));
         }
         self.last = Some(std::time::Instant::now());
@@ -205,36 +216,100 @@ impl GraphicsCaptureApiHandler for WgcCapture {
     }
 }
 
-/// Box-filter BGRA downscale (keeps the source aspect; the caller fits it).
-fn downscale_bgra(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Vec<u8> {
-    let mut out = vec![0u8; (dw as usize) * (dh as usize) * 4];
-    for dy in 0..dh {
-        let y0 = (dy as u64 * sh as u64 / dh as u64) as u32;
-        let y1 = (((dy + 1) as u64 * sh as u64 / dh as u64) as u32).max(y0 + 1).min(sh);
-        for dx in 0..dw {
-            let x0 = (dx as u64 * sw as u64 / dw as u64) as u32;
-            let x1 = (((dx + 1) as u64 * sw as u64 / dw as u64) as u32).max(x0 + 1).min(sw);
-            let mut sums = [0u64; 3];
-            let mut count = 0u64;
+/// Box-filter BGRA downscale directly from pitched source into reusable `out` buffer.
+fn downscale_bgra_into(
+    src: &[u8],
+    sw: u32,
+    sh: u32,
+    src_stride: usize,
+    dw: u32,
+    dh: u32,
+    out: &mut Vec<u8>,
+) {
+    let needed = (dw as usize) * (dh as usize) * 4;
+    out.resize(needed, 0);
+
+    // Fast path for exact 4x downscale (e.g. 1920x1080 -> 480x270): branchless shift >> 4.
+    if sw == dw * 4 && sh == dh * 4 {
+        let dw_u = dw as usize;
+        let dh_u = dh as usize;
+        for dy in 0..dh_u {
+            let r0 = (dy * 4) * src_stride;
+            let r1 = r0 + src_stride;
+            let r2 = r1 + src_stride;
+            let r3 = r2 + src_stride;
+            let dst_row = dy * dw_u * 4;
+            for dx in 0..dw_u {
+                let xoff = dx * 16;
+                let mut b = 0u32;
+                let mut g = 0u32;
+                let mut r = 0u32;
+                for row_base in [r0 + xoff, r1 + xoff, r2 + xoff, r3 + xoff] {
+                    let s = &src[row_base..row_base + 16];
+                    b += s[0] as u32 + s[4] as u32 + s[8] as u32 + s[12] as u32;
+                    g += s[1] as u32 + s[5] as u32 + s[9] as u32 + s[13] as u32;
+                    r += s[2] as u32 + s[6] as u32 + s[10] as u32 + s[14] as u32;
+                }
+                let o = dst_row + dx * 4;
+                out[o] = (b >> 4) as u8;
+                out[o + 1] = (g >> 4) as u8;
+                out[o + 2] = (r >> 4) as u8;
+                out[o + 3] = 0xff;
+            }
+        }
+        return;
+    }
+
+    let dw_u = dw as usize;
+    let dh_u = dh as usize;
+    let mut x_ranges = [(0usize, 0usize); 512];
+    let use_lut = dw_u <= x_ranges.len();
+    if use_lut {
+        for dx in 0..dw_u {
+            let x0 = (dx as u64 * sw as u64 / dw as u64) as usize;
+            let x1 = (((dx + 1) as u64 * sw as u64 / dw as u64) as usize)
+                .max(x0 + 1)
+                .min(sw as usize);
+            x_ranges[dx] = (x0, x1);
+        }
+    }
+    for dy in 0..dh_u {
+        let y0 = (dy as u64 * sh as u64 / dh as u64) as usize;
+        let y1 = (((dy + 1) as u64 * sh as u64 / dh as u64) as usize)
+            .max(y0 + 1)
+            .min(sh as usize);
+        let hcnt = (y1 - y0) as u32;
+        let dst_row = dy * dw_u * 4;
+        for dx in 0..dw_u {
+            let (x0, x1) = if use_lut {
+                x_ranges[dx]
+            } else {
+                let a = (dx as u64 * sw as u64 / dw as u64) as usize;
+                let b = (((dx + 1) as u64 * sw as u64 / dw as u64) as usize)
+                    .max(a + 1)
+                    .min(sw as usize);
+                (a, b)
+            };
+            let count = (hcnt * (x1 - x0) as u32).max(1);
+            let mut b = 0u32;
+            let mut g = 0u32;
+            let mut r = 0u32;
             for y in y0..y1 {
-                let row = (y as usize) * (sw as usize) * 4;
+                let row = y * src_stride;
                 for x in x0..x1 {
-                    let p = row + (x as usize) * 4;
-                    sums[0] += src[p] as u64;
-                    sums[1] += src[p + 1] as u64;
-                    sums[2] += src[p + 2] as u64;
-                    count += 1;
+                    let p = row + x * 4;
+                    b += src[p] as u32;
+                    g += src[p + 1] as u32;
+                    r += src[p + 2] as u32;
                 }
             }
-            let o = ((dy as usize) * (dw as usize) + dx as usize) * 4;
-            let n = count.max(1);
-            out[o] = (sums[0] / n) as u8;
-            out[o + 1] = (sums[1] / n) as u8;
-            out[o + 2] = (sums[2] / n) as u8;
+            let o = dst_row + dx * 4;
+            out[o] = (b / count) as u8;
+            out[o + 1] = (g / count) as u8;
+            out[o + 2] = (r / count) as u8;
             out[o + 3] = 0xff;
         }
     }
-    out
 }
 
 fn start_wgc(

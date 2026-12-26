@@ -55,18 +55,24 @@ local FLOOR_BAND_ROI, FLOOR_CLEAR_MIN_AREA, clear_badge_mask, get_floor
 FLOOR_BAND_ROI = py.tup(760, 495, 1860, 590)
 FLOOR_CLEAR_MIN_AREA = 300
 clear_badge_mask = function(roi_rgb)
-    return nil
+    return { r_min = 190, rg_diff_min = 60, g_max = 255, b_max = 255, close_size = 3, close_iter = 2 }
 end
 get_floor = function(previous_floor, setting_assets)
 local clear_regions, current_floor, setting_button
     do
         local __args_check = py.pack(previous_floor, setting_assets)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["previous_floor"] ~= nil then previous_floor = __a["previous_floor"] end
-                if __a["setting_assets"] ~= nil then setting_assets = __a["setting_assets"] end
+                __kw_tbl = __a
+                if previous_floor == __a then previous_floor = nil end
+                if setting_assets == __a then setting_assets = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["previous_floor"] ~= nil then previous_floor = __kw_tbl["previous_floor"] end
+            if __kw_tbl["setting_assets"] ~= nil then setting_assets = __kw_tbl["setting_assets"] end
         end
     end
     if previous_floor == nil then previous_floor = 0 end

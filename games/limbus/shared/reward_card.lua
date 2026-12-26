@@ -61,11 +61,16 @@ get_reward_card = function(model)
 local card, claim_retry_at, confirm_position, loop_count, reward_card, select_reward, state
     do
         local __args_check = py.pack(model)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["model"] ~= nil then model = __a["model"] end
+                __kw_tbl = __a
+                if model == __a then model = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["model"] ~= nil then model = __kw_tbl["model"] end
         end
     end
     if model == nil then model = 0 end

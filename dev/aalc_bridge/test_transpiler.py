@@ -339,8 +339,24 @@ test('Shop:in_shop ignore_shop exits immediately', function()
     local cdef = _G.__CFG_MOD_REF
     local ts = cdef.make_team_setting({ ignore_shop = { true, false, false, false, false } })
     local sh = py.get_mod('in_shop').Shop.new(ts)
-    -- monkeypatch mouse_click_blank / click_element via Auto._rpc mock (returns clicked=false)
+    local queried_legend = false
+    local clicked_shop_action = false
+    _G.__RPC_RESP = function(op, a)
+        if op == 'find_element' and a.target == 'mirror/road_in_mir/legend_assets.png' then
+            queried_legend = true
+            return { found = true, x = 100, y = 100 }
+        end
+        if op == 'click_element' and type(a.target) == 'string' then
+            if a.target:find('heal_sinner', 1, true) or a.target:find('sell', 1, true) or a.target:find('buy', 1, true) then
+                clicked_shop_action = true
+            end
+        end
+        return { ok = true }
+    end
     sh:in_shop(1)
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+    assert(queried_legend == true, 'expected leave-shop loop to check legend_assets.png')
+    assert(clicked_shop_action == false, 'ignored shop must not run heal/sell/buy actions')
 end)
 
 test('try/except self.RestartGame & error control flow', function()
@@ -364,23 +380,49 @@ test('Mirror init, _time_call, _enter_hard_mode_if_needed', function()
     local mm = py.get_mod('mirror')
     local ts = _G.__CFG_MOD_REF.make_team_setting({ normal_to_hard_floor = 3 })
     local m = mm.Mirror.new(ts, 2)
-    local r, dt = m:_time_call(function(a) return a end, 42)
-    assert(r == 42 and type(dt) == 'number')
+    local res = m:_time_call(function(a) return a end, 42)
+    assert(py.sub(res, 0) == 42 and type(py.sub(res, 1)) == 'number')
     m.floor = 4
     m:_enter_hard_mode_if_needed()
     assert(m.hard_mode == true)
     m:_log_floor_time(m.start_time + 60, 4)
 end)
 
-test('get_current_enkephalin via ocr_rec_text mock', function()
+test('get_current_enkephalin via get_text_from_screenshot det+rec schedule', function()
     _G.__RPC_RESP = function(op, a)
         if op == 'get_bbox' then return { found = true, bbox = {10, 20, 110, 60} } end
-        if op == 'ocr_rec_text' then return { text = '37/135' } end
+        if op == 'get_text_from_screenshot' then return { items = { '37/135' } } end
         if op == 'screenshot' or op == 'width' then return { ok = true, w = 2560, h = 1440 } end
         return { ok = true }
     end
     local v = py.get_mod('make_enkephalin_module').get_current_enkephalin()
     assert(v == 37, 'expected 37 got ' .. tostring(v))
+
+    -- Verify th==150 rejects multi-token without slash
+    _G.__RPC_RESP = function(op, a)
+        if op == 'get_bbox' then return { found = true, bbox = {10, 20, 110, 60} } end
+        if op == 'get_text_from_screenshot' then
+            if a.threshold == 150 then return { items = { '42', '135' } } end
+            return { items = {} }
+        end
+        if op == 'screenshot' or op == 'width' then return { ok = true, w = 2560, h = 1440 } end
+        return { ok = true }
+    end
+    local v_rej = py.get_mod('make_enkephalin_module').get_current_enkephalin()
+    assert(v_rej == nil, 'expected nil for multi-token without slash, got ' .. tostring(v_rej))
+
+    -- Verify th==150 accepts single-token integer
+    _G.__RPC_RESP = function(op, a)
+        if op == 'get_bbox' then return { found = true, bbox = {10, 20, 110, 60} } end
+        if op == 'get_text_from_screenshot' then
+            if a.threshold == 150 then return { items = { '42' } } end
+            return { items = {} }
+        end
+        if op == 'screenshot' or op == 'width' then return { ok = true, w = 2560, h = 1440 } end
+        return { ok = true }
+    end
+    local v_ok = py.get_mod('make_enkephalin_module').get_current_enkephalin()
+    assert(v_ok == 42, 'expected 42 for single-token at th=150, got ' .. tostring(v_ok))
     _G.__RPC_RESP = function(op, a) return { ok = true } end
 end)
 
@@ -415,6 +457,171 @@ test('identify_nodes from Zig {cls,x,y} objects', function()
     local nodes = py.get_mod('search_road').identify_nodes(100)
     assert(nodes ~= nil and #nodes == 2)
     assert(nodes[1][1] == 'battle' and nodes[1][2][1] == 900)
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+end)
+
+test('shallow copy preserves Node identity', function()
+    local obj = { id = 7 }
+    local src = { obj }
+    local cp = py.copy(src)
+    assert(cp[1] == obj, 'py.copy must be shallow')
+    cp[2] = { id = 8 }
+    assert(#src == 1 and #cp == 2)
+end)
+
+test('dict.get sort key & stable sort', function()
+    local d = py.dict({ a = 3, b = 1, c = 2 })
+    assert(d.get('b') == 1 and d.get('z', 99) == 99)
+    assert(py.mcall(d, 'get', py.pack('b')) == 1)
+    local s = py.sorted({ 'a', 'b', 'c' }, d.get, false)
+    eq(s, { 'b', 'c', 'a' })
+    local items = { { 'k1', 1 }, { 'k2', 2 }, { 'k3', 1 }, { 'k4', 2 } }
+    local st = py.sorted(items, function(x) return x[2] end, false)
+    assert(st[1][1] == 'k1' and st[2][1] == 'k3' and st[3][1] == 'k2' and st[4][1] == 'k4')
+end)
+
+test('hard mode merges normal and hard theme packs', function()
+    local cdef = _G.__CFG_MOD_REF
+    cdef.theme_list._cache = {}
+    local merged = cdef.theme_list.get_effective_theme_pack_list(true, 'zh_cn', 1, false)
+    assert(merged['地狱鸡'] ~= nil, 'missing normal pack in hard mode')
+    assert(merged['凤皇'] ~= nil, 'missing hard pack in hard mode')
+
+    -- Verify RPC path using exact Zig getThemePackConfigOp schema
+    cdef.theme_list._cache = {}
+    cdef.theme_list.preferred_thresholds = 0
+    _G.__RPC_RESP = function(op, a)
+        if op == 'get_theme_pack_config' then
+            return {
+                ok = true,
+                preferred_thresholds = 2,
+                theme_pack_list_cn = { { '地狱鸡', 1 }, { '遗忘', 0 } },
+                theme_pack_list_hard_cn = { { '凤皇', 10 } },
+                theme_pack_list = { { 'chick', 1 } },
+                theme_pack_list_hard = { { 'Theb', 10 } },
+            }
+        end
+        return { ok = true }
+    end
+    local remote_merged = cdef.theme_list.get_effective_theme_pack_list(true, 'zh_cn', 2, true)
+    assert(cdef.theme_list.preferred_thresholds == 2, 'preferred_thresholds not synced from RPC')
+    assert(remote_merged['地狱鸡'] == 1 and remote_merged['遗忘'] == 0 and remote_merged['凤皇'] == 10, 'remote hard merge failed')
+    local ord = remote_merged.__order
+    assert(ord and ord[1] == '地狱鸡' and ord[2] == '遗忘' and ord[3] == '凤皇', 'insertion order not preserved')
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+    cdef.theme_list._cache = {}
+    cdef.theme_list.preferred_thresholds = 0
+end)
+
+test('format_text_result returns list for plain hit', function()
+    _G.__RPC_RESP = function(op, a)
+        if op == 'find_text' then return { found = true, x = 123, y = 456 } end
+        return { ok = true }
+    end
+    local r = Auto.find_text_element({ target = 'skip' })
+    assert(py.isinstance(r, 'list') == true, 'expected list for White Gossypium compatibility')
+    assert(py.sub(r, 0) == 123 and py.sub(r, 1) == 456)
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+end)
+
+test('mouse_drag_link forwards 2D points & drag_ms', function()
+    _G.__RPC_CALLS = {}
+    Auto.mouse_drag_link({ position = { { 10, 20 }, { 30, 40 } }, drag_time = 0.25 })
+    local last = _G.__RPC_CALLS[#_G.__RPC_CALLS]
+    assert(last.op == 'mouse_drag_link')
+    assert(#last.args.points == 2 and last.args.points[2][1] == 30)
+    assert(last.args.drag_ms == 250, 'expected drag_ms=250 got ' .. tostring(last.args.drag_ms))
+end)
+
+test('EventHandling._click_first_hit passes 2D coordinate', function()
+    local eh = py.get_mod('event_handling').EventHandling.new()
+    _G.__RPC_CALLS = {}
+    _G.__RPC_RESP = function(op, a)
+        if op == 'find_element' then return { found = true, x = 222, y = 333 } end
+        return { ok = true, clicked = true }
+    end
+    local ok = eh:_click_first_hit({ 'event/high.png' }, 100.0)
+    assert(ok == true)
+    local found_click = false
+    for _, c in ipairs(_G.__RPC_CALLS) do
+        if c.op == 'mouse_action_with_pos' and c.args.x == 222 and c.args.y == 333 then found_click = true end
+    end
+    assert(found_click, 'expected mouse_action_with_pos(222, 333)')
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+end)
+
+test('cancellation not swallowed by exc_match', function()
+    assert(py.is_cancel_err('__neo_cancelled__') == true)
+    assert(py.is_cancel_err('flow lua: cancelled') == true)
+    assert(py.exc_match('__neo_cancelled__', { 'Exception' }) == false)
+    assert(py.exc_match('flow lua: cancelled', {}) == false)
+    assert(py.exc_match('ValueError: bad', { 'ValueError' }) == true)
+end)
+
+test('check_hard_mirror_time 0-arg KST Thu 05:00 & get_day_of_week UTC+9', function()
+    local saved_wall = Auto.wall_s
+    -- 2026-01-01 00:00:00 UTC is Thursday 09:00 KST (weekday 4)
+    local thu_09_kst = 1767225600
+    Auto.wall_s = function() return thu_09_kst end
+    assert(py.get_day_of_week() == 4, 'expected Thursday=4 got ' .. tostring(py.get_day_of_week()))
+    -- Wed 20:00 UTC (Thu 05:00 KST) is the reset boundary
+    local prev_last = cfg.last_auto_change
+    cfg.last_auto_change = thu_09_kst - 2 * 86400 -- Tuesday
+    assert(py.check_hard_mirror_time() == true)
+    cfg.last_auto_change = thu_09_kst - 3600 -- Thu 08:00 KST (same reset week)
+    assert(py.check_hard_mirror_time() == false)
+    cfg.last_auto_change = prev_last
+    Auto.wall_s = saved_wall
+end)
+
+test('strict py.sub(nil,0), py.int(bad), py.eq bool/tuple', function()
+    local ok1, err1 = pcall(function() py.sub(nil, 0) end)
+    assert(not ok1 and tostring(err1):find('TypeError', 1, true), 'expected TypeError got ' .. tostring(err1))
+    local ok2, err2 = pcall(function() py.int('abc') end)
+    assert(not ok2 and tostring(err2):find('ValueError', 1, true), 'expected ValueError got ' .. tostring(err2))
+    assert(py.eq(true, 1) == true and py.eq(false, 0) == true)
+    assert(py.eq(py.tup(1, 2), { 1, 2 }) == false)
+end)
+
+test('judgment_event_handling returns false when title missing', function()
+    local eh = py.get_mod('event_handling').EventHandling.new()
+    _G.__RPC_RESP = function(op, a)
+        if op == 'find_language_text' then
+            if a.zh and type(a.zh) == 'table' and a.zh[1] == '判定阈值' then return { found = true, x = 100, y = 100 } end
+            return { found = false }
+        end
+        if op == 'find_element' then return { found = true, x = 500, y = 500 } end
+        return { ok = true }
+    end
+    assert(eh:judgment_event_handling() == false)
+    _G.__RPC_RESP = function(op, a) return { ok = true } end
+end)
+
+test('claim_pending_rewards respects save_rewards', function()
+    local mm = py.get_mod('mirror')
+    local ts = _G.__CFG_MOD_REF.make_team_setting({})
+    local m = mm.Mirror.new(ts, 1)
+    local prev = cfg.save_rewards
+    cfg.save_rewards = true
+    assert(m:claim_pending_rewards() == false)
+    cfg.save_rewards = prev
+end)
+
+test('deal_with_spills clicks only sinners with order > max', function()
+    local clicked = {}
+    _G.__RPC_RESP = function(op, a)
+        if op == 'get_bbox' then return { found = true, bbox = { 100, 300, 300, 380 } } end
+        if op == 'get_text_from_screenshot' then
+            if a.threshold == 35 then return { items = { '7/6' } } end
+            if a.my_crop and a.my_crop[1] < 200 then return { items = { '3' } } end
+            return { items = { '7' } }
+        end
+        if op == 'find_element' then return { found = true, items = { { 150, 500 }, { 450, 500 } } } end
+        if op == 'mouse_click' then clicked[#clicked + 1] = { a.x, a.y }; return { ok = true } end
+        return { ok = true }
+    end
+    py.get_mod('team_formation').deal_with_spills()
+    assert(#clicked == 1 and clicked[1][1] == 450, 'expected only sinner 7 at x=450 clicked, got ' .. #clicked)
     _G.__RPC_RESP = function(op, a) return { ok = true } end
 end)
 
@@ -501,6 +708,19 @@ def main() -> int:
     except Exception as e:
         print("[require graph] FAILED:", e)
         syn_fail.append(str(e))
+
+    # Check transpiled battle.lua invariants for nested custom_tune inside try:
+    battle_src = open(os.path.join(SD, "battle.lua"), encoding="utf-8").read()
+    ct_idx = battle_src.find("custom_tune = function(")
+    if ct_idx < 0:
+        syn_fail.append("battle.lua: missing custom_tune")
+    else:
+        ct_body = battle_src[ct_idx:ct_idx + 1200]
+        if "py.__make_ret" in ct_body:
+            syn_fail.append("battle.lua: custom_tune leaked py.__make_ret from enclosing try")
+        import re as _re
+        if not _re.search(r"\blocal\b[^\n]*\bcustom_tune\b", battle_src[:ct_idx]):
+            syn_fail.append("battle.lua: custom_tune not declared local")
 
     # 3. Runtime tests inside sandboxed flow_lua VM
     vm = FlowVM(make_bootstrap())

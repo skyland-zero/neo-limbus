@@ -23,7 +23,7 @@ fn cancelThread(io: std.Io, token: *automation.context.CancelToken, seconds: f64
 }
 
 pub fn main(init: std.process.Init) !void {
-    const alloc = std.heap.page_allocator;
+    const alloc = std.heap.smp_allocator;
     const io = init.io;
     const args = try init.minimal.args.toSlice(alloc);
     var a = SmokeArgs{};

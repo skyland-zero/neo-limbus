@@ -73,11 +73,16 @@ back_init_menu = function(allow_restart)
 local loop_count, msg, now_time, recovery_started_at, recovery_timeout, seoul_tz, time_remaining, today_10am, today_12pm, total_seconds
     do
         local __args_check = py.pack(allow_restart)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["allow_restart"] ~= nil then allow_restart = __a["allow_restart"] end
+                __kw_tbl = __a
+                if allow_restart == __a then allow_restart = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["allow_restart"] ~= nil then allow_restart = __kw_tbl["allow_restart"] end
         end
     end
     if allow_restart == nil then allow_restart = true end
@@ -99,8 +104,8 @@ while py.truthy(true) do
             local kill_game = py.lazy('retry', 'kill_game')
             local restart_game = py.lazy('retry', 'restart_game')
             do local _ = py.log_level("error", ("返回主界面等待超过" .. py.str(recovery_timeout) .. "秒，尝试重启游戏"), nil) end
-            do local _ = __req_mod_retry.kill_game() end
-            do local _ = __req_mod_retry.restart_game() end
+            do local _ = kill_game() end
+            do local _ = restart_game() end
             recovery_started_at = monotonic()
             loop_count = LOOP_COUNT
             Auto.set_model("clam")
@@ -123,7 +128,7 @@ while py.truthy(true) do
             local kill_game = py.lazy('retry', 'kill_game')
             local restart_game = py.lazy('retry', 'restart_game')
             local get_day_of_week = py.get_day_of_week
-            do local _ = __req_mod_retry.kill_game() end
+            do local _ = kill_game() end
             if py.truthy((py.eq(py.get_day_of_week(), 4))) then
                 seoul_tz = nil
                 now_time = py.datetime.now(seoul_tz)
@@ -141,7 +146,7 @@ while py.truthy(true) do
                 do local _ = py.log_level("warn", "检测到维护提示且本次调用禁用内部重启，返回失败", nil) end
                 return false
             end
-            do local _ = __req_mod_retry.restart_game() end
+            do local _ = restart_game() end
             recovery_started_at = monotonic()
             loop_count = LOOP_COUNT
             break
@@ -175,7 +180,10 @@ while py.truthy(true) do
         if (py.truthy(Auto.click_element({ "home/back_assets.png" }, {  })) or py.truthy(Auto.click_element({ "home/back2_assets.png" }, {  }))) then
             break
         end
-        if py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then
+        if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  })) or py.truthy(Auto.click_element({ "battle/normal_give_up_assets.png" }, {  })) then
+            break
+        end
+        if (not py.truthy(Auto.find_element({ "home/drive_assets.png" }, {  }))) and (not py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) and py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then
             do local _ = Auto.sleep(1) end
             do local _ = Auto.click_element({ "battle/give_up_assets.png" }, { take_screenshot = true }) end
             do local _ = Auto.click_element({ "battle/normal_give_up_assets.png" }, {  }) end

@@ -79,11 +79,16 @@ Shop.__init__ = function(self, team_setting)
 local system
     do
         local __args_check = py.pack(team_setting)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["team_setting"] ~= nil then team_setting = __a["team_setting"] end
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
         end
     end
 self.system = py.sub(py_const.all_systems, team_setting.team_system)
@@ -185,13 +190,20 @@ local _, buy_chance, commodity, complete_count, gift, keyword_refresh_count, my_
 sort_points = function(points, complete, threshold)
     do
         local __args_check = py.pack(points, complete, threshold)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["points"] ~= nil then points = __a["points"] end
-                if __a["complete"] ~= nil then complete = __a["complete"] end
-                if __a["threshold"] ~= nil then threshold = __a["threshold"] end
+                __kw_tbl = __a
+                if points == __a then points = nil end
+                if complete == __a then complete = nil end
+                if threshold == __a then threshold = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
+            if __kw_tbl["complete"] ~= nil then complete = __kw_tbl["complete"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
         end
     end
     if complete == nil then complete = 0 end
@@ -204,11 +216,16 @@ re_sort_points = function(points)
 local coins_point, col, commodity_every_line, first_grid_x, new_points, new_x, new_y, orig_x, orig_y, p, scale, step
     do
         local __args_check = py.pack(points)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["points"] ~= nil then points = __a["points"] end
+                __kw_tbl = __a
+                if points == __a then points = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
         end
     end
 commodity_every_line = 4
@@ -519,13 +536,20 @@ processing_coordinates = function(my_gift_list, coordinates, threshold)
 local position
     do
         local __args_check = py.pack(my_gift_list, coordinates, threshold)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["my_gift_list"] ~= nil then my_gift_list = __a["my_gift_list"] end
-                if __a["coordinates"] ~= nil then coordinates = __a["coordinates"] end
-                if __a["threshold"] ~= nil then threshold = __a["threshold"] end
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
         end
     end
     if threshold == nil then threshold = 50 end
@@ -712,13 +736,20 @@ protect_coordinates = function(my_gift_list, coordinates, threshold)
 local position
     do
         local __args_check = py.pack(my_gift_list, coordinates, threshold)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["my_gift_list"] ~= nil then my_gift_list = __a["my_gift_list"] end
-                if __a["coordinates"] ~= nil then coordinates = __a["coordinates"] end
-                if __a["threshold"] ~= nil then threshold = __a["threshold"] end
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
         end
     end
     if threshold == nil then threshold = 50 end
@@ -738,11 +769,16 @@ processing_coordinates = function(my_gift_list)
 local coord, items, sorted_list, unique_list, x
     do
         local __args_check = py.pack(my_gift_list)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["my_gift_list"] ~= nil then my_gift_list = __a["my_gift_list"] end
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
         end
     end
 sorted_list = py.sorted(my_gift_list, (function(x) return py.tup(py.sub(x, 1), py.sub(x, 0)) end), false)
@@ -879,6 +915,7 @@ end)())) end
                                 end
                             end
                             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                if py.is_cancel_err(__err) then error(__err, 0) end
                                 if py.exc_match(__err, {"IndexError"}) then
                                     msg = ("饰品舍弃列表已经没有第" .. py.str(py.add(sequence, 1)) .. "项了")
                                     do local _ = py.log_level("debug", msg, nil) end
@@ -1107,13 +1144,20 @@ scale = (py.num(cfg.set_win_size) / py.num(1440))
 protect_coordinates = function(my_gift, coordinates, threshold)
     do
         local __args_check = py.pack(my_gift, coordinates, threshold)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["my_gift"] ~= nil then my_gift = __a["my_gift"] end
-                if __a["coordinates"] ~= nil then coordinates = __a["coordinates"] end
-                if __a["threshold"] ~= nil then threshold = __a["threshold"] end
+                __kw_tbl = __a
+                if my_gift == __a then my_gift = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift"] ~= nil then my_gift = __kw_tbl["my_gift"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
         end
     end
     if threshold == nil then threshold = 50 end
@@ -1396,12 +1440,18 @@ _filter_enhance_gift_scan_points = function(points, screen_size)
 local bottom, height, left, point, right, top, width
     do
         local __args_check = py.pack(points, screen_size)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["points"] ~= nil then points = __a["points"] end
-                if __a["screen_size"] ~= nil then screen_size = __a["screen_size"] end
+                __kw_tbl = __a
+                if points == __a then points = nil end
+                if screen_size == __a then screen_size = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
+            if __kw_tbl["screen_size"] ~= nil then screen_size = __kw_tbl["screen_size"] end
         end
     end
 if ((not py.truthy(points)) or (not py.truthy(screen_size))) then
@@ -1432,11 +1482,16 @@ check_enhanced = function(pos)
 local p
     do
         local __args_check = py.pack(pos)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["pos"] ~= nil then pos = __a["pos"] end
+                __kw_tbl = __a
+                if pos == __a then pos = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["pos"] ~= nil then pos = __kw_tbl["pos"] end
         end
     end
 local __brk_44 = false
@@ -1669,11 +1724,16 @@ Shop.id_skill_replacement = function(self, image_path)
 local bbox, i, module_position, my_scale, sinner_en, sinner_nums, sinner_zh
     do
         local __args_check = py.pack(image_path)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["image_path"] ~= nil then image_path = __a["image_path"] end
+                __kw_tbl = __a
+                if image_path == __a then image_path = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["image_path"] ~= nil then image_path = __kw_tbl["image_path"] end
         end
     end
 if py.truthy((function() module_position = Auto.find_element({ image_path }, {  }); return module_position end)()) then
@@ -1709,11 +1769,16 @@ Shop.selected_id_skill_replacement = function(self, image_path)
 local i, my_scale, sinner_indices, sinner_nums, sinner_x, sinner_y, x
     do
         local __args_check = py.pack(image_path)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["image_path"] ~= nil then image_path = __a["image_path"] end
+                __kw_tbl = __a
+                if image_path == __a then image_path = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["image_path"] ~= nil then image_path = __kw_tbl["image_path"] end
         end
     end
 my_scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -1788,11 +1853,16 @@ Shop.in_shop = function(self, layer)
 local buy, enhance, fuse, heal, loop_count, msg, sell, skill
     do
         local __args_check = py.pack(layer)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["layer"] ~= nil then layer = __a["layer"] end
+                __kw_tbl = __a
+                if layer == __a then layer = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["layer"] ~= nil then layer = __kw_tbl["layer"] end
         end
     end
 heal = false
@@ -1812,10 +1882,10 @@ do
                     msg = ("第" .. py.str(layer) .. "楼层商店被忽略")
                     do local _ = py.log_level("info", msg, nil) end
                     __brk_51 = true
-                    return py.__make_brk()
+                    break
                 end
                 if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
-                    return py.__make_cont()
+                    break
                 end
                 do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
                 do local _ = Auto.click_element({ "mirror/shop/return_assets.png" }, {  }) end
@@ -1823,7 +1893,7 @@ do
                 if (py.truthy(self.skill_replacement) and py.truthy(((skill == false)))) then
                     do local _ = py.mcall(self, "replacement_skill", py.pack()) end
                     skill = true
-                    return py.__make_cont()
+                    break
                 end
                 if py.truthy(((heal == false))) then
                     if py.truthy(self.do_not_heal) then
@@ -1831,7 +1901,7 @@ do
                     else
                         do local _ = py.mcall(self, "heal_sinner", py.pack()) end
                         heal = true
-                        return py.__make_cont()
+                        break
                     end
                 end
                 if py.truthy(((sell == false))) then
@@ -1842,7 +1912,7 @@ do
                             do local _ = py.mcall(self, "sell_gifts", py.pack()) end
                         end
                         sell = true
-                        return py.__make_cont()
+                        break
                     end
                 end
                 if py.truthy(((buy == false))) then
@@ -1851,7 +1921,7 @@ do
                     else
                         do local _ = py.mcall(self, "buy_gifts", py.pack()) end
                         buy = true
-                        return py.__make_cont()
+                        break
                     end
                 end
                 if py.truthy(((fuse == false))) then
@@ -1862,7 +1932,7 @@ do
                             do local _ = py.mcall(self, "fuse_gift", py.pack()) end
                         end
                         fuse = true
-                        return py.__make_cont()
+                        break
                     end
                 end
                 if py.truthy(((enhance == false))) then
@@ -1873,11 +1943,11 @@ do
                     else
                         do local _ = py.mcall(self, "enhance_gifts", py.pack()) end
                         enhance = true
-                        return py.__make_cont()
+                        break
                     end
                 end
                 __brk_51 = true
-                return py.__make_brk()
+                break
             until true
             if __brk_51 then break end
         end
@@ -1889,24 +1959,24 @@ do
             local __cont_52 = false
             repeat
                 if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
-                    return py.__make_cont()
+                    break
                 end
                 if py.truthy(((__req_mod_retry.retry() == false))) then
                     error('RestartGame', 0)
                 end
                 if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
                     __brk_52 = true
-                    return py.__make_brk()
+                    break
                 end
                 if py.truthy(Auto.click_element({ "mirror/shop/leave_shop_confirm_assets.png" }, {  })) then
-                    return py.__make_cont()
+                    break
                 end
                 if py.truthy(Auto.click_element({ "mirror/shop/leave_assets.png" }, {  })) then
                     do local _ = Auto.sleep(1) end
-                    return py.__make_cont()
+                    break
                 end
                 if py.truthy(Auto.click_element({ "mirror/shop/heal_sinner/heal_sinner_return_assets.png" }, {  })) then
-                    return py.__make_cont()
+                    break
                 end
                 loop_count = py.minus(loop_count, 1)
                 if py.truthy((py.lt(loop_count, 20))) then
@@ -1920,7 +1990,7 @@ do
                     do local _ = py.log_level("error", "无法退出商店,尝试回到初始界面", nil) end
                     do local _ = __req_mod_back_init_menu.back_init_menu() end
                     __brk_52 = true
-                    return py.__make_brk()
+                    break
                 end
             until true
             if __brk_52 then break end
@@ -1943,6 +2013,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if py.exc_match(__err, {"RestartGame"}) then
             do local _ = py.log_level("error", "执行商店操作期间出现错误，尝试重启游戏", nil) end
             return
@@ -1959,11 +2030,16 @@ Shop._get_cost = function(self, in_heal)
 local _MONEY_OCR_TRANSLATION, money_bbox, my_money, my_remaining_money, parsed_money, scaled_money, _extract_money_from_ocr_texts, _retry_money_ocr_with_scaled_crop
     do
         local __args_check = py.pack(in_heal)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["in_heal"] ~= nil then in_heal = __a["in_heal"] end
+                __kw_tbl = __a
+                if in_heal == __a then in_heal = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["in_heal"] ~= nil then in_heal = __kw_tbl["in_heal"] end
         end
     end
     if in_heal == nil then in_heal = false end
@@ -1972,11 +2048,16 @@ _extract_money_from_ocr_texts = function(texts)
 local cleaned_texts, normalized, text
     do
         local __args_check = py.pack(texts)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["texts"] ~= nil then texts = __a["texts"] end
+                __kw_tbl = __a
+                if texts == __a then texts = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["texts"] ~= nil then texts = __kw_tbl["texts"] end
         end
     end
 if (not py.truthy(texts)) then
@@ -2018,12 +2099,18 @@ _retry_money_ocr_with_scaled_crop = function(money_bbox, scale)
 local crop, enlarged, height, resampling, result, width
     do
         local __args_check = py.pack(money_bbox, scale)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["money_bbox"] ~= nil then money_bbox = __a["money_bbox"] end
-                if __a["scale"] ~= nil then scale = __a["scale"] end
+                __kw_tbl = __a
+                if money_bbox == __a then money_bbox = nil end
+                if scale == __a then scale = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["money_bbox"] ~= nil then money_bbox = __kw_tbl["money_bbox"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
         end
     end
     if scale == nil then scale = 2 end
@@ -2060,6 +2147,7 @@ do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if py.exc_match(__err, {"AttributeError"}) then
                     resampling = __SKIP_TBL__.BICUBIC
                 else
@@ -2093,6 +2181,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             do local _ = py.log_level("debug", "OCR 放大裁剪识别失败", nil) end
             return {}
@@ -2154,6 +2243,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             local e = tostring(__err)
             do local _ = py.log_level("error", ("获取剩余金钱失败：" .. py.str(e)), nil) end

@@ -91,11 +91,16 @@ _terminate_game_processes = function(grace)
 local deadline, lingering, proc, procs
     do
         local __args_check = py.pack(grace)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["grace"] ~= nil then grace = __a["grace"] end
+                __kw_tbl = __a
+                if grace == __a then grace = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["grace"] ~= nil then grace = __kw_tbl["grace"] end
         end
     end
     if grace == nil then grace = 10.0 end
@@ -129,6 +134,7 @@ for _, proc in ipairs(py.iter_list(procs)) do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
                     break
                 else
@@ -180,6 +186,7 @@ for _, proc in ipairs(py.iter_list(lingering)) do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
                     break
                 else
@@ -228,6 +235,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if py.exc_match(__err, {"TypeError", "ValueError", "OverflowError"}) then
             return DEFAULT_TASK_STALL_TIMEOUT
         else
@@ -244,13 +252,20 @@ check_times = function(start_time, timeout, logs)
 local now_time
     do
         local __args_check = py.pack(start_time, timeout, logs)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["start_time"] ~= nil then start_time = __a["start_time"] end
-                if __a["timeout"] ~= nil then timeout = __a["timeout"] end
-                if __a["logs"] ~= nil then logs = __a["logs"] end
+                __kw_tbl = __a
+                if start_time == __a then start_time = nil end
+                if timeout == __a then timeout = nil end
+                if logs == __a then logs = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_time"] ~= nil then start_time = __kw_tbl["start_time"] end
+            if __kw_tbl["timeout"] ~= nil then timeout = __kw_tbl["timeout"] end
+            if __kw_tbl["logs"] ~= nil then logs = __kw_tbl["logs"] end
         end
     end
     if timeout == nil then timeout = nil end
@@ -277,7 +292,7 @@ local is_windows, position, saved_hwnd, start_time
 start_time = Auto.now_s()
 is_windows = (not py.truthy(cfg.simulator))
 if py.truthy(is_windows) then
-    saved_hwnd = __SKIP_TBL__.handle.hwnd
+    saved_hwnd = Auto.get_hwnd()
 end
 local __brk_4 = false
 while py.truthy(true) do
@@ -287,8 +302,8 @@ while py.truthy(true) do
             start_time = Auto.now_s()
             break
         end
-        if (py.truthy(is_windows) and py.truthy(((not py.eq(__SKIP_TBL__.handle.hwnd, saved_hwnd))))) then
-            saved_hwnd = __SKIP_TBL__.handle.hwnd
+        if (py.truthy(is_windows) and py.truthy(((not py.eq(Auto.get_hwnd(), saved_hwnd))))) then
+            saved_hwnd = Auto.get_hwnd()
             start_time = Auto.now_s()
         end
         if py.truthy(((Auto.get_restore_time() ~= nil))) then

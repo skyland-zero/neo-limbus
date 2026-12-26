@@ -4,7 +4,7 @@ M.cfg = {
 ["config_version"] = 1794153600,
 ["game_title_name"] = "LimbusCompany",
 ["game_process_name"] = "LimbusCompany.exe",
-["game_path"] = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Limbus Company\\LimbusCompany.exe",
+["game_path"] = "steam://rungameid/1973530",
 ["keep_after_completion"] = false,
 ["language_in_program"] = "",
 ["shutdown_hotkey"] = "<ctrl>+q",
@@ -173,17 +173,26 @@ M.cfg = {
 ["max_keyword_refresh"] = 1,
 ["max_normal_refresh"] = 1,
 ["use_custom_theme_pack_weight"] = false,
-["remark_name"] = {},
+["remark_name"] = nil,
 ["use_team_code"] = false,
 ["team_code"] = "",
-["total_mirror_time_hard"] = {},
+["total_mirror_time_hard"] = {0.0, 0.0, 0.0},
 ["mirror_hard_count"] = 0,
-["total_mirror_time_normal"] = {},
+["total_mirror_time_normal"] = {0.0, 0.0, 0.0},
 ["mirror_normal_count"] = 0,
+["prioritize_skill_3"] = false,
+["defense_for_solo"] = false,
+["defense_for_solo_turns"] = 5,
     },
   },
 }
-M.cfg.get_value = function(key, default)
+M.cfg.get_value = function(a, b, c)
+  local key, default
+  if a == M.cfg then
+    key, default = b, c
+  else
+    key, default = a, b
+  end
   local v = M.cfg[key]
   if v == nil then return default end
   return v
@@ -394,17 +403,108 @@ M._en_hard = {
 ["Blade"] = -5,
 ["Unsever"] = -5,
 }
-M.theme_list = { preferred_thresholds = 0 }
+M.theme_list = { preferred_thresholds = 0, _cache = {} }
+
+local function build_ordered_dict(tbl)
+  local g_py = rawget(_G, "py")
+  if type(g_py) == "table" and type(g_py.dict) == "function" then
+    return g_py.dict(tbl)
+  end
+  if type(require) == "function" then
+    local ok_py, py = pcall(require, "py_runtime")
+    if ok_py and type(py) == "table" and type(py.dict) == "function" then
+      return py.dict(tbl)
+    end
+  end
+  local out = { __order = {} }
+  if type(tbl) == "table" then
+    for k, v in pairs(tbl) do
+      if k ~= "__kt" and k ~= "__order" then
+        out.__order[#out.__order + 1] = k
+        out[k] = v
+      end
+    end
+  end
+  return out
+end
+
+local function merge_pack_entries(dst, src)
+  if type(src) ~= "table" then return end
+  if src[1] ~= nil and type(src[1]) == "table" then
+    for _, pair in ipairs(src) do
+      if type(pair) == "table" and pair[1] ~= nil then
+        local k = pair[1]
+        local v = pair[2]
+        if type(dst) == "table" and dst.__order ~= nil then
+          local exists = false
+          for _, ek in ipairs(dst.__order) do
+            if ek == k then exists = true; break end
+          end
+          if not exists then dst.__order[#dst.__order + 1] = k end
+        end
+        dst[k] = v
+      end
+    end
+    return
+  end
+  for k, v in pairs(src) do
+    if k ~= "__kt" and k ~= "__order" then
+      if type(dst) == "table" and dst.__order ~= nil then
+        local exists = false
+        for _, ek in ipairs(dst.__order) do
+          if ek == k then exists = true; break end
+        end
+        if not exists then dst.__order[#dst.__order + 1] = k end
+      end
+      dst[k] = v
+    end
+  end
+end
 
 function M.theme_list.get_effective_theme_pack_list(hard_mode, language, team_num, use_custom)
-  local base
-  if language == "zh_cn" then
-    base = hard_mode and M._zh_hard or M._zh_normal
-  else
-    base = hard_mode and M._en_hard or M._en_normal
+  if language ~= "zh_cn" and language ~= "en" then
+    language = "en"
   end
-  local out = {}
-  for k, v in pairs(base) do out[k] = v end
+  local tn = math.floor(tonumber(team_num) or 1)
+  local uc = use_custom == true
+  local cache_key = tostring(tn) .. ":" .. tostring(uc)
+  local remote = M.theme_list._cache[cache_key]
+  if remote == nil then
+    local g_auto = rawget(_G, "Auto")
+    if type(g_auto) == "table" and type(g_auto.get_theme_pack_config) == "function" then
+      local ok, cfg_tbl = pcall(g_auto.get_theme_pack_config, tn, uc)
+      if ok and type(cfg_tbl) == "table" then
+        remote = cfg_tbl
+        M.theme_list._cache[cache_key] = remote
+      else
+        M.theme_list._cache[cache_key] = false
+      end
+    end
+  end
+  if type(remote) == "table" then
+    if remote.preferred_thresholds ~= nil then
+      M.theme_list.preferred_thresholds = tonumber(remote.preferred_thresholds) or 0
+    end
+    local norm_sec = (language == "zh_cn") and remote.theme_pack_list_cn or remote.theme_pack_list
+    local hard_sec = (language == "zh_cn") and remote.theme_pack_list_hard_cn or remote.theme_pack_list_hard
+    if type(norm_sec) == "table" or type(hard_sec) == "table" then
+      local out = build_ordered_dict({})
+      merge_pack_entries(out, norm_sec)
+      if hard_mode then
+        merge_pack_entries(out, hard_sec)
+      end
+      if next(out) ~= nil then
+        return out
+      end
+    end
+  end
+  local out = build_ordered_dict({})
+  local norm_tbl = (language == "zh_cn") and M._zh_normal or M._en_normal
+  merge_pack_entries(out, norm_tbl)
+  if hard_mode then
+    local hard_tbl = (language == "zh_cn") and M._zh_hard or M._en_hard
+    merge_pack_entries(out, hard_tbl)
+  end
   return out
 end
 

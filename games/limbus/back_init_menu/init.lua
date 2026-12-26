@@ -3,6 +3,9 @@ local runner = require("neo_task_runner")
 
 local function build_args(opts)
     if type(opts) ~= "table" then opts = {} end
+    if opts.allow_restart ~= nil then
+        return { opts.allow_restart ~= false and opts.allow_restart ~= "false" }
+    end
     return {}
 end
 

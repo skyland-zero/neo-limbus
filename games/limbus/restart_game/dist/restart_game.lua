@@ -34,12 +34,119 @@ __reqmap["shared.retry"] = {
   ["aalc_auto"] = "shared.aalc_auto",
   ["mirror_const"] = "shared.mirror_const",
 }
+__reqmap["shared.reward_card"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.back_init_menu"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["retry"] = "shared.retry",
+  ["reward_card"] = "shared.reward_card",
+}
+__reqmap["shared.event_handling"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+}
+__reqmap["shared.team_formation"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+}
+__reqmap["shared.battle"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["event_handling"] = "shared.event_handling",
+  ["retry"] = "shared.retry",
+  ["team_formation"] = "shared.team_formation",
+}
+__reqmap["shared.get_prize"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.luxcavation"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+}
+__reqmap["shared.make_enkephalin_module"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.get_floor"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+}
+__reqmap["shared.in_shop"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.search_road"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["retry"] = "shared.retry",
+}
+__reqmap["shared.select_theme_pack"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+}
+__reqmap["shared.mirror"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["battle"] = "shared.battle",
+  ["event_handling"] = "shared.event_handling",
+  ["get_floor"] = "shared.get_floor",
+  ["in_shop"] = "shared.in_shop",
+  ["make_enkephalin_module"] = "shared.make_enkephalin_module",
+  ["retry"] = "shared.retry",
+  ["reward_card"] = "shared.reward_card",
+  ["search_road"] = "shared.search_road",
+  ["select_theme_pack"] = "shared.select_theme_pack",
+  ["team_formation"] = "shared.team_formation",
+}
+__reqmap["shared.script_task_scheme"] = {
+  ["py_runtime"] = "shared.py_runtime",
+  ["aalc_auto"] = "shared.aalc_auto",
+  ["mirror_const"] = "shared.mirror_const",
+  ["back_init_menu"] = "shared.back_init_menu",
+  ["battle"] = "shared.battle",
+  ["get_prize"] = "shared.get_prize",
+  ["luxcavation"] = "shared.luxcavation",
+  ["make_enkephalin_module"] = "shared.make_enkephalin_module",
+  ["mirror"] = "shared.mirror",
+  ["team_formation"] = "shared.team_formation",
+}
 __reqmap["shared.neo_task_runner"] = {
   ["json"] = "shared.json",
 }
 __reqmap["restart_game.init"] = {
   ["retry"] = "shared.retry",
+  ["script_task_scheme"] = "shared.script_task_scheme",
+  ["back_init_menu"] = "shared.back_init_menu",
   ["neo_task_runner"] = "shared.neo_task_runner",
+  ["aalc_auto"] = "shared.aalc_auto",
 }
 
 __mods["shared.py_runtime"] = function(__load)
@@ -89,6 +196,19 @@ local function now_s()
     return 0
 end
 M.now = now_s
+
+local function wall_s()
+    local g = rawget(_G, "Auto")
+    if g and type(g.wall_s) == "function" then
+        local ok, v = pcall(g.wall_s)
+        if ok and type(v) == "number" and v > 0 then return v end
+    end
+    if os and os.time then return os.time() end
+    return now_s()
+end
+M.wall = wall_s
+
+local key_of -- forward declared for set_diff
 
 function M.sleep(sec)
     sec = tonumber(sec) or 0
@@ -199,11 +319,24 @@ function M.lazy_singleton(mod_name, field)
     return proxy
 end
 
-function M.zip(a, b)
-    local la, lb = M.iter_list(a), M.iter_list(b)
-    local n = math.min(#la, #lb)
+function M.zip(...)
+    local nargs = select("#", ...)
+    if nargs == 0 then return {} end
+    local lists = {}
+    local n = m_huge
+    for i = 1, nargs do
+        local l = M.iter_list(select(i, ...))
+        lists[i] = l
+        if #l < n then n = #l end
+    end
+    if n == m_huge then return {} end
     local out = {}
-    for i = 1, n do out[i] = M.tup(la[i], lb[i]) end
+    for i = 1, n do
+        local row = {}
+        for j = 1, nargs do row[j] = lists[j][i] end
+        row.n = nargs
+        out[i] = setmetatable(row, M.tuple_mt)
+    end
     return out
 end
 
@@ -282,10 +415,13 @@ function M.truthy(v)
     if g_type(v) == "table" then
         local mt = getmetatable(v)
         if mt == dict_mt or mt == set_mt or mt == tuple_mt or mt == pack_mt or (mt and (mt.__pytype == "tuple" or mt.__pytype == "dict")) then
-            for k in pairs(v) do
-                if k ~= "__kt" and k ~= "n" then return true end
+            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then
+                if v.n ~= nil then return v.n > 0 end
+                return #v > 0
             end
-            if mt == tuple_mt or mt == pack_mt or (mt and mt.__pytype == "tuple") then return #v > 0 end
+            for k in pairs(v) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "n" then return true end
+            end
             return false
         end
         if mt and mt.__cls then return true end
@@ -317,6 +453,8 @@ end
 function M.eq(a, b)
     if a == b then return true end
     local ta, tb = g_type(a), g_type(b)
+    if (ta == "boolean" and tb == "number") then return (a and 1 or 0) == b end
+    if (ta == "number" and tb == "boolean") then return a == (b and 1 or 0) end
     if ta ~= "table" or tb ~= "table" then return false end
     local ma, mb = getmetatable(a), getmetatable(b)
     -- Class instances and special objects compare by identity (like Python default).
@@ -325,25 +463,37 @@ function M.eq(a, b)
         return false
     end
     if ma == enum_member_mt or mb == enum_member_mt then return a == b end
-    local seen = {}
+    local function is_meta_key(k) return k == "__kt" or k == "__order" or k == "n" end
     local function deq(x, y)
         if x == y then return true end
-        if g_type(x) ~= "table" or g_type(y) ~= "table" then return false end
+        local tx, ty = g_type(x), g_type(y)
+        if (tx == "boolean" and ty == "number") then return (x and 1 or 0) == y end
+        if (tx == "number" and ty == "boolean") then return x == (y and 1 or 0) end
+        if tx ~= "table" or ty ~= "table" then return false end
         local mx, my = getmetatable(x), getmetatable(y)
         if (mx and (mx.__cls or mx == dt_mt)) or (my and (my.__cls or my == dt_mt)) then return false end
         if mx == enum_member_mt or my == enum_member_mt then return false end
+        local is_x_tup = (mx == tuple_mt or (mx and mx.__pytype == "tuple"))
+        local is_y_tup = (my == tuple_mt or (my and my.__pytype == "tuple"))
+        if is_x_tup ~= is_y_tup then return false end
+        if is_x_tup then
+            local nx, ny = x.n or #x, y.n or #y
+            if nx ~= ny then return false end
+            for i = 1, nx do
+                if not deq(x[i], y[i]) then return false end
+            end
+            return true
+        end
         local kx, ky = 0, 0
         for k, v in pairs(x) do
-            if k ~= "__kt" then
+            if not is_meta_key(k) then
                 kx = kx + 1
-                local yk = k
-                if y[yk] == nil and y.__kt == nil and g_type(k) == "table" then yk = k end
-                if y[yk] == nil then return false end
-                if not deq(v, y[yk]) then return false end
+                if y[k] == nil then return false end
+                if not deq(v, y[k]) then return false end
             end
         end
         for k in pairs(y) do
-            if k ~= "__kt" then ky = ky + 1 end
+            if not is_meta_key(k) then ky = ky + 1 end
         end
         return kx == ky
     end
@@ -368,6 +518,17 @@ function M.num(v)
 end
 
 function M.int(v)
+    if g_type(v) == "string" then
+        local s = v:gsub("^%s+", ""):gsub("%s+$", "")
+        local n = s_match(s, "^([%+%-]?%d+)$")
+        if not n then
+            error("ValueError: invalid literal for int() with base 10: '" .. v .. "'", 0)
+        end
+        return g_tonumber(n)
+    end
+    if v == nil then
+        error("TypeError: int() argument must be a string, a bytes-like object or a real number, not 'NoneType'", 0)
+    end
     local n = M.num(v)
     if n ~= n then return 0 end
     if n >= 0 then return m_floor(n) end
@@ -512,7 +673,9 @@ end
 
 -- Tuple key support for dict keys like (node_x, node_y).
 function M.tup(...)
-    return setmetatable({ ... }, tuple_mt)
+    local t = { ... }
+    t.n = select("#", ...)
+    return setmetatable(t, tuple_mt)
 end
 
 local function is_tuple_tbl(k)
@@ -527,7 +690,8 @@ local function tkey(k)
     if t == "table" then
         if is_tuple_tbl(k) then
             local parts = {}
-            for i = 1, #k do parts[i] = tkey(k[i]) end
+            local n = k.n or #k
+            for i = 1, n do parts[i] = tkey(k[i]) end
             return "T(" .. table.concat(parts, ",") .. ")"
         end
         return "O:" .. g_tostring(k)
@@ -535,7 +699,7 @@ local function tkey(k)
     return "X:" .. g_tostring(k)
 end
 
-local function key_of(k)
+key_of = function(k)
     if is_tuple_tbl(k) then
         return tkey(k), true
     end
@@ -552,9 +716,37 @@ local function is_plain_array(t)
 end
 M.is_plain_array = is_plain_array
 
+dict_mt.__index = function(self, k)
+    if k == "get" then
+        return function(key, default)
+            local v = M.sub(self, key)
+            if v == nil then return default end
+            return v
+        end
+    elseif k == "keys" then
+        return function() return M.keys(self) end
+    elseif k == "values" then
+        return function() return M.values(self) end
+    elseif k == "items" then
+        return function() return M.items(self) end
+    elseif k == "copy" then
+        return function() return M.copy(self) end
+    elseif k == "pop" then
+        return function(key, default) return M.mcall(self, "pop", M.pack(key, default)) end
+    end
+    return nil
+end
+
 function M.dict(init_tbl)
-    local t = setmetatable({}, dict_mt)
+    local t = setmetatable({ __order = {} }, dict_mt)
     if init_tbl then
+        if getmetatable(init_tbl) == dict_mt then
+            for _, ek in ipairs(init_tbl.__order or {}) do
+                local orig = (init_tbl.__kt and init_tbl.__kt[ek] ~= nil) and init_tbl.__kt[ek] or ek
+                M.setsub(t, orig, init_tbl[ek])
+            end
+            return t
+        end
         if #init_tbl > 0 and g_type(init_tbl[1]) == "table" then
             for _, p in ipairs(init_tbl) do
                 M.setsub(t, M.sub(p, 0), M.sub(p, 1))
@@ -562,7 +754,7 @@ function M.dict(init_tbl)
             return t
         end
         for k, v in pairs(init_tbl) do
-            if k ~= "__kt" then M.setsub(t, k, v) end
+            if k ~= "__kt" and k ~= "__order" then M.setsub(t, k, v) end
         end
     end
     return t
@@ -570,14 +762,23 @@ end
 M.dict_mt_ctor = M.dict
 
 function M.sub(t, k)
-    if t == nil then return nil end
+    if t == nil then
+        error("TypeError: 'NoneType' object is not subscriptable", 0)
+    end
     local tt = g_type(t)
     if tt == "string" then
-        if g_type(k) ~= "number" then return nil end
+        if g_type(k) ~= "number" then
+            error("TypeError: string indices must be integers", 0)
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
+        if idx < 1 or idx > #t then
+            error("IndexError: string index out of range", 0)
+        end
         return s_sub(t, idx, idx)
     end
-    if tt ~= "table" then return nil end
+    if tt ~= "table" then
+        error("TypeError: object is not subscriptable", 0)
+    end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local ek = key_of(k)
@@ -586,7 +787,24 @@ function M.sub(t, k)
     if mt == set_mt then
         return t[key_of(k)] and true or nil
     end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if g_type(k) ~= "number" then return t[k] end
+        local n = t.n or #t
+        local idx = k >= 0 and (k + 1) or (n + k + 1)
+        if idx < 1 or idx > n then
+            error("IndexError: tuple index out of range", 0)
+        end
+        return t[idx]
+    end
     if g_type(k) == "number" then
+        if mt == nil and (t.__order == nil) then
+            local n = #t
+            local idx = k >= 0 and (k + 1) or (n + k + 1)
+            if idx < 1 or idx > n then
+                error("IndexError: list index out of range", 0)
+            end
+            return t[idx]
+        end
         local idx = k >= 0 and (k + 1) or (#t + k + 1)
         return t[idx]
     end
@@ -596,12 +814,38 @@ end
 function M.setsub(t, k, v)
     if t == nil or g_type(t) ~= "table" then return end
     local mt = getmetatable(t)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
         local ek, is_s = key_of(k)
-        t[ek] = v
+        local ord = rawget(t, "__order")
+        if not ord then ord = {}; rawset(t, "__order", ord) end
+        if v == nil then
+            if rawget(t, ek) ~= nil then
+                for i = 1, #ord do
+                    if ord[i] == ek then table.remove(ord, i); break end
+                end
+            end
+            rawset(t, ek, nil)
+            if rawget(t, "__kt") then rawget(t, "__kt")[ek] = nil end
+        else
+            if rawget(t, ek) == nil then
+                ord[#ord + 1] = ek
+            end
+            rawset(t, ek, v)
+            if is_s then
+                local kt = rawget(t, "__kt")
+                if not kt then kt = {}; rawset(t, "__kt", kt) end
+                kt[ek] = k
+            end
+        end
+        return
+    end
+    if mt == set_mt then
+        local ek, is_s = key_of(k)
+        rawset(t, ek, v)
         if is_s then
-            t.__kt = t.__kt or {}
-            t.__kt[ek] = k
+            local kt = rawget(t, "__kt")
+            if not kt then kt = {}; rawset(t, "__kt", kt) end
+            kt[ek] = k
         end
         return
     end
@@ -670,18 +914,31 @@ function M.len(v)
     if tv == "string" then return #v end
     if tv ~= "table" then return 0 end
     local mt = getmetatable(v)
-    if mt == dict_mt or mt == set_mt then
+    if mt == dict_mt then
+        local ord = rawget(v, "__order")
+        if ord then return #ord end
         local n = 0
         for k in pairs(v) do
-            if k ~= "__kt" then n = n + 1 end
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
         end
         return n
+    end
+    if mt == set_mt then
+        local n = 0
+        for k in pairs(v) do
+            if k ~= "__kt" and k ~= "__order" then n = n + 1 end
+        end
+        return n
+    end
+    if mt == tuple_mt or (mt and mt.__pytype == "tuple") then
+        if v.n ~= nil then return v.n end
+        return #v
     end
     if mt == pack_mt then return v.n or #v end
     if #v > 0 then return #v end
     local n = 0
     for k in pairs(v) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then n = n + 1 end
     end
     return n
 end
@@ -693,10 +950,20 @@ end
 
 local function collect_keys(d)
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            if rawget(d, ek) ~= nil then
+                out[#out + 1] = (kt and kt[ek] ~= nil) and kt[ek] or ek
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            if d.__kt and d.__kt[k] ~= nil then
-                out[#out + 1] = d.__kt[k]
+        if k ~= "__kt" and k ~= "__order" then
+            if kt and kt[k] ~= nil then
+                out[#out + 1] = kt[k]
             else
                 out[#out + 1] = k
             end
@@ -713,7 +980,7 @@ local function is_map_like(t)
     if mt and mt.__cls then return false end
     if #t > 0 then return false end
     for k in pairs(t) do
-        if k ~= "__kt" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
+        if k ~= "__kt" and k ~= "__order" and not (g_type(k) == "string" and s_sub(k, 1, 2) == "__") then
             return true
         end
     end
@@ -728,10 +995,18 @@ end
 
 function M.values(d)
     if g_type(d) ~= "table" then return {} end
-    if getmetatable(d) == set_mt then return collect_keys(d) end
+    local mt = getmetatable(d)
+    if mt == set_mt then return collect_keys(d) end
     local out = {}
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then out[#out + 1] = val end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
+        if k ~= "__kt" and k ~= "__order" then
             out[#out + 1] = d[k]
         end
     end
@@ -741,9 +1016,21 @@ end
 function M.items(d)
     if g_type(d) ~= "table" then return {} end
     local out = {}
+    local mt = getmetatable(d)
+    local kt = rawget(d, "__kt")
+    if mt == dict_mt and rawget(d, "__order") then
+        for _, ek in ipairs(rawget(d, "__order")) do
+            local val = rawget(d, ek)
+            if val ~= nil then
+                local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                out[#out + 1] = M.tup(orig, val)
+            end
+        end
+        return out
+    end
     for k in pairs(d) do
-        if k ~= "__kt" then
-            local orig = (d.__kt and d.__kt[k] ~= nil) and d.__kt[k] or k
+        if k ~= "__kt" and k ~= "__order" then
+            local orig = (kt and kt[k] ~= nil) and kt[k] or k
             out[#out + 1] = M.tup(orig, d[k])
         end
     end
@@ -791,25 +1078,40 @@ function M.dict_items_iter(d)
     return M.items(d)
 end
 
+-- Shallow copy matching Python list.copy() / dict.copy() / set.copy().
 function M.copy(t)
     if g_type(t) ~= "table" then return t end
     local mt = getmetatable(t)
     if mt == dict_mt then
         local out = M.dict()
-        for k in pairs(t) do
-            if k ~= "__kt" then
-                local v = t[k]
-                if g_type(v) == "table" then v = M.copy(v) end
-                M.setsub(out, k, v)
+        local kt = rawget(t, "__kt")
+        local ord = rawget(t, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local val = rawget(t, ek)
+                if val ~= nil then
+                    local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                    M.setsub(out, orig, val)
+                end
+            end
+        else
+            for k, v in pairs(t) do
+                if k ~= "__kt" and k ~= "__order" then
+                    local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                    M.setsub(out, orig, v)
+                end
             end
         end
         return out
     end
+    if mt == set_mt then
+        return M.set(collect_keys(t))
+    end
     local out = {}
     for k, v in pairs(t) do
-        if g_type(v) == "table" and mt == nil then v = M.copy(v) end
         out[k] = v
     end
+    if mt then setmetatable(out, mt) end
     return out
 end
 
@@ -877,18 +1179,23 @@ end
 local function key_lt(a, b)
     local ta, tb = g_type(a), g_type(b)
     if ta == "table" and tb == "table" then
-        local n = math.max(#a, #b)
+        local na = a.n or #a
+        local nb = b.n or #b
+        local n = math.max(na, nb)
         for i = 1, n do
             local x, y = a[i], b[i]
-            if x == nil and y == nil then return false end
-            if x == nil then return false end
-            if y == nil then return true end
-            if not M.eq(x, y) then return key_lt(x, y) end
+            if i > na and i > nb then return false end
+            if i > na then return true end
+            if i > nb then return false end
+            if x == nil and y == nil then
+            elseif x == nil then return true
+            elseif y == nil then return false
+            elseif not M.eq(x, y) then return key_lt(x, y) end
         end
         return false
     end
-    if g_type(a) == "boolean" then a = a and 1 or 0 end
-    if g_type(b) == "boolean" then b = b and 1 or 0 end
+    if ta == "boolean" then a = a and 1 or 0; ta = "number" end
+    if tb == "boolean" then b = b and 1 or 0; tb = "number" end
     if ta ~= tb then
         if ta == "number" and tb == "string" then return tostring(a) < b end
         if ta == "string" and tb == "number" then return a < tostring(b) end
@@ -898,13 +1205,20 @@ local function key_lt(a, b)
     return a < b
 end
 
+-- Stable sort matching Python Timsort guarantees.
 local function sort_impl(t, key_fn, reverse)
     local n = #t
     local items = {}
-    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i] } end
+    for i = 1, n do items[i] = { v = t[i], k = key_fn and key_fn(t[i]) or t[i], idx = i } end
     table.sort(items, function(a, b)
-        if reverse then return key_lt(b.k, a.k) end
-        return key_lt(a.k, b.k)
+        if reverse then
+            if key_lt(b.k, a.k) then return true end
+            if key_lt(a.k, b.k) then return false end
+            return a.idx < b.idx
+        end
+        if key_lt(a.k, b.k) then return true end
+        if key_lt(b.k, a.k) then return false end
+        return a.idx < b.idx
     end)
     for i = 1, #items do t[i] = items[i].v end
     for i = #items + 1, n do t[i] = nil end
@@ -1066,7 +1380,19 @@ end
 function M.round(x, n)
     x = M.num(x)
     local f = 10 ^ (n or 0)
-    return m_floor(x * f + 0.5) / f
+    local scaled = x * f
+    local fl = m_floor(scaled)
+    local frac = scaled - fl
+    local r
+    if frac < 0.5 then
+        r = fl
+    elseif frac > 0.5 then
+        r = fl + 1
+    else
+        -- Bankers rounding (round half to even), matching Python 3 round().
+        r = (fl % 2 == 0) and fl or (fl + 1)
+    end
+    return r / f
 end
 
 function M.divmod(a, b)
@@ -1170,8 +1496,8 @@ end
 function M.staticmethod(cls_tbl, fn)
     local expected_self = function(v)
         if v == cls_tbl then return true end
-        local mt = g_type(v) == "table" and getmetatable(v)
-        return mt ~= nil and mt.__cls_table == cls_tbl
+        local mt = g_type(v) == "table" and getmetatable(v) or nil
+        return g_type(mt) == "table" and mt.__cls_table == cls_tbl
     end
     return function(...)
         local a = M.pack(...)
@@ -1232,12 +1558,13 @@ function M.re_match(pat, s)
         return nil
     end
     if pat == "^(\\d+)%.?[/／]" or pat == "(\\d+)%.?[/／]" then
-        local m = s_match(s, "^(%d+)%.?/")
-        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") end
+        local m = s_match(s, "^(%d+)%.?/") or s_match(s, "^(%d+)%.?／")
+        if not m then m = s_match(s, "^(%d+)%s*%.?%s*/") or s_match(s, "^(%d+)%s*%.?%s*／") end
         if m then return make_match_obj(m, { m }) end
         return nil
     end
     local lp = lua_pat(pat)
+    if s_sub(lp, 1, 1) ~= "^" then lp = "^" .. lp end
     local st, en = s_find(s, lp, 1)
     if not st then return nil end
     local caps = {}
@@ -1308,8 +1635,16 @@ function str_methods.strip(s, chars)
     local pat = "[" .. esc_lua(M.str(chars)) .. "]"
     return (s:gsub("^" .. pat .. "+", ""):gsub(pat .. "+$", ""))
 end
-function str_methods.lstrip(s) return (s:gsub("^%s+", "")) end
-function str_methods.rstrip(s) return (s:gsub("%s+$", "")) end
+function str_methods.lstrip(s, chars)
+    if chars == nil then return (s:gsub("^%s+", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub("^" .. pat .. "+", ""))
+end
+function str_methods.rstrip(s, chars)
+    if chars == nil then return (s:gsub("%s+$", "")) end
+    local pat = "[" .. esc_lua(M.str(chars)) .. "]"
+    return (s:gsub(pat .. "+$", ""))
+end
 function str_methods.replace(s, old, new, count)
     if old == nil or old == "" then return s end
     return (s_gsub(s, esc_lua(M.str(old)), function() return new end, count))
@@ -1342,10 +1677,14 @@ function str_methods.startswith(s, prefix, start)
     local idx = start and (M.int(start) + 1) or 1
     return s_sub(s, idx, idx + #prefix - 1) == prefix
 end
-function str_methods.endswith(s, suffix, endpos)
+function str_methods.endswith(s, suffix, start, endpos)
     if suffix == nil then return false end
-    local n = endpos and M.int(endpos) or #s
-    return s_sub(s, n - #suffix + 1, n) == suffix
+    local st = start and (M.int(start) + 1) or 1
+    local en = endpos and M.int(endpos) or #s
+    if st < 1 then st = 1 end
+    if en > #s then en = #s end
+    if en - st + 1 < #suffix then return false end
+    return s_sub(s, en - #suffix + 1, en) == suffix
 end
 function str_methods.isdigit(s)
     return #s > 0 and s_match(s, "^%d+$") ~= nil
@@ -1391,16 +1730,15 @@ function M.strfmt(spec, v)
     return M.str(v)
 end
 
--- Datetime / time helpers ----------------------------------------------------
+-- Datetime / time helpers (Asia/Seoul UTC+9, matching AALC utils/utils.py) --
 
 local function epoch_parts(ts)
-    -- Approximate local civil parts using UTC+8 offset (good enough for logging).
-    local sec = m_floor(ts) + 8 * 3600
+    local sec = m_floor(ts) + 9 * 3600
     local day_sec = sec % 86400
     local hour = m_floor(day_sec / 3600)
     local minute = m_floor((day_sec % 3600) / 60)
     local second = day_sec % 60
-    -- Days since 1970-01-01 (Thursday). Python Monday=0 weekday: (days + 3) % 7, isoweekday +1
+    -- Days since 1970-01-01 (Thursday). Python isoweekday: Mon=1..Sun=7.
     local days = m_floor(sec / 86400)
     local isow = ((days + 3) % 7) + 1
     return isow, hour, minute, second, day_sec
@@ -1413,15 +1751,15 @@ local function make_dt(ts)
 end
 
 M.datetime = {
-    now = function(tz) return make_dt(now_s()) end,
+    now = function(tz) return make_dt(wall_s()) end,
     fromtimestamp = function(ts, tz) return make_dt(M.num(ts)) end,
 }
 
 M.time_mod = {
-    time = function() return now_s() end,
+    time = function() return wall_s() end,
     monotonic = function() return now_s() end,
     sleep = function(s) M.sleep(s) end,
-    localtime = function(t) return t or now_s() end,
+    localtime = function(t) return t or wall_s() end,
     strftime = function(fmt, t)
         local _, h, m, s = epoch_parts(M.num(t))
         local out = M.str(fmt)
@@ -1434,7 +1772,7 @@ M.platform_mod = { system = function() return "Windows" end }
 M.os_mod = { system = function(...) return 0 end, path = { join = function(...) return table.concat({ ... }, "/") end, exists = function() return false end } }
 
 function M.get_day_of_week()
-    local isow, hour = epoch_parts(now_s())
+    local isow, hour = epoch_parts(wall_s())
     local day = isow
     if hour < 6 and day == 1 then return 7 end
     if hour < 6 then day = day - 1 end
@@ -1450,20 +1788,35 @@ function M.calculate_the_teams()
 end
 
 function M.check_hard_mirror_time(last_change)
-    -- Hard mirror resets Thursdays at 05:00 Asia/Shanghai (03:00 Seoul is close; use weekly cycle check).
+    if last_change == nil then
+        local c = rawget(_G, "cfg")
+        last_change = c and c.last_auto_change
+    end
+    last_change = tonumber(last_change)
     if not last_change or last_change <= 0 then return false end
+    local now = wall_s()
+    if last_change >= now then return false end
+    -- Hard mirror resets Thursdays 05:00 Asia/Seoul (Wednesday 20:00 UTC).
+    -- Since Unix epoch 0 is Thursday 00:00 UTC, adding +4h aligns boundaries to Wed 20:00 UTC.
     local week = 7 * 86400
-    local now = now_s()
-    local period = m_floor((now + 2 * 86400 - 5 * 3600) / week)
-    local last_period = m_floor((last_change + 2 * 86400 - 5 * 3600) / week)
+    local period = m_floor((now + 4 * 3600) / week)
+    local last_period = m_floor((last_change + 4 * 3600) / week)
     return last_period < period
 end
 
 -- Exceptions -----------------------------------------------------------------
 
+function M.is_cancel_err(err)
+    if err == nil then return false end
+    if g_type(err) == "table" and err.__pyflow then return false end
+    local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
+    return s_find(es, "__neo_cancelled__", 1, true) ~= nil or s_find(es, "flow lua: cancelled", 1, true) ~= nil
+end
+
 function M.exc_match(err, names)
     if err == nil then return false end
     if g_type(err) == "table" and err.__pyflow then return false end
+    if M.is_cancel_err(err) then return false end
     local es = g_type(err) == "string" and err or (err.message or g_tostring(err))
     if names == nil or #names == 0 then return true end
     for _, n in ipairs(names) do
@@ -1507,7 +1860,18 @@ function py_sub_safe(t, i)
 end
 
 function img_methods.resize(img, size, ...)
-    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert }
+    local sc = img.scale or 1.0
+    local cur_w = 0
+    if img.crop then
+        cur_w = M.num(img.crop[3]) - M.num(img.crop[1])
+    end
+    if g_type(size) == "table" and cur_w > 0 then
+        local nw = M.num(size[1] or 0)
+        if nw > 0 then sc = nw / cur_w end
+    elseif g_type(size) == "table" then
+        sc = 2.0
+    end
+    return { __img = true, crop = img.crop, threshold = img.threshold, invert = img.invert, scale = sc, det_rec = true }
 end
 
 function img_methods.convert(img, mode)
@@ -1620,10 +1984,15 @@ function M.mcall(t, name, args, kw)
             if t.__kt then t.__kt[key_of(a1)] = nil end
             return nil
         elseif name == "pop" then
-            local k = next(t)
+            local k = nil
+            for cand in pairs(t) do
+                if cand ~= "__kt" and cand ~= "__order" then k = cand; break end
+            end
             if k == nil then return nil end
-            local v = (t.__kt and t.__kt[k]) or k
-            t[k] = nil
+            local kt = rawget(t, "__kt")
+            local v = (kt and kt[k] ~= nil) and kt[k] or k
+            rawset(t, k, nil)
+            if kt then kt[k] = nil end
             return v
         elseif name == "copy" then
             return M.set(M.iter_list(t))
@@ -1699,8 +2068,23 @@ function M.mcall(t, name, args, kw)
         return M.items(t)
     elseif name == "update" then
         if g_type(a1) == "table" then
-            for k, v in pairs(a1) do
-                if k ~= "__kt" then M.setsub(t, k, v) end
+            if getmetatable(a1) == dict_mt and rawget(a1, "__order") then
+                local kt = rawget(a1, "__kt")
+                for _, ek in ipairs(rawget(a1, "__order")) do
+                    local val = rawget(a1, ek)
+                    if val ~= nil then
+                        local orig = (kt and kt[ek] ~= nil) and kt[ek] or ek
+                        M.setsub(t, orig, val)
+                    end
+                end
+            else
+                local kt = rawget(a1, "__kt")
+                for k, v in pairs(a1) do
+                    if k ~= "__kt" and k ~= "__order" then
+                        local orig = (kt and kt[k] ~= nil) and kt[k] or k
+                        M.setsub(t, orig, v)
+                    end
+                end
             end
         end
         return nil
@@ -1784,12 +2168,32 @@ end
 
 function M.dict_merge(base, extra)
     local d = M.dict()
-    for k, v in pairs(base or {}) do
-        if k ~= "__kt" and k ~= "__py_kw" then M.setsub(d, k, v) end
+    if g_type(base) == "table" then
+        local kt = rawget(base, "__kt")
+        local ord = rawget(base, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(base, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(base) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
+        end
     end
     if g_type(extra) == "table" then
-        for k, v in pairs(extra) do
-            if k ~= "__kt" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, k, v) end
+        local kt = rawget(extra, "__kt")
+        local ord = rawget(extra, "__order")
+        if ord then
+            for _, ek in ipairs(ord) do
+                local v = rawget(extra, ek)
+                if v ~= nil then M.setsub(d, (kt and kt[ek] ~= nil) and kt[ek] or ek, v) end
+            end
+        else
+            for k, v in pairs(extra) do
+                if k ~= "__kt" and k ~= "__order" and k ~= "__py_kw" and k ~= "__py_spread" then M.setsub(d, (kt and kt[k] ~= nil) and kt[k] or k, v) end
+            end
         end
     end
     return d
@@ -1951,10 +2355,65 @@ function M.cfg_mcall(cfg, name, args, kw)
         if type(q) == "table" and #q > 1 then
             local first = table.remove(q, 1)
             q[#q + 1] = first
+            if type(cfg.teams_order) == "table" then
+                local ord = {}
+                for i = 1, #q do ord[i] = q[i] end
+                cfg.teams_order = ord
+            end
         end
         return true
     end
-    if name == "normalize_and_sync_team_state" then return true end
+    if name == "normalize_and_sync_team_state" then
+        local teams = cfg.teams
+        if type(teams) ~= "table" then teams = {}; cfg.teams = teams end
+        local cd = M.get_mod("cfg_defaults")
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 0 then
+            local sel = {}
+            local ord = {}
+            local valid_q = {}
+            for _, tid in ipairs(q) do
+                local id = M.int(tid)
+                if id >= 1 then
+                    local k = tostring(id)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = id })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = id
+                        sel[id] = true
+                        ord[#ord + 1] = id
+                    end
+                end
+            end
+            for i = 1, #valid_q do
+                if sel[i] == nil then sel[i] = false end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_be_select = sel
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        elseif type(cfg.teams_be_select) == "table" then
+            local valid_q = {}
+            local ord = {}
+            for i = 1, #cfg.teams_be_select do
+                if M.truthy(cfg.teams_be_select[i]) then
+                    local k = tostring(i)
+                    if teams[k] == nil and cd and type(cd.make_team_setting) == "function" then
+                        teams[k] = cd.make_team_setting({ team_number = i })
+                    end
+                    if teams[k] ~= nil then
+                        valid_q[#valid_q + 1] = i
+                        ord[#ord + 1] = i
+                    end
+                end
+            end
+            cfg.teams_active_queue = valid_q
+            cfg.teams_order = ord
+            cfg.teams_be_select_num = #valid_q
+        end
+        return true
+    end
     return M.mcall(cfg, name, args, kw)
 end
 
@@ -2311,7 +2770,7 @@ M.cfg = {
 ["config_version"] = 1794153600,
 ["game_title_name"] = "LimbusCompany",
 ["game_process_name"] = "LimbusCompany.exe",
-["game_path"] = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Limbus Company\\LimbusCompany.exe",
+["game_path"] = "steam://rungameid/1973530",
 ["keep_after_completion"] = false,
 ["language_in_program"] = "",
 ["shutdown_hotkey"] = "<ctrl>+q",
@@ -2480,17 +2939,26 @@ M.cfg = {
 ["max_keyword_refresh"] = 1,
 ["max_normal_refresh"] = 1,
 ["use_custom_theme_pack_weight"] = false,
-["remark_name"] = {},
+["remark_name"] = nil,
 ["use_team_code"] = false,
 ["team_code"] = "",
-["total_mirror_time_hard"] = {},
+["total_mirror_time_hard"] = {0.0, 0.0, 0.0},
 ["mirror_hard_count"] = 0,
-["total_mirror_time_normal"] = {},
+["total_mirror_time_normal"] = {0.0, 0.0, 0.0},
 ["mirror_normal_count"] = 0,
+["prioritize_skill_3"] = false,
+["defense_for_solo"] = false,
+["defense_for_solo_turns"] = 5,
     },
   },
 }
-M.cfg.get_value = function(key, default)
+M.cfg.get_value = function(a, b, c)
+  local key, default
+  if a == M.cfg then
+    key, default = b, c
+  else
+    key, default = a, b
+  end
   local v = M.cfg[key]
   if v == nil then return default end
   return v
@@ -2701,17 +3169,108 @@ M._en_hard = {
 ["Blade"] = -5,
 ["Unsever"] = -5,
 }
-M.theme_list = { preferred_thresholds = 0 }
+M.theme_list = { preferred_thresholds = 0, _cache = {} }
+
+local function build_ordered_dict(tbl)
+  local g_py = rawget(_G, "py")
+  if type(g_py) == "table" and type(g_py.dict) == "function" then
+    return g_py.dict(tbl)
+  end
+  if type(require) == "function" then
+    local ok_py, py = pcall(require, "py_runtime")
+    if ok_py and type(py) == "table" and type(py.dict) == "function" then
+      return py.dict(tbl)
+    end
+  end
+  local out = { __order = {} }
+  if type(tbl) == "table" then
+    for k, v in pairs(tbl) do
+      if k ~= "__kt" and k ~= "__order" then
+        out.__order[#out.__order + 1] = k
+        out[k] = v
+      end
+    end
+  end
+  return out
+end
+
+local function merge_pack_entries(dst, src)
+  if type(src) ~= "table" then return end
+  if src[1] ~= nil and type(src[1]) == "table" then
+    for _, pair in ipairs(src) do
+      if type(pair) == "table" and pair[1] ~= nil then
+        local k = pair[1]
+        local v = pair[2]
+        if type(dst) == "table" and dst.__order ~= nil then
+          local exists = false
+          for _, ek in ipairs(dst.__order) do
+            if ek == k then exists = true; break end
+          end
+          if not exists then dst.__order[#dst.__order + 1] = k end
+        end
+        dst[k] = v
+      end
+    end
+    return
+  end
+  for k, v in pairs(src) do
+    if k ~= "__kt" and k ~= "__order" then
+      if type(dst) == "table" and dst.__order ~= nil then
+        local exists = false
+        for _, ek in ipairs(dst.__order) do
+          if ek == k then exists = true; break end
+        end
+        if not exists then dst.__order[#dst.__order + 1] = k end
+      end
+      dst[k] = v
+    end
+  end
+end
 
 function M.theme_list.get_effective_theme_pack_list(hard_mode, language, team_num, use_custom)
-  local base
-  if language == "zh_cn" then
-    base = hard_mode and M._zh_hard or M._zh_normal
-  else
-    base = hard_mode and M._en_hard or M._en_normal
+  if language ~= "zh_cn" and language ~= "en" then
+    language = "en"
   end
-  local out = {}
-  for k, v in pairs(base) do out[k] = v end
+  local tn = math.floor(tonumber(team_num) or 1)
+  local uc = use_custom == true
+  local cache_key = tostring(tn) .. ":" .. tostring(uc)
+  local remote = M.theme_list._cache[cache_key]
+  if remote == nil then
+    local g_auto = rawget(_G, "Auto")
+    if type(g_auto) == "table" and type(g_auto.get_theme_pack_config) == "function" then
+      local ok, cfg_tbl = pcall(g_auto.get_theme_pack_config, tn, uc)
+      if ok and type(cfg_tbl) == "table" then
+        remote = cfg_tbl
+        M.theme_list._cache[cache_key] = remote
+      else
+        M.theme_list._cache[cache_key] = false
+      end
+    end
+  end
+  if type(remote) == "table" then
+    if remote.preferred_thresholds ~= nil then
+      M.theme_list.preferred_thresholds = tonumber(remote.preferred_thresholds) or 0
+    end
+    local norm_sec = (language == "zh_cn") and remote.theme_pack_list_cn or remote.theme_pack_list
+    local hard_sec = (language == "zh_cn") and remote.theme_pack_list_hard_cn or remote.theme_pack_list_hard
+    if type(norm_sec) == "table" or type(hard_sec) == "table" then
+      local out = build_ordered_dict({})
+      merge_pack_entries(out, norm_sec)
+      if hard_mode then
+        merge_pack_entries(out, hard_sec)
+      end
+      if next(out) ~= nil then
+        return out
+      end
+    end
+  end
+  local out = build_ordered_dict({})
+  local norm_tbl = (language == "zh_cn") and M._zh_normal or M._en_normal
+  merge_pack_entries(out, norm_tbl)
+  if hard_mode then
+    local hard_tbl = (language == "zh_cn") and M._zh_hard or M._en_hard
+    merge_pack_entries(out, hard_tbl)
+  end
   return out
 end
 
@@ -2976,29 +3535,31 @@ M.log_obj = log_obj
 
 -- Path manager ----------------------------------------------------------------
 
+-- Mirrors AALC `utils/path_manager.py`: current_theme/current_language stay
+-- unknown (nil) until a template match identifies them; DEFAULT_ACTIVE_PATHS is
+-- the fixed priority order [dark/zh_cn, dark/en, dark/share, default/zh_cn,
+-- default/en, default/share] with runtime dark/zh_cn elimination.
 local path_manager = {
-    current_theme = "default",
-    current_language = "zh_cn",
+    current_theme = nil,
+    current_language = nil,
+    is_dark_eliminated = false,
+    is_zh_cn_eliminated = false,
     pic_path = {},
 }
 
+local DEFAULT_ACTIVE_PATHS = {
+    "dark/zh_cn", "dark/en", "dark/share",
+    "default/zh_cn", "default/en", "default/share",
+}
+
 local function recompute_pic_paths()
-    local theme = path_manager.current_theme
-    local lang = path_manager.current_language
-    local t_theme = theme == "dark" and "dark" or "default"
-    local other_theme = theme == "dark" and "default" or "dark"
     local list = {}
-    if lang == "zh_cn" then
-        list[#list + 1] = t_theme .. "/zh_cn"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = other_theme .. "/zh_cn"
-        list[#list + 1] = other_theme .. "/share"
-    else
-        list[#list + 1] = t_theme .. "/en"
-        list[#list + 1] = t_theme .. "/share"
-        list[#list + 1] = other_theme .. "/en"
-        list[#list + 1] = other_theme .. "/share"
+    for _, p in ipairs(DEFAULT_ACTIVE_PATHS) do
+        local dark = p:sub(1, 5) == "dark/"
+        local zh = p:sub(-5) == "zh_cn"
+        if not (dark and path_manager.is_dark_eliminated) and not (zh and path_manager.is_zh_cn_eliminated) then
+            list[#list + 1] = p
+        end
     end
     path_manager.pic_path = list
 end
@@ -3015,14 +3576,37 @@ function path_manager.get_current_theme()
     return path_manager.current_theme
 end
 
+function path_manager.eliminate_dark_paths()
+    if path_manager.is_dark_eliminated then return false end
+    path_manager.is_dark_eliminated = true
+    recompute_pic_paths()
+    return true
+end
+
+function path_manager.eliminate_zh_cn_paths()
+    if path_manager.is_zh_cn_eliminated then return false end
+    path_manager.is_zh_cn_eliminated = true
+    path_manager.current_language = "en"
+    recompute_pic_paths()
+    return true
+end
+
 function path_manager.set_language(lang)
-    if lang ~= "zh_cn" and lang ~= "en" then return end
+    if lang ~= "zh_cn" and lang ~= "en" then return false end
+    local changed = path_manager.current_language ~= lang
     call("set_language", { lang = lang })
     path_manager.current_language = lang
-    recompute_pic_paths()
+    if lang == "en" then path_manager.eliminate_zh_cn_paths() end
+    return changed
 end
 
 function path_manager.initialize_paths()
+    path_manager.is_dark_eliminated = false
+    path_manager.is_zh_cn_eliminated = false
+    path_manager.current_theme = nil
+    path_manager.current_language = nil
+    M._bbox_cache = {}
+    call("reset_paths", {})
     path_manager.get_current_theme()
     local langv = call("get_language", {})
     if langv and langv.lang and langv.lang ~= "" then
@@ -3032,8 +3616,10 @@ function path_manager.initialize_paths()
 end
 
 function path_manager.set_theme(theme)
+    if theme ~= "dark" and theme ~= "default" then return false end
+    if path_manager.current_theme == theme then return false end
     path_manager.current_theme = theme
-    recompute_pic_paths()
+    return true
 end
 
 path_manager.initialize_paths()
@@ -3103,7 +3689,7 @@ local function format_text_result(v, target)
     end
     if v.all_true then return true end
     local pos = to_point_array(v.pos or v) or { v.x or 0, v.y or 0 }
-    return mk_tuple(pos[1], pos[2])
+    return { pos[1], pos[2] }
 end
 
 -- Image handle emulation ------------------------------------------------------
@@ -3113,22 +3699,17 @@ img_mt.__index = function(self, k)
     if k == "height" then
         local c = self.crop
         if c then return c[4] - c[2] end
-        local v = call("width", {})
-        return (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
+        return M.Auto.height()
     elseif k == "width" then
         local c = self.crop
         if c then return c[3] - c[1] end
-        local v = call("width", {})
-        return (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+        return M.Auto.width()
     elseif k == "mode" then
         return self.gray == false and "RGB" or "L"
     elseif k == "size" then
         local c = self.crop
         if c then return { c[3] - c[1], c[4] - c[2] } end
-        local v = call("width", {})
-        local w = (v and v.w and v.w > 0) and v.w or math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
-        local h = (v and v.h and v.h > 0) and v.h or cfg_get("set_win_size", 1080)
-        return { w, h }
+        return { M.Auto.width(), M.Auto.height() }
     end
     return nil
 end
@@ -3164,20 +3745,84 @@ M.Auto = Auto
 
 function Auto.now_s() return now_s() end
 function Auto.now_ms() return now_ms() end
+function Auto.wall_s()
+    if raw_global_auto and type(raw_global_auto.wall_s) == "function" then
+        return raw_global_auto.wall_s()
+    end
+    local v = call("wall_ms", {})
+    if v and v.ms then return v.ms / 1000.0 end
+    return now_s()
+end
 function Auto.sleep(s) M.sleep(s) end
 function Auto.get_restore_time() return nil end
+function Auto.get_hwnd()
+    local v = call("get_hwnd", {})
+    if v and v.hwnd then return v.hwnd end
+    return 0
+end
+function Auto.black_out_red(bbox)
+    call("black_out_red", { bbox = to_crop_array(bbox) })
+end
+function Auto.find_enemy_skills()
+    local v = call("find_enemy_skills", {})
+    if v and type(v.targets) == "table" then return v.targets end
+    return {}
+end
+function Auto.retry_monitor_start()
+    call("retry_monitor_start", {})
+end
+function Auto.retry_monitor_stop()
+    call("retry_monitor_stop", {})
+end
+function Auto.get_theme_pack_config(team_num, use_custom)
+    local v = call("get_theme_pack_config", {
+        team_num = math.floor(tonumber(team_num) or 1),
+        use_custom = use_custom == true,
+    })
+    if type(v) == "table" and v.ok == true then
+        return v
+    end
+    return nil
+end
+M.wall_s = Auto.wall_s
+
+local function sync_client_size(w, h)
+    if w and w > 0 and h and h > 0 then
+        M._w = w
+        M._h = h
+        if type(cfg_obj) == "table" then
+            rawset(cfg_obj, "set_win_size", h)
+        end
+        local gc = rawget(_G, "cfg")
+        if type(gc) == "table" then
+            rawset(gc, "set_win_size", h)
+        end
+    end
+end
+
+M._model = "clam"
+M._model_synced = false
+M._w = 0
+M._h = 0
+M._bbox_cache = {}
 
 function Auto.get_model()
+    if M._model_synced then return M._model or "clam" end
     local v = call("get_model", {})
-    if v and v.model then return v.model end
+    if v and v.model then
+        M._model = v.model
+        M._model_synced = true
+        return v.model
+    end
     return M._model or "clam"
 end
 
 function Auto.set_model(m)
+    if M._model_synced and M._model == m then return end
     M._model = m
+    M._model_synced = true
     call("set_model", { model = m })
 end
-M._model = "clam"
 
 function Auto.get_theme() return path_manager:get_current_theme() end
 function Auto.get_language() return path_manager:get_current_language() end
@@ -3185,19 +3830,31 @@ function Auto.set_language(lang) path_manager.set_language(lang) end
 
 function Auto.screenshot(gray)
     local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+    end
+    return v ~= nil and (v.ok == true or v.ok == 1)
+end
+
+local function refresh_client_size()
+    if M._w > 0 and M._h > 0 then return M._w, M._h end
+    local v = call("width", {})
+    if v and v.w and v.w > 0 and v.h and v.h > 0 then
+        sync_client_size(v.w, v.h)
+        return M._w, M._h
+    end
+    local dh = cfg_get("set_win_size", 1080)
+    return math.floor(dh * 16 / 9), dh
 end
 
 function Auto.height()
-    local v = call("width", {})
-    if v and v.h and v.h > 0 then return v.h end
-    return cfg_get("set_win_size", 1080)
+    local _, h = refresh_client_size()
+    return h
 end
 
 function Auto.width()
-    local v = call("width", {})
-    if v and v.w and v.w > 0 then return v.w end
-    return math.floor(cfg_get("set_win_size", 1080) * 16 / 9)
+    local w, _ = refresh_client_size()
+    return w
 end
 
 M._last_shot_s = M._last_shot_s or 0
@@ -3219,12 +3876,14 @@ function Auto.take_screenshot(args, kw)
     local iv_s = (interval ~= nil and tonumber(interval)) or tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85
     local t = now_s()
     if iv_s > 0 and t - M._last_shot_s < iv_s and t - M._last_shot_s >= 0 then
-        M.sleep(math.min(iv_s - (t - M._last_shot_s), 0.85))
+        M.sleep(iv_s - (t - M._last_shot_s))
     end
-    local iv_ms = math.floor(iv_s * 1000)
-    local v = call("screenshot", { interval_ms = iv_ms })
+    local v = call("screenshot", { interval_ms = 0 })
     M._last_shot_s = now_s()
     if v and (v.ok == true or v.ok == 1) then
+        if v.w and v.w > 0 and v.h and v.h > 0 then
+            sync_client_size(v.w, v.h)
+        end
         return make_img(nil, gray)
     end
     -- Yield cooperatively via sleep on failed capture so `while take_screenshot() is None` loops stay responsive.
@@ -3241,7 +3900,9 @@ function Auto.screen_img()
 end
 
 function Auto.load_image(path)
-    return { __img_path = path, crop = Auto.get_bbox(path) }
+    local b = Auto.get_bbox(path)
+    if b == nil then return nil end
+    return { __img_path = path, crop = b }
 end
 
 function Auto.img_crop(img, box)
@@ -3257,10 +3918,18 @@ function Auto.img_crop(img, box)
 end
 
 local function raw_template_bbox(path)
+    local cached = M._bbox_cache[path]
+    if cached ~= nil then
+        if cached == false then return nil end
+        return { cached[1], cached[2], cached[3], cached[4] }
+    end
     local v = call("get_bbox", { path = path })
     if v and v.found and type(v.bbox) == "table" then
-        return { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        local b = { v.bbox[1], v.bbox[2], v.bbox[3], v.bbox[4] }
+        M._bbox_cache[path] = b
+        return { b[1], b[2], b[3], b[4] }
     end
+    M._bbox_cache[path] = false
     return nil
 end
 
@@ -3274,10 +3943,10 @@ function Auto.get_bbox(arg1)
     if not b then return nil end
     local sc = Auto.height() / 1440
     return {
-        math.floor(b[1] * sc + 0.5),
-        math.floor(b[2] * sc + 0.5),
-        math.floor(b[3] * sc + 0.5),
-        math.floor(b[4] * sc + 0.5),
+        math.floor(b[1] * sc),
+        math.floor(b[2] * sc),
+        math.ceil(b[3] * sc),
+        math.ceil(b[4] * sc),
     }
 end
 
@@ -3333,15 +4002,35 @@ local function pack_args(arg1, ...)
 end
 
 local function map_call(arg1, kwargs, param_names)
-    local pos = pack_args(arg1)
     local kw = type(kwargs) == "table" and kwargs or {}
+    local pos = {}
+    if type(arg1) == "table" then
+        local looks_like_kw = false
+        for _, pname in ipairs(param_names) do
+            if arg1[pname] ~= nil then
+                looks_like_kw = true
+                break
+            end
+        end
+        if looks_like_kw and arg1[1] == nil then
+            local merged = {}
+            for k, v in pairs(kw) do merged[k] = v end
+            for k, v in pairs(arg1) do
+                if merged[k] == nil then merged[k] = v end
+            end
+            kw = merged
+        else
+            pos = arg1
+        end
+    elseif arg1 ~= nil then
+        pos = { arg1 }
+    end
     local out = {}
     for i, pname in ipairs(param_names) do
         local v = pos[i]
         if v == nil then v = kw[pname] end
         if v ~= nil then out[pname] = v end
     end
-    -- Also accept direct keyword call form `Auto.find_element(kw_table)` when first arg is map with keys.
     return out
 end
 
@@ -3363,6 +4052,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if not take_ss then max_retries = 1 end
     if max_retries < 1 then max_retries = 1 end
 
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
     local body = {
         target = target,
         find_type = ft,
@@ -3372,6 +4062,7 @@ function Auto.find_element(arg1, kwargs, ...)
         model = model,
         my_crop = to_crop_array(req.my_crop),
         min_dist = tonumber(req.min_dist) or 10,
+        screenshot_interval_ms = ss_iv_ms,
     }
 
     if ft == "image_with_multiple_targets" then
@@ -3390,7 +4081,7 @@ function Auto.find_element(arg1, kwargs, ...)
     if ft == "text" then
         local tv = call("find_text", body)
         local r = format_text_result(tv, target)
-        if r == false or r == nil then return false end
+        if r == false or r == nil then return nil end
         return r
     end
 
@@ -3423,14 +4114,47 @@ function Auto.find_text_element(arg1, kwargs)
     return r
 end
 
+local function ordered_dict_pairs(t)
+    if type(t) ~= "table" or is_string_array(t) then return nil end
+    local ord = rawget(t, "__order")
+    if type(ord) == "table" and #ord > 0 then
+        local pairs_out = {}
+        for _, k in ipairs(ord) do
+            local v = rawget(t, k)
+            if v ~= nil then
+                pairs_out[#pairs_out + 1] = { tostring(k), v }
+            end
+        end
+        if #pairs_out > 0 then return pairs_out end
+    end
+    local pairs_out = {}
+    for k, v in pairs(t) do
+        if k ~= "__kt" and k ~= "__order" and not (type(k) == "string" and k:sub(1, 2) == "__") then
+            pairs_out[#pairs_out + 1] = { tostring(k), v }
+        end
+    end
+    if #pairs_out > 0 then return pairs_out end
+    return nil
+end
+
 function Auto.find_language_text(arg1, kwargs)
     local req = map_call(arg1, kwargs, FIND_LANG_PARAM_NAMES)
     local body = {
-        zh = req.zh_text,
-        en = req.en_text,
         my_crop = to_crop_array(req.my_crop),
         all_text = req.all_text == true,
     }
+    local zh_pairs = ordered_dict_pairs(req.zh_text)
+    if zh_pairs then
+        body.zh_pairs = zh_pairs
+    else
+        body.zh = req.zh_text
+    end
+    local en_pairs = ordered_dict_pairs(req.en_text)
+    if en_pairs then
+        body.en_pairs = en_pairs
+    else
+        body.en = req.en_text
+    end
     local v = call("find_language_text", body)
     -- Dict target: check whether the matched target was a dict (zh or en dict)
     local tgt_for_fmt = req.zh_text
@@ -3443,10 +4167,9 @@ function Auto.find_language_text(arg1, kwargs)
     end
     local r = format_text_result(v, tgt_for_fmt)
     if r == nil or r == false then return false end
-    -- Keep Lua path_manager language synced with Zig engine language detection.
-    local lg = call("get_language", {})
-    if lg and lg.lang and lg.lang ~= "" then
-        path_manager.current_language = lg.lang
+    -- Keep Lua path_manager language synced directly from Zig response (no extra RPC).
+    if type(v) == "table" and v.lang and v.lang ~= "" then
+        path_manager.current_language = v.lang
     end
     return r
 end
@@ -3463,13 +4186,33 @@ function Auto.find_regions_by_color(arg1, kwargs)
     local roi = to_crop_array(req.roi)
     local min_area = tonumber(req.min_area) or 300
     local min_dist = tonumber(req.min_dist) or 80
-    local v = call("find_regions_by_color", { roi = roi, min_area = min_area, min_dist = min_dist })
-    if not v then return nil end
+    local payload = {
+        roi = roi,
+        min_area = min_area,
+        min_dist = min_dist,
+        retry_screenshot = req.retry_screenshot ~= false,
+    }
+    if type(req.mask_fn) == "function" then
+        local ok, spec = pcall(req.mask_fn)
+        if ok and type(spec) == "table" then
+            payload.r_min = spec.r_min
+            payload.rg_diff_min = spec.rg_diff_min
+            payload.g_max = spec.g_max
+            payload.b_max = spec.b_max
+            payload.close_size = spec.close_size
+            payload.close_iter = spec.close_iter
+        end
+    end
+    local v = call("find_regions_by_color", payload)
+    if not v or v.ok == false then return nil end
     local out = {}
     if type(v.items) == "table" then
         for _, it in ipairs(v.items) do
             local pt = to_point_array(it)
-            if pt then out[#out + 1] = pt end
+            if pt then
+                local area = (type(it) == "table" and (it[3] or it.area)) or 0
+                out[#out + 1] = { pt[1], pt[2], area }
+            end
         end
     end
     return out
@@ -3483,6 +4226,8 @@ function Auto.click_element(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, CLICK_ELEMENT_PARAM_NAMES)
     local interval = tonumber(req.interval) or 0.5
     local mouse_iv = tonumber(cfg_get("mouse_action_interval", interval)) or interval
+    local ss_iv_ms = math.floor((tonumber(cfg_get("screenshot_interval", 0.85)) or 0.85) * 1000)
+    local drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000)
     local body = {
         target = req.target,
         find_type = req.find_type or "image",
@@ -3497,13 +4242,16 @@ function Auto.click_element(arg1, kwargs, ...)
         dy = tonumber(req.dy) or 0,
         action = req.action or "click",
         interval = interval == 0.5 and mouse_iv or interval,
+        drag_ms = drag_ms,
+        screenshot_interval_ms = ss_iv_ms,
     }
     local v = call("click_element", body)
     return v ~= nil and v.clicked == true
 end
 
 function Auto.get_screenshot_crop(crop)
-    return make_img(to_crop_array(crop), true)
+    Auto.take_screenshot({}, { gray = false })
+    return make_img(to_crop_array(crop), false)
 end
 
 function Auto.get_restore_time() return nil end
@@ -3515,18 +4263,32 @@ function Auto.ocr_rec_text(crop, threshold, invert)
 end
 
 function Auto.ocr_img(img)
-    -- Run full det+rec on an image handle (or rec-only on cropped/binarized region).
+    -- Run full det+rec on an image handle (supporting scale/threshold/invert via ocrLinesEx).
     local crop = nil
     local threshold = nil
     local invert = false
+    local scale = nil
+    local det_rec = false
     if type(img) == "table" then
         crop = to_crop_array(img.crop)
         threshold = img.threshold
         invert = img.invert == true
+        scale = img.scale
+        det_rec = img.det_rec == true
     elseif type(img) == "string" then
         crop = Auto.get_bbox(img)
     end
-    if threshold ~= nil or invert then
+    if scale ~= nil or det_rec or threshold ~= nil then
+        local v = call("get_text_from_screenshot", {
+            my_crop = crop,
+            scale = scale,
+            threshold = threshold,
+            invert = invert,
+        })
+        local items = (v and type(v.items) == "table") and v.items or {}
+        return { txts = items }
+    end
+    if invert then
         local txt = Auto.ocr_rec_text(crop, threshold, invert)
         local arr = {}
         if txt ~= "" then arr[1] = txt end
@@ -3534,21 +4296,22 @@ function Auto.ocr_img(img)
     end
     local v = call("get_text_from_screenshot", { my_crop = crop })
     local items = (v and type(v.items) == "table") and v.items or {}
-    if type(img) == "table" and (img.threshold ~= nil or img.invert ~= nil) and #items == 0 then
-        local txt = Auto.ocr_rec_text(crop, threshold, invert)
-        if txt ~= "" then items[1] = txt end
-    end
     return { txts = items }
 end
 
-function Auto.find_skill3(sc, sin_color)
+function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
     -- Sin color skill-3 detection: delegate to Zig skill color clustering if present.
     local crop = (type(sc) == "table" and to_crop_array(sc.crop)) or nil
     local rgb = sin_color
     if type(sin_color) == "table" and sin_color[1] == nil and sin_color.x then
         rgb = { sin_color.x, sin_color.y, sin_color.z }
     end
-    local v = call("find_skill3", { crop = crop, color = rgb, threshold = 40, min_pixels = 10 })
+    local v = call("find_skill3", {
+        crop = crop,
+        color = rgb,
+        threshold = tonumber(threshold) or 40,
+        min_pixels = math.floor(tonumber(min_pixels) or 10),
+    })
     local out = {}
     if v and type(v.centers) == "table" then
         for _, p in ipairs(v.centers) do
@@ -3590,16 +4353,17 @@ function Auto.identify_nodes(bus_x)
 end
 
 function Auto.find_feature_element(target, pic_crop, min_matches)
-    -- Approximate AALC ORB feature fallback with template matching on the node crop.
     local t = target
     local pc = pic_crop
+    local mm = tonumber(min_matches) or 8
     if type(pic_crop) == "number" then
-        -- called as (target, min_matches) with pic_crop as positional 2nd arg? not expected
+        mm = pic_crop
         pc = nil
     end
-    local v = call("find_element", {
-        target = t, find_type = "image", threshold = 0.72, take_screenshot = false,
-        my_crop = to_crop_array(pc), model = "aggressive",
+    local v = call("find_feature", {
+        target = t,
+        my_crop = to_crop_array(pc),
+        min_matches = math.floor(mm),
     })
     return v ~= nil and v.found == true
 end
@@ -3613,6 +4377,10 @@ local function ensure_pos(coords, fallback_x, fallback_y)
     return tonumber(coords) or fallback_x or 1, fallback_y or 1
 end
 
+local function is_true(x)
+    return x == true or x == 1
+end
+
 function Auto.mouse_click(arg1, kwargs, ...)
     if select("#", ...) > 0 then
         local pos = { arg1, kwargs, ... }
@@ -3623,7 +4391,7 @@ function Auto.mouse_click(arg1, kwargs, ...)
     local y = math.floor(tonumber(req.y) or 1)
     local times = math.floor(tonumber(req.times) or 1)
     local v = call("mouse_click", { x = x, y = y, times = times })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.mouse_action_with_pos(arg1, kwargs, ...)
@@ -3634,9 +4402,21 @@ function Auto.mouse_action_with_pos(arg1, kwargs, ...)
     local req = map_call(arg1, kwargs, MOUSE_POS_NAMES)
     local coords = req.coordinates
     if type(coords) == "table" and req.find_type == "image_with_multiple_targets" then
-        for _, c in ipairs(coords) do
+        local multi_iv = tonumber(req.interval)
+        if multi_iv == nil then multi_iv = 1.0 end
+        local dt = req.drag_time
+        for i, c in ipairs(coords) do
+            if i > 1 and multi_iv > 0 then M.sleep(multi_iv) end
             local x, y = ensure_pos(c)
-            call("mouse_action_with_pos", { x = x, y = y, offset = req.offset ~= false, action = req.action or "click", times = req.times or 1 })
+            call("mouse_action_with_pos", {
+                x = math.floor(x), y = math.floor(y),
+                offset = req.offset ~= false,
+                action = req.action or "click",
+                times = math.floor(tonumber(req.times) or 1),
+                dx = math.floor(tonumber(req.dx) or 0),
+                dy = math.floor(tonumber(req.dy) or 0),
+                drag_ms = dt and math.floor(tonumber(dt) * 1000) or 100,
+            })
         end
         return true
     end
@@ -3716,35 +4496,53 @@ end
 
 function Auto.mouse_click_blank(arg1, kwargs)
     local req = map_call(arg1, kwargs, CLICK_BLANK_NAMES)
-    call("mouse_click_blank", { times = math.floor(tonumber(req.times) or 1) })
+    local payload = { times = math.floor(tonumber(req.times) or 1) }
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_click_blank", payload)
     return true
 end
 
 function Auto.mouse_to_blank(arg1, kwargs)
-    call("mouse_to_blank", {})
+    local req = map_call(arg1, kwargs, { "coordinate", "move_back" })
+    local payload = {}
+    local pt = to_point_array(req.coordinate)
+    if pt then payload.coordinate = { math.floor(pt[1]), math.floor(pt[2]) } end
+    call("mouse_to_blank", payload)
     return true
 end
 
 function Auto.mouse_move(x, y)
+    if type(x) == "table" then
+        local pt = to_point_array(x)
+        if pt then
+            x, y = pt[1], pt[2]
+        else
+            x, y = x[1], x[2]
+        end
+    end
     call("mouse_move", { x = math.floor(tonumber(x) or 1), y = math.floor(tonumber(y) or 1) })
     return true
 end
 
-function Auto.mouse_drag_link(positions)
-    local list = positions
-    if type(positions) == "table" and positions.position then list = positions.position end
-    call("mouse_drag_link", { points = list or {} })
+function Auto.mouse_drag_link(arg1, kwargs)
+    local req = map_call(arg1, kwargs, DRAG_LINK_NAMES)
+    local list = req.position or {}
+    call("mouse_drag_link", {
+        points = list,
+        drag_ms = math.floor((tonumber(req.drag_time) or 0.1) * 1000),
+    })
     return true
 end
 
 function Auto.mouse_scroll(direction)
     local v = call("mouse_scroll", { direction = math.floor(tonumber(direction) or -3) })
-    return v ~= nil and v.ok == true
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.key_press(key)
     local v = call("key_press", { key = tostring(key) })
-    return v ~= nil and v.pressed == true
+    return v ~= nil and is_true(v.pressed)
 end
 
 function Auto.input_text(text)
@@ -3753,8 +4551,14 @@ function Auto.input_text(text)
 end
 
 function Auto.check_game_running()
-    local v = call("screenshot", { interval_ms = 0 })
-    return v ~= nil and v.ok == true
+    -- AALC `utils.utils.check_game_running` checks the game process/window,
+    -- not a screenshot; capture failures must not look like "game not running".
+    local v = call("game_running", {})
+    if v ~= nil and v.running ~= nil then
+        return is_true(v.running)
+    end
+    v = call("screenshot", { interval_ms = 0 })
+    return v ~= nil and is_true(v.ok)
 end
 
 function Auto.kill_game_native()
@@ -3769,10 +4573,17 @@ function Auto.save_frame(path)
     call("save_frame", { path = path })
 end
 
-function Auto.clear_img_cache() end
+function Auto.clear_img_cache()
+    M._bbox_cache = {}
+    call("clear_img_cache", {})
+end
 function Auto.init_input() call("set_input_mode", { background = true }) end
-function Auto.suspend_interactions() end
-function Auto.resume_interactions() end
+function Auto.suspend_interactions()
+    call("suspend_interactions", {})
+end
+function Auto.resume_interactions()
+    call("resume_interactions", {})
+end
 
 -- `auto` object compatibility surface (dot-callable with Python positional arrays or kwargs).
 
@@ -3798,14 +4609,32 @@ auto.find_regions_by_color = Auto.find_regions_by_color
 auto.get_template_position = Auto.get_template_position
 auto.get_screenshot_crop = Auto.get_screenshot_crop
 auto.find_feature_element = Auto.find_feature_element
+auto.wall_s = Auto.wall_s
+auto.get_hwnd = Auto.get_hwnd
+auto.black_out_red = Auto.black_out_red
+auto.find_enemy_skills = Auto.find_enemy_skills
+auto.retry_monitor_start = Auto.retry_monitor_start
+auto.retry_monitor_stop = Auto.retry_monitor_stop
+auto.suspend_interactions = Auto.suspend_interactions
+auto.resume_interactions = Auto.resume_interactions
+auto.get_theme_pack_config = Auto.get_theme_pack_config
 
 function auto.find_element(arg1, kwargs) return Auto.find_element(arg1, kwargs) end
 function auto.click_element(arg1, kwargs) return Auto.click_element(arg1, kwargs) end
 function auto.take_screenshot(arg1, kw) return Auto.take_screenshot(arg1, kw) end
 function auto.get_restore_time() return nil end
-function auto.clear_img_cache() end
+function auto.clear_img_cache() Auto.clear_img_cache() end
 function auto.init_input() Auto.init_input() end
 function auto.screenshot() return make_img(nil, true) end
+
+-- Export `auto` methods onto module table `M` so `local auto = _amod; py.mcall(auto, "key_press", ...)`
+-- and `auto.mouse_action_with_pos(...)` work in all transpiled modules.
+for k, v in pairs(auto) do
+    if M[k] == nil then
+        M[k] = v
+    end
+end
+M.auto = auto
 
 -- IPC-friendly direct helpers
 M.find_element = function(target, find_type, threshold, my_crop, model, take_screenshot)
@@ -3824,7 +4653,7 @@ M.json = json
 
 function Auto.threshold_img(img, threshold)
     local crop = (type(img) == "table") and img.crop or nil
-    return { false, { __img = true, crop = crop, threshold = threshold } }
+    return { false, { __img = true, crop = crop, threshold = threshold, det_rec = true } }
 end
 
 -- Merge pure-Lua helpers onto the global `Auto` table while keeping the bridge
@@ -3841,7 +4670,7 @@ do
     -- Wrap global Auto._rpc so BOTH conventions work safely.
     do
         local existing_rpc = g._rpc
-        if type(existing_rpc) == "function" and existing_rpc ~= raw_rpc then
+        if type(existing_rpc) == "function" then
             local adapter = function(a, b, ...)
                 if type(a) == "table" and b == nil and type(a.op) == "string" then
                     local op = a.op
@@ -4093,11 +4922,16 @@ _terminate_game_processes = function(grace)
 local deadline, lingering, proc, procs
     do
         local __args_check = py.pack(grace)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["grace"] ~= nil then grace = __a["grace"] end
+                __kw_tbl = __a
+                if grace == __a then grace = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["grace"] ~= nil then grace = __kw_tbl["grace"] end
         end
     end
     if grace == nil then grace = 10.0 end
@@ -4131,6 +4965,7 @@ for _, proc in ipairs(py.iter_list(procs)) do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
                     break
                 else
@@ -4182,6 +5017,7 @@ for _, proc in ipairs(py.iter_list(lingering)) do
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if py.exc_match(__err, {"NoSuchProcess", "AccessDenied", "ZombieProcess"}) then
                     break
                 else
@@ -4230,6 +5066,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if py.exc_match(__err, {"TypeError", "ValueError", "OverflowError"}) then
             return DEFAULT_TASK_STALL_TIMEOUT
         else
@@ -4246,13 +5083,20 @@ check_times = function(start_time, timeout, logs)
 local now_time
     do
         local __args_check = py.pack(start_time, timeout, logs)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["start_time"] ~= nil then start_time = __a["start_time"] end
-                if __a["timeout"] ~= nil then timeout = __a["timeout"] end
-                if __a["logs"] ~= nil then logs = __a["logs"] end
+                __kw_tbl = __a
+                if start_time == __a then start_time = nil end
+                if timeout == __a then timeout = nil end
+                if logs == __a then logs = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_time"] ~= nil then start_time = __kw_tbl["start_time"] end
+            if __kw_tbl["timeout"] ~= nil then timeout = __kw_tbl["timeout"] end
+            if __kw_tbl["logs"] ~= nil then logs = __kw_tbl["logs"] end
         end
     end
     if timeout == nil then timeout = nil end
@@ -4279,7 +5123,7 @@ local is_windows, position, saved_hwnd, start_time
 start_time = Auto.now_s()
 is_windows = (not py.truthy(cfg.simulator))
 if py.truthy(is_windows) then
-    saved_hwnd = __SKIP_TBL__.handle.hwnd
+    saved_hwnd = Auto.get_hwnd()
 end
 local __brk_4 = false
 while py.truthy(true) do
@@ -4289,8 +5133,8 @@ while py.truthy(true) do
             start_time = Auto.now_s()
             break
         end
-        if (py.truthy(is_windows) and py.truthy(((not py.eq(__SKIP_TBL__.handle.hwnd, saved_hwnd))))) then
-            saved_hwnd = __SKIP_TBL__.handle.hwnd
+        if (py.truthy(is_windows) and py.truthy(((not py.eq(Auto.get_hwnd(), saved_hwnd))))) then
+            saved_hwnd = Auto.get_hwnd()
             start_time = Auto.now_s()
         end
         if py.truthy(((Auto.get_restore_time() ~= nil))) then
@@ -4366,6 +5210,11311 @@ rawset(_G.__AALC_MODS, "retry", M)
 return M
 end
 
+__mods["shared.reward_card"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.reward_card"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (reward_card)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local monotonic = function() return Auto.now_s() end
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local retry = py.lazy('retry', 'retry')
+local reward_card_model, _CLAIM_RETRY_DELAY, get_reward_card
+reward_card_model = (function() local __d1 = py.dict(); py.setsub(__d1, 0, {"gain_starlight", "gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource"}); py.setsub(__d1, 1, {"gain_starlight", "gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource"}); py.setsub(__d1, 2, {"gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight"}); py.setsub(__d1, 3, {"gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight"}); return __d1 end)()
+_CLAIM_RETRY_DELAY = 5.0
+get_reward_card = function(model)
+local card, claim_retry_at, confirm_position, loop_count, reward_card, select_reward, state
+    do
+        local __args_check = py.pack(model)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if model == __a then model = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["model"] ~= nil then model = __kw_tbl["model"] end
+        end
+    end
+    if model == nil then model = 0 end
+loop_count = 30
+claim_retry_at = 0.0
+state = "select_reward"
+Auto.set_model("clam")
+reward_card = py.sub(reward_card_model, model)
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            return true
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { model = "clam" })) then
+            do local _ = py.log_level("debug", "奖励卡领取后识别到EGO确认，领取流程结束", nil) end
+            return true
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_card.png" }, {  })) then
+            do local _ = py.log_level("debug", "奖励卡领取后进入饰品选择，交回镜牢主循环处理", nil) end
+            return true
+        end
+        if py.truthy(Auto.click_element({ "mirror/get_reward_card/continue_choosing_assets.png" }, { model = "clam" })) then
+            state = "select_reward"
+            break
+        end
+        if py.truthy((py.eq(state, "claim_reward"))) then
+            if py.truthy((function() confirm_position = Auto.find_element({ "mirror/get_reward_card/get_reward_card_confirm_assets.png" }, { threshold = 0.75, model = "clam" }); return confirm_position end)()) then
+                do local _ = Auto.mouse_click({ py.sub(confirm_position, 0), py.sub(confirm_position, 1) }, {  }) end
+                claim_retry_at = py.add(monotonic(), _CLAIM_RETRY_DELAY)
+                state = "wait_result"
+                do local _ = py.log_level("debug", "已点击奖励卡领取按钮，等待页面切换", nil) end
+                break
+            end
+        elseif py.truthy((py.eq(state, "wait_result"))) then
+            if py.truthy((function() confirm_position = Auto.find_element({ "mirror/get_reward_card/get_reward_card_confirm_assets.png" }, { threshold = 0.75, model = "clam" }); return confirm_position end)()) then
+                if py.truthy((py.ge(monotonic(), claim_retry_at))) then
+                    do local _ = Auto.mouse_click({ py.sub(confirm_position, 0), py.sub(confirm_position, 1) }, {  }) end
+                    claim_retry_at = py.add(monotonic(), _CLAIM_RETRY_DELAY)
+                    do local _ = py.log_level("debug", "奖励卡领取按钮仍在原位置，重新点击", nil) end
+                    break
+                end
+            end
+        end
+        if py.truthy((py.eq(state, "select_reward"))) then
+            select_reward = false
+            local __brk_2 = false
+            for _, card in ipairs(py.iter_list(reward_card)) do
+                local __cont_2 = false
+                repeat
+                    if py.truthy(Auto.click_element({ ("mirror/get_reward_card/" .. py.str(card) .. ".png") }, {  })) then
+                        select_reward = true
+                        __brk_2 = true
+                        break
+                    end
+                until true
+                if __brk_2 then break end
+            end
+            if py.truthy(select_reward) then
+                state = "claim_reward"
+                break
+            end
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法获取奖励卡", nil) end
+            return false
+        end
+    until true
+    if __brk_1 then break end
+end
+end
+M["reward_card_model"] = reward_card_model
+M["_CLAIM_RETRY_DELAY"] = _CLAIM_RETRY_DELAY
+M["get_reward_card"] = get_reward_card
+py.register("reward_card", M)
+rawset(_G.__AALC_MODS, "reward_card", M)
+return M
+end
+
+__mods["shared.back_init_menu"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.back_init_menu"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (back_init_menu)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local update_model_for_retry = function(remaining, normal_at, aggressive_at)
+    normal_at = normal_at or 20
+    aggressive_at = aggressive_at or 10
+    if remaining < aggressive_at then Auto.set_model('aggressive')
+    elseif remaining < normal_at then Auto.set_model('normal') end
+end
+local monotonic = function() return Auto.now_s() end
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local __req_mod_reward_card = require("reward_card")
+py.register("reward_card", __req_mod_reward_card)
+local click_title_screen_safely = py.lazy('retry', 'click_title_screen_safely')
+local ensure_simulator_game_started = py.lazy('retry', 'ensure_simulator_game_started')
+local get_task_stall_timeout = py.lazy('retry', 'get_task_stall_timeout')
+local retry = py.lazy('retry', 'retry')
+local get_reward_card = py.lazy('reward_card', 'get_reward_card')
+local LOOP_COUNT, back_init_menu
+LOOP_COUNT = 30
+back_init_menu = function(allow_restart)
+local loop_count, msg, now_time, recovery_started_at, recovery_timeout, seoul_tz, time_remaining, today_10am, today_12pm, total_seconds
+    do
+        local __args_check = py.pack(allow_restart)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if allow_restart == __a then allow_restart = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["allow_restart"] ~= nil then allow_restart = __kw_tbl["allow_restart"] end
+        end
+    end
+    if allow_restart == nil then allow_restart = true end
+loop_count = LOOP_COUNT
+recovery_started_at = monotonic()
+recovery_timeout = __req_mod_retry.get_task_stall_timeout()
+Auto.set_model("clam")
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        loop_count = py.max(0, py.minus(loop_count, 1))
+        do local _ = update_model_for_retry(loop_count, 20, 10) end
+        if py.truthy((py.ge(py.minus(monotonic(), recovery_started_at), recovery_timeout))) then
+            if (not py.truthy(allow_restart)) then
+                do local _ = py.log_level("warn", "无法返回主界面，本次调用禁用内部重启，返回失败", nil) end
+                return false
+            end
+            local kill_game = py.lazy('retry', 'kill_game')
+            local restart_game = py.lazy('retry', 'restart_game')
+            do local _ = py.log_level("error", ("返回主界面等待超过" .. py.str(recovery_timeout) .. "秒，尝试重启游戏"), nil) end
+            do local _ = kill_game() end
+            do local _ = restart_game() end
+            recovery_started_at = monotonic()
+            loop_count = LOOP_COUNT
+            Auto.set_model("clam")
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(__req_mod_retry.ensure_simulator_game_started()) then
+            recovery_started_at = monotonic()
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if (py.truthy(Auto.click_element({ "home/window_assets.png" }, {  })) and py.truthy(Auto.find_element({ "home/mail_assets.png" }, { model = "normal" }))) then
+            return true
+        end
+        if py.truthy(Auto.find_element({ "base/notification_close_assets.png" }, {  })) then
+            local datetime = py.datetime
+            local ZoneInfo = __SKIP_FN__
+            local kill_game = py.lazy('retry', 'kill_game')
+            local restart_game = py.lazy('retry', 'restart_game')
+            local get_day_of_week = py.get_day_of_week
+            do local _ = kill_game() end
+            if py.truthy((py.eq(py.get_day_of_week(), 4))) then
+                seoul_tz = nil
+                now_time = py.datetime.now(seoul_tz)
+                today_10am = py.mcall(now_time, "replace", py.pack(), { __py_kw = true, hour = 10, minute = 0, second = 0, microsecond = 0 })
+                today_12pm = py.mcall(now_time, "replace", py.pack(), { __py_kw = true, hour = 12, minute = 0, second = 0, microsecond = 0 })
+                if py.truthy((py.truthy(py.le(today_10am, now_time)) and py.truthy(py.le(now_time, today_12pm)))) then
+                    time_remaining = py.minus(today_12pm, now_time)
+                    total_seconds = py.int(py.mcall(time_remaining, "total_seconds", py.pack()))
+                    msg = ("当前时间为Limbus周常维护时间，距离正常维护时间结束还有" .. py.str(total_seconds) .. "秒，脚本程序将暂停同样时间")
+                    do local _ = py.log_level("info", msg, nil) end
+                    do local _ = Auto.sleep(total_seconds) end
+                end
+            end
+            if (not py.truthy(allow_restart)) then
+                do local _ = py.log_level("warn", "检测到维护提示且本次调用禁用内部重启，返回失败", nil) end
+                return false
+            end
+            do local _ = restart_game() end
+            recovery_started_at = monotonic()
+            loop_count = LOOP_COUNT
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/to_window_assets.png" }, { threshold = 0.75 })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            do local _ = Auto.click_element({ "mirror/road_in_mir/setting_assets.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  })) then
+            do local _ = __req_mod_reward_card.get_reward_card() end
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_skip_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_skip_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "scenes/story_meun_assets.png" }, {  })) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "base/waiting_assets.png" }, {  })) or py.truthy(Auto.find_element({ "base/waiting_2_assets.png" }, {  }))) then
+            recovery_started_at = monotonic()
+            break
+        end
+        if (py.truthy(Auto.click_element({ "home/back_assets.png" }, {  })) or py.truthy(Auto.click_element({ "home/back2_assets.png" }, {  }))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  })) or py.truthy(Auto.click_element({ "battle/normal_give_up_assets.png" }, {  })) then
+            break
+        end
+        if (not py.truthy(Auto.find_element({ "home/drive_assets.png" }, {  }))) and (not py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) and py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            do local _ = Auto.click_element({ "battle/give_up_assets.png" }, { take_screenshot = true }) end
+            do local _ = Auto.click_element({ "battle/normal_give_up_assets.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/close_anniversary_event_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "base/clear_all_caches_assets.png" }, { model = "clam" })) then
+            if py.truthy(Auto.click_element({ "base/update_confirm_assets.png" }, {  })) then
+                recovery_started_at = monotonic()
+                break
+            end
+            do local _ = __req_mod_retry.click_title_screen_safely() end
+            loop_count = LOOP_COUNT
+            break
+        end
+        if py.truthy(Auto.click_element({ "base/only_option_assets.png" }, { model = "clam" })) then
+            break
+        end
+        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+        do local _ = py.mcall(auto, "key_press", py.pack("esc"), nil) end
+    until true
+    if __brk_1 then break end
+end
+end
+M["update_model_for_retry"] = update_model_for_retry
+M["LOOP_COUNT"] = LOOP_COUNT
+M["back_init_menu"] = back_init_menu
+py.register("back_init_menu", M)
+rawset(_G.__AALC_MODS, "back_init_menu", M)
+return M
+end
+
+__mods["shared.event_handling"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.event_handling"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (event_handling)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local EventHandling, black_out_red, is_edit_distance_one, extract_levels
+EventHandling = {}
+EventHandling.__name = "EventHandling"
+EventHandling.__mt = { __index = EventHandling, __cls = true, __cls_table = EventHandling, __cls_name = "EventHandling" }
+EventHandling.new = function(...)
+    local self_obj = setmetatable({}, { __index = EventHandling, __cls = true, __cls_table = EventHandling, __cls_name = "EventHandling" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(EventHandling, { __call = function(cls, ...) return cls.new(...) end })
+EventHandling.SUCCESS_LEVEL_ASSETS = py.tup("event/very_high.png", "event/high.png", "event/normal.png")
+EventHandling.WARN_LEVEL_ASSETS = py.tup("event/low.png", "event/very_low.png")
+EventHandling.SUCCESS_LEVEL_PRIORITY = py.tup("very high", "high", "normal", "low", "very low")
+EventHandling.SUCCESS_LEVEL_THRESHOLD = 0.74
+EventHandling.ACTION_RETRY_INTERVAL = 0.75
+EventHandling.JUDGMENT_VERY_HIGH_THRESHOLD = 0.85
+EventHandling.SINNER_COUNT = 12
+EventHandling.__init__ = function(self)
+self.last_action_time = py.float("-inf")
+self.fallback_offset = 0
+self.sinner_bbox = nil
+end
+EventHandling._can_retry = function(self, now)
+    do
+        local __args_check = py.pack(now)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if now == __a then now = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["now"] ~= nil then now = __kw_tbl["now"] end
+        end
+    end
+return (py.ge(py.minus(now, self.last_action_time), self.ACTION_RETRY_INTERVAL))
+end
+EventHandling.decision_event_handling = function(self)
+local bbox_img, frame, now
+now = Auto.now_s()
+if (not py.truthy(py.mcall(self, "_can_retry", py.pack(now)))) then
+    return false
+end
+if py.truthy((((function() bbox_img = Auto.load_image("event/all_sinner_bbox.png"); return bbox_img end)() == nil))) then
+    self.sinner_bbox = nil
+    return false
+end
+self.sinner_bbox = Auto.get_bbox(bbox_img)
+if py.truthy(((Auto.take_screenshot({  }, { gray = false }) ~= nil))) then
+    frame = Auto.screen_img()
+    do local _ = black_out_red(frame, self.sinner_bbox) end
+    if py.truthy(py.mcall(self, "_click_first_hit", py.pack(self.SUCCESS_LEVEL_ASSETS, now))) then
+        return true
+    end
+end
+do local _ = Auto.take_screenshot({  }, {  }) end
+if py.truthy(py.mcall(self, "_click_first_hit", py.pack(self.WARN_LEVEL_ASSETS, now))) then
+    return true
+end
+return py.mcall(self, "decision_event_handling_ocr", py.pack(), { __py_kw = true, now = now })
+end
+EventHandling._click_first_hit = function(self, assets, now)
+    for _, asset in ipairs(py.iter_list(assets)) do
+        local pos = Auto.find_element({ target = asset, threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(pos) then
+            auto.mouse_action_with_pos({ { py.sub(pos, 0), py.sub(pos, 1) } }, { offset = false })
+            self.last_action_time = now; self.fallback_offset = 0; return true
+        end
+    end
+    return false
+end
+EventHandling.judgment_event_handling = function(self)
+    local now = Auto.now_s()
+    if (not py.truthy(Auto.find_language_text({ { "判定阈值", "判定闻值" }, { "check threshold" } }, {  }))) then
+        return false
+    end
+    if (not py.truthy(py.mcall(self, "_can_retry", py.pack(now)))) then
+        return true
+    end
+    local sc = (py.num(cfg.set_win_size) / py.num(1440))
+    local button_crop = py.tup(2000 * sc, 1200 * sc, 2560 * sc, 1440 * sc)
+    local perform_btn = Auto.find_language_text({ { "进行判定", "开始判定" }, { "perform the check", "perform check" } }, { my_crop = button_crop })
+    if py.truthy(perform_btn) then
+        do local _ = Auto.mouse_click({ py.sub(perform_btn, 0), py.sub(perform_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击进行判定", nil) end
+        return true
+    end
+    local continue_btn = Auto.find_language_text({ { "继续", "确定", "确认" }, { "continue", "proceed", "confirm" } }, { my_crop = button_crop })
+    if py.truthy(continue_btn) then
+        do local _ = Auto.mouse_click({ py.sub(continue_btn, 0), py.sub(continue_btn, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：点击继续", nil) end
+        return true
+    end
+    local skip_pos = Auto.find_element({ "event/skip_assets.png" }, { threshold = 0.75 })
+    if (not py.truthy(skip_pos)) then
+        return false
+    end
+    local result_txt = Auto.find_language_text({ { "判定失败", "判定成功" }, { "check failed", "check succeeded" } }, {  })
+    if py.truthy(result_txt) then
+        do local _ = Auto.mouse_click({ py.sub(skip_pos, 0), py.sub(skip_pos, 1) }, {  }) end
+        self.last_action_time = now
+        do local _ = py.log_level("info", "新版判定事件：判定结果出现，点击 SKIP", nil) end
+        return true
+    end
+    local title = Auto.find_language_text({ { "应该让谁完成", "让谁完成", "选择一位罪人" }, { "who should", "choose a sinner" } }, {  })
+    if (not py.truthy(title)) then
+        return false
+    end
+    if self.sinner_bbox == nil then
+        local bbox_img = Auto.load_image("event/all_sinner_bbox.png")
+        if bbox_img ~= nil then
+            self.sinner_bbox = Auto.get_bbox(bbox_img)
+        end
+    end
+    local best_pos = nil
+    local is_fallback = false
+    if py.truthy(Auto.take_screenshot({  }, { gray = false })) then
+        Auto.black_out_red(self.sinner_bbox)
+        local c = Auto.find_element({ "event/very_high.png" }, { find_type = "image_with_multiple_targets", threshold = self.JUDGMENT_VERY_HIGH_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/high.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/normal.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        do local _ = Auto.take_screenshot({  }, {  }) end
+        local c = Auto.find_element({ "event/low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+        if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        if not py.truthy(best_pos) then
+            c = Auto.find_element({ "event/very_low.png" }, { find_type = "image_with_multiple_targets", threshold = self.SUCCESS_LEVEL_THRESHOLD, my_crop = self.sinner_bbox })
+            if py.truthy(c) and py.gt(py.len(c), 0) then best_pos = py.sub(c, 0) end
+        end
+    end
+    if not py.truthy(best_pos) then
+        best_pos = py.tup((150 + 140 * self.fallback_offset) * sc, 1300 * sc)
+        is_fallback = true
+    end
+    if is_fallback then
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0), py.sub(best_pos, 1) }, {  }) end
+    else
+        do local _ = Auto.mouse_click({ py.sub(best_pos, 0) + 20 * sc, py.sub(best_pos, 1) + 60 * sc }, {  }) end
+    end
+    self.last_action_time = now
+    self.fallback_offset = py.mod(py.add(self.fallback_offset, 1), self.SINNER_COUNT)
+    do local _ = py.log_level("info", "新版判定事件：已选择罪人卡片", nil) end
+    return true
+end
+EventHandling.decision_event_handling_ocr = function(self, now)
+local level, levels, msg, ocr_data, order, scale, sinner_index, target_sinner
+    do
+        local __args_check = py.pack(now)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if now == __a then now = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["now"] ~= nil then now = __kw_tbl["now"] end
+        end
+    end
+    if now == nil then now = nil end
+now = py.ternary(py.truthy(((now == nil))), function() return Auto.now_s() end, function() return now end)
+if (not py.truthy(py.mcall(self, "_can_retry", py.pack(now)))) then
+    return false
+end
+if py.truthy(((self.sinner_bbox == nil))) then
+    return false
+end
+order = 0
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        ocr_data = Auto.find_text_element({ "" }, { my_crop = self.sinner_bbox, only_text = true })
+        levels = extract_levels(py.or_(ocr_data, function() return {} end))
+        order = py.next((function()
+local __out1 = {}
+    for _, level in ipairs(py.iter_list(self.SUCCESS_LEVEL_PRIORITY)) do
+        if py.truthy((py.in_(level, levels))) then
+            __out1[#__out1 + 1] = py.mcall(levels, "index", py.pack(level))
+        end
+    end
+    return __out1
+end)(), 0)
+        if (not py.truthy(levels)) then
+            do local _ = py.log_level("debug", "OCR未识别到事件成功率，轮换点击底部罪人作为兜底", nil) end
+        end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            local e = tostring(__err)
+            msg = ("OCR识别事件成功率失败，错误信息：" .. py.str(e))
+            do local _ = py.log_level("debug", msg, nil) end
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+sinner_index = py.mod(py.add(order, self.fallback_offset), self.SINNER_COUNT)
+target_sinner = {py.mul(py.add(150, py.mul(140, sinner_index)), scale), py.mul(1300, scale)}
+do local _ = Auto.mouse_click({ py.sub(target_sinner, 0), py.sub(target_sinner, 1) }, {  }) end
+self.last_action_time = now
+self.fallback_offset = py.mod(py.add(self.fallback_offset, 1), self.SINNER_COUNT)
+return true
+end
+EventHandling.click_option_avoiding_unknown = function(self)
+local above, others, owner, p, positions, target, unknown_pos
+unknown_pos = Auto.find_element({ "event/unknown_event.png" }, {  })
+if (not py.truthy(unknown_pos)) then
+    return false
+end
+positions = Auto.find_element({ "event/select_first_option_assets.png" }, { find_type = "image_with_multiple_targets", threshold = 0.75 })
+if (not py.truthy(positions)) then
+    return false
+end
+above = (function()
+local __out2 = {}
+    for _, p in ipairs(py.iter_list(positions)) do
+        if py.truthy((py.le(py.sub(p, 1), py.sub(unknown_pos, 1)))) then
+            __out2[#__out2 + 1] = p
+        end
+    end
+    return __out2
+end)()
+owner = py.ternary(py.truthy(above), function() return py.max_kw({ __py_kw = true, key = (function(p) return py.sub(p, 1) end) }, above) end, function() return py.min_kw({ __py_kw = true, key = (function(p) return math.abs(py.num(py.minus(py.sub(p, 1), py.sub(unknown_pos, 1)))) end) }, positions) end)
+others = (function()
+local __out3 = {}
+    for _, p in ipairs(py.iter_list(positions)) do
+        if py.truthy(((p ~= owner))) then
+            __out3[#__out3 + 1] = p
+        end
+    end
+    return __out3
+end)()
+target = py.ternary(py.truthy(others), function() return py.min_kw({ __py_kw = true, key = (function(p) return math.abs(py.num(py.minus(py.sub(p, 1), py.sub(unknown_pos, 1)))) end) }, others) end, function() return owner end)
+do local _ = py.log_level("info", "小指良单通模式：跳过“？？？”选项，规避诅咒饰品", nil) end
+do local _ = Auto.mouse_click({ py.sub(target, 0), py.sub(target, 1) }, {  }) end
+return true
+end
+black_out_red = function(frame_rgb, bbox)
+    Auto.black_out_red(bbox)
+    return nil
+end
+is_edit_distance_one = function(s1, s2)
+local c1, c2, diff, i, j, len1, len2, remaining
+    do
+        local __args_check = py.pack(s1, s2)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if s1 == __a then s1 = nil end
+                if s2 == __a then s2 = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["s1"] ~= nil then s1 = __kw_tbl["s1"] end
+            if __kw_tbl["s2"] ~= nil then s2 = __kw_tbl["s2"] end
+        end
+    end
+do local __u4 = py.tup(py.len(s1), py.len(s2))
+len1 = py.sub(__u4, 0)
+len2 = py.sub(__u4, 1)
+end
+if py.truthy((py.gt(math.abs(py.num(py.minus(len1, len2))), 1))) then
+    return false
+end
+if py.truthy((py.eq(len1, len2))) then
+    diff = 0
+    local __brk_1 = false
+    for _, __it5 in ipairs(py.iter_list(py.zip(s1, s2))) do
+        local c1 = py.sub(__it5, 0)
+        local c2 = py.sub(__it5, 1)
+        local __cont_1 = false
+        repeat
+            if py.truthy(((not py.eq(c1, c2)))) then
+                diff = py.add(diff, 1)
+                if py.truthy((py.gt(diff, 1))) then
+                    return false
+                end
+            end
+        until true
+        if __brk_1 then break end
+    end
+    return (py.eq(diff, 1))
+end
+if py.truthy((py.gt(len1, len2))) then
+    do local __u6 = py.tup(s2, s1)
+    s1 = py.sub(__u6, 0)
+    s2 = py.sub(__u6, 1)
+    end
+    do local __u7 = py.tup(len2, len1)
+    len1 = py.sub(__u7, 0)
+    len2 = py.sub(__u7, 1)
+    end
+end
+do local __mt8 = 0
+i = __mt8
+j = __mt8
+end
+local __brk_2 = false
+while (py.truthy((py.lt(i, len1))) and py.truthy((py.lt(j, len2)))) do
+    local __cont_2 = false
+    repeat
+        if py.truthy((py.eq(py.sub(s1, i), py.sub(s2, j)))) then
+            i = py.add(i, 1)
+        else
+            if py.truthy((py.gt(j, i))) then
+                return false
+            end
+            j = py.add(j, 1)
+            break
+        end
+        j = py.add(j, 1)
+    until true
+    if __brk_2 then break end
+end
+remaining = py.minus(len2, j)
+return (py.le(remaining, 1))
+end
+extract_levels = function(data)
+local exact_match, fuzzy_match, i, item, level_name, level_str, levels, matched, s, sub_len, substr
+    do
+        local __args_check = py.pack(data)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if data == __a then data = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
+        end
+    end
+exact_match = py.dict({["low"] = "low"})
+fuzzy_match = py.dict({["veryhigh"] = "very high", ["high"] = "high", ["normal"] = "normal", ["verylow"] = "very low"})
+levels = {}
+local __brk_3 = false
+for _, item in ipairs(py.iter_list(data)) do
+    local __cont_3 = false
+    repeat
+        s = py.mcall(py.mcall(py.str(item), "lower", py.pack()), "replace", py.pack(" ", ""))
+        i = 0
+        local __brk_4 = false
+        while py.truthy((py.lt(i, py.len(s)))) do
+            local __cont_4 = false
+            repeat
+                matched = false
+                local __brk_5 = false
+                for _, __it9 in ipairs(py.iter_list(py.mcall(exact_match, "items", py.pack()))) do
+                    local level_str = py.sub(__it9, 0)
+                    local level_name = py.sub(__it9, 1)
+                    local __cont_5 = false
+                    repeat
+                        if py.truthy(py.mcall(s, "startswith", py.pack(level_str, i))) then
+                            do local _ = py.mcall(levels, "append", py.pack(level_name)) end
+                            i = py.add(i, py.len(level_str))
+                            matched = true
+                            __brk_5 = true
+                            break
+                        end
+                    until true
+                    if __brk_5 then break end
+                end
+                if py.truthy(matched) then
+                    break
+                end
+                local __brk_6 = false
+                for _, __it10 in ipairs(py.iter_list(py.mcall(fuzzy_match, "items", py.pack()))) do
+                    local level_str = py.sub(__it10, 0)
+                    local level_name = py.sub(__it10, 1)
+                    local __cont_6 = false
+                    repeat
+                        local __brk_7 = false
+                        for _, sub_len in ipairs(py.iter_list({py.minus(py.len(level_str), 1), py.len(level_str), py.add(py.len(level_str), 1)})) do
+                            local __cont_7 = false
+                            repeat
+                                if (py.truthy((py.le(sub_len, 0))) or py.truthy((py.gt(py.add(i, sub_len), py.len(s))))) then
+                                    break
+                                end
+                                substr = py.sub(s, py.__slice_key(i, py.add(i, sub_len)))
+                                if (py.truthy((py.eq(substr, level_str))) or py.truthy(is_edit_distance_one(substr, level_str))) then
+                                    do local _ = py.mcall(levels, "append", py.pack(level_name)) end
+                                    i = py.add(i, sub_len)
+                                    matched = true
+                                    __brk_7 = true
+                                    break
+                                end
+                            until true
+                            if __brk_7 then break end
+                        end
+                        if py.truthy(matched) then
+                            __brk_6 = true
+                            break
+                        end
+                    until true
+                    if __brk_6 then break end
+                end
+                if (not py.truthy(matched)) then
+                    i = py.add(i, 1)
+                end
+            until true
+            if __brk_4 then break end
+        end
+    until true
+    if __brk_3 then break end
+end
+return levels
+end
+local event_handling = EventHandling.new()
+M.event_handling = event_handling
+M.__singleton = event_handling
+for _, m in ipairs({ "decision_event_handling", "click_option_avoiding_unknown", "decision_event_handling_ocr" }) do
+    M[m] = function(...) return event_handling[m](event_handling, ...) end
+end
+M["EventHandling"] = EventHandling
+M["black_out_red"] = black_out_red
+M["is_edit_distance_one"] = is_edit_distance_one
+M["extract_levels"] = extract_levels
+py.register("event_handling", M)
+rawset(_G.__AALC_MODS, "event_handling", M)
+return M
+end
+
+__mods["shared.team_formation"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.team_formation"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (team_formation)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local ceil = math.ceil
+local sleep = function(sec) Auto.sleep(sec) end
+local WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE, NAMED_TEAM_PAGE_SWIPE_DISTANCE, TEAM_LIST_RESET_BOTTOM_MARGIN, ORDERED_TEAM_PAGE_SIZE, ORDERED_TEAM_COUNT, ORDERED_TEAM_VISIBLE_ROWS, ORDERED_TEAM_ROW_HEIGHT, SIMULATOR_ORDERED_TEAM_PAGE_SWIPE_DISTANCE, ORDERED_TEAM_LAST_PAGE_INDEX, ORDERED_TEAM_LAST_PAGE_START, ORDERED_TEAM_BOTTOM_PAGE_OFFSET, ORDERED_TEAM_PAGE_SWIPE_DISTANCE, ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE, clean_team, team_formation
+local _ordered_team_page_swipe_distance, _team_list_reset_swipe_distance, _team_list_reset_swipe_count, _ordered_team_location, _ordered_team_click_offset, select_battle_team, deal_with_spills, check_team, load_team_code_in_game
+WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE = 400
+NAMED_TEAM_PAGE_SWIPE_DISTANCE = 385
+TEAM_LIST_RESET_BOTTOM_MARGIN = 60
+ORDERED_TEAM_PAGE_SIZE = 5
+ORDERED_TEAM_COUNT = 40
+ORDERED_TEAM_VISIBLE_ROWS = 6
+ORDERED_TEAM_ROW_HEIGHT = 72.5
+SIMULATOR_ORDERED_TEAM_PAGE_SWIPE_DISTANCE = 375
+ORDERED_TEAM_LAST_PAGE_INDEX = py.fdiv(py.minus(ORDERED_TEAM_COUNT, 1), ORDERED_TEAM_PAGE_SIZE)
+ORDERED_TEAM_LAST_PAGE_START = py.add(py.minus(ORDERED_TEAM_COUNT, ORDERED_TEAM_VISIBLE_ROWS), 1)
+ORDERED_TEAM_BOTTOM_PAGE_OFFSET = (py.num(ORDERED_TEAM_ROW_HEIGHT) / py.num(2))
+ORDERED_TEAM_PAGE_SWIPE_DISTANCE = py.mul(ORDERED_TEAM_ROW_HEIGHT, ORDERED_TEAM_PAGE_SIZE)
+ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE = py.minus(py.mul(py.minus(py.minus(ORDERED_TEAM_LAST_PAGE_START, 1), py.mul(py.minus(ORDERED_TEAM_LAST_PAGE_INDEX, 1), ORDERED_TEAM_PAGE_SIZE)), ORDERED_TEAM_ROW_HEIGHT), ORDERED_TEAM_BOTTOM_PAGE_OFFSET)
+clean_team = function()
+local identify_position, scale
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "teams/clear_selection_confirm_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if (py.truthy((function() identify_position = Auto.find_element({ "teams/identify_assets.png" }, {  }); return identify_position end)()) and py.truthy(Auto.mouse_action_with_pos({ {py.sub(identify_position, 0), py.add(py.sub(identify_position, 1), py.mul(600, scale))} }, {  }))) then
+            do local _ = Auto.sleep(0.5) end
+            do local _ = Auto.take_screenshot({  }, {  }) end
+            if py.truthy(((Auto.find_element({ "teams/clear_selection_confirm_assets.png" }, {  }) == nil))) then
+                __brk_1 = true
+                break
+            end
+        end
+    until true
+    if __brk_1 then break end
+end
+end
+team_formation = function(sinner_team)
+local first_sinner, i, reset_team, scale, sinner
+    do
+        local __args_check = py.pack(sinner_team)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if sinner_team == __a then sinner_team = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["sinner_team"] ~= nil then sinner_team = __kw_tbl["sinner_team"] end
+        end
+    end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+do local _ = clean_team() end
+local __brk_2 = false
+while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+    local __cont_2 = false
+    repeat
+        break
+    until true
+    if __brk_2 then break end
+end
+if py.truthy((function() reset_team = Auto.find_element({ "teams/identify_assets.png" }, {  }); return reset_team end)()) then
+    first_sinner = {py.minus(py.sub(reset_team, 0), py.mul(1800, scale)), py.add(py.sub(reset_team, 1), py.mul(130, scale))}
+else
+    do local _ = py.log_level("error", "无法找到罪人编队的起始位置", nil) end
+    return
+end
+do local _ = Auto.sleep(0.5) end
+local __brk_3 = false
+do local __st, __sp = 1, 13; local __step = 1
+    for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_3 = false
+        repeat
+            if py.truthy((py.in_(i, sinner_team))) then
+                sinner = py.mcall(sinner_team, "index", py.pack(i))
+            else
+                return
+            end
+            if py.truthy((py.le(sinner, 5))) then
+                do local _ = Auto.mouse_click({ py.add(py.sub(first_sinner, 0), py.mul(py.mul(270, sinner), scale)), py.sub(first_sinner, 1) }, {  }) end
+            else
+                do local _ = Auto.mouse_click({ py.add(py.sub(first_sinner, 0), py.mul(py.mul(270, py.minus(sinner, 6)), scale)), py.add(py.sub(first_sinner, 1), py.mul(500, scale)) }, {  }) end
+            end
+            do local _ = Auto.sleep(cfg.mouse_action_interval) end
+        until true
+        if __brk_3 then break end
+    end
+end
+end
+_ordered_team_page_swipe_distance = function(page_index)
+    do
+        local __args_check = py.pack(page_index)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if page_index == __a then page_index = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_index"] ~= nil then page_index = __kw_tbl["page_index"] end
+        end
+    end
+    if page_index == nil then page_index = nil end
+if (not py.truthy(cfg.simulator)) then
+    return WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+end
+if py.truthy((py.eq(py.getattr(cfg, "simulator_type", 10), 0))) then
+    if py.truthy((py.eq(page_index, ORDERED_TEAM_LAST_PAGE_INDEX))) then
+        return ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE
+    end
+    return ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+end
+return SIMULATOR_ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+end
+_team_list_reset_swipe_distance = function(start_y, window_height, scale)
+    do
+        local __args_check = py.pack(start_y, window_height, scale)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if start_y == __a then start_y = nil end
+                if window_height == __a then window_height = nil end
+                if scale == __a then scale = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_y"] ~= nil then start_y = __kw_tbl["start_y"] end
+            if __kw_tbl["window_height"] ~= nil then window_height = __kw_tbl["window_height"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
+        end
+    end
+return py.max(0, py.minus(py.minus(window_height, start_y), py.mul(TEAM_LIST_RESET_BOTTOM_MARGIN, scale)))
+end
+_team_list_reset_swipe_count = function(reset_distance, scale)
+local scroll_extent
+    do
+        local __args_check = py.pack(reset_distance, scale)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if reset_distance == __a then reset_distance = nil end
+                if scale == __a then scale = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["reset_distance"] ~= nil then reset_distance = __kw_tbl["reset_distance"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
+        end
+    end
+scroll_extent = py.mul(py.minus(py.mul(py.minus(ORDERED_TEAM_LAST_PAGE_START, 1), ORDERED_TEAM_ROW_HEIGHT), ORDERED_TEAM_BOTTOM_PAGE_OFFSET), scale)
+return math.ceil((py.num(scroll_extent) / py.num(py.max(reset_distance, 1))))
+end
+_ordered_team_location = function(num)
+local logical_page_start, page_count, visible_page_start
+    do
+        local __args_check = py.pack(num)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if num == __a then num = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
+        end
+    end
+page_count = py.fdiv(py.minus(num, 1), ORDERED_TEAM_PAGE_SIZE)
+logical_page_start = py.add(py.mul(page_count, ORDERED_TEAM_PAGE_SIZE), 1)
+visible_page_start = py.min(logical_page_start, ORDERED_TEAM_LAST_PAGE_START)
+return py.tup(page_count, py.minus(num, visible_page_start))
+end
+_ordered_team_click_offset = function(page_count, team_order)
+local offset
+    do
+        local __args_check = py.pack(page_count, team_order)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if page_count == __a then page_count = nil end
+                if team_order == __a then team_order = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["page_count"] ~= nil then page_count = __kw_tbl["page_count"] end
+            if __kw_tbl["team_order"] ~= nil then team_order = __kw_tbl["team_order"] end
+        end
+    end
+offset = py.mul(ORDERED_TEAM_ROW_HEIGHT, team_order)
+if py.truthy((py.eq(page_count, ORDERED_TEAM_LAST_PAGE_INDEX))) then
+    offset = py.add(offset, ORDERED_TEAM_BOTTOM_PAGE_OFFSET)
+end
+return offset
+end
+select_battle_team = function(num)
+local _, back_button, find, first_position, i, identify_position, msg, my_position, ordered_page_distance, page_index, position, position_bbox, reset_distance, reset_swipe_count, scale, team_name_en, team_name_zh, team_order, team_position, team_range
+    do
+        local __args_check = py.pack(num)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if num == __a then num = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["num"] ~= nil then num = __kw_tbl["num"] end
+        end
+    end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+my_position = {0, py.mul(150, scale)}
+find = false
+local __brk_4 = false
+while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+    local __cont_4 = false
+    repeat
+        break
+    until true
+    if __brk_4 then break end
+end
+if py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", threshold = 0.9 })) then
+    if py.truthy((function() back_button = Auto.find_element({ "home/back_assets.png" }, { model = "normal" }); return back_button end)()) then
+        do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+    elseif py.truthy((function() back_button = Auto.find_element({ "home/back2_assets.png" }, { model = "normal" }); return back_button end)()) then
+        do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+    end
+end
+if py.truthy((function() identify_position = Auto.find_element({ "teams/identify_assets.png" }, { take_screenshot = true }); return identify_position end)()) then
+    position = {py.minus(py.sub(identify_position, 0), py.mul(2150, scale)), py.add(py.sub(identify_position, 1), py.mul(215, scale))}
+    do local _ = Auto.mouse_click({ 1, 1 }, {  }) end
+    py.setsub(my_position, 0, py.add(py.sub(my_position, 0), py.sub(position, 0)))
+    py.setsub(my_position, 1, py.add(py.sub(my_position, 1), py.sub(position, 1)))
+    do local _ = Auto.mouse_click({ py.sub(my_position, 0), py.sub(my_position, 1) }, {  }) end
+    do local _ = Auto.sleep(0.5) end
+    reset_distance = _team_list_reset_swipe_distance(py.sub(my_position, 1), cfg.set_win_size, scale)
+    reset_swipe_count = _team_list_reset_swipe_count(reset_distance, scale)
+    local __brk_5 = false
+    do local __st, __sp = 0, reset_swipe_count; local __step = 1
+        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+            local __cont_5 = false
+            repeat
+                do local _ = Auto.mouse_swipe_for_team_scroll({ py.sub(my_position, 0), py.sub(my_position, 1) }, { dy = reset_distance, duration = 0.3 }) end
+            until true
+            if __brk_5 then break end
+        end
+    end
+    do local _ = Auto.sleep(0.75) end
+    first_position = {py.sub(position, 0), py.add(py.sub(position, 1), py.mul(70, scale))}
+    if py.truthy(cfg.select_team_by_order) then
+        do local __u1 = _ordered_team_location(num)
+        team_range = py.sub(__u1, 0)
+        team_order = py.sub(__u1, 1)
+        end
+        local __brk_6 = false
+        do local __st, __sp = 1, py.add(team_range, 1); local __step = 1
+            for page_index = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_6 = false
+                repeat
+                    ordered_page_distance = _ordered_team_page_swipe_distance(page_index)
+                    do local _ = Auto.mouse_swipe_for_team_scroll({ py.sub(first_position, 0), py.add(py.sub(first_position, 1), py.mul(375, scale)) }, { dy = py.mul((-py.num(ordered_page_distance)), scale), duration = 0.3 }) end
+                    do local _ = Auto.sleep(1) end
+                until true
+                if __brk_6 then break end
+            end
+        end
+        do local _ = Auto.mouse_click({ py.sub(first_position, 0), py.add(py.sub(first_position, 1), py.mul(_ordered_team_click_offset(team_range, team_order), scale)) }, {  }) end
+        do local _ = py.log_level("info", ("成功找到队伍 # " .. py.str(num)), nil) end
+        do local _ = Auto.sleep(1) end
+        return true
+    else
+        team_name_zh = py.add("编队#", py.str(num))
+        team_name_en = {("TEAMS #" .. py.str(num)), ("TEAMS#" .. py.str(num)), ("TFAMS#" .. py.str(num))}
+        position_bbox = py.tup(0, 0, py.add(py.sub(position, 0), py.mul(130, scale)), py.add(py.sub(position, 1), py.mul(600, scale)))
+        local __brk_7 = false
+        do local __st, __sp = 0, 10; local __step = 1
+            for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_7 = false
+                repeat
+                    local __brk_8 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_8 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_8 then break end
+                    end
+                    if py.truthy((function() team_position = Auto.find_language_text({ team_name_zh, team_name_en }, { my_crop = position_bbox }); return team_position end)()) then
+                        do local _ = Auto.mouse_action_with_pos({ team_position }, { offset = false }) end
+                        find = true
+                        __brk_7 = true
+                        break
+                    end
+                    do local _ = Auto.mouse_swipe_for_team_scroll({ py.sub(first_position, 0), py.add(py.sub(first_position, 1), py.mul(375, scale)) }, { dy = py.mul((-py.num(NAMED_TEAM_PAGE_SWIPE_DISTANCE)), scale), duration = 0.3 }) end
+                    do local _ = Auto.sleep(1) end
+                    local __brk_9 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_9 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_9 then break end
+                    end
+                until true
+                if __brk_7 then break end
+            end
+        end
+        if py.truthy(find) then
+            msg = ("成功找到队伍 # " .. py.str(num))
+            do local _ = py.log_level("info", msg, nil) end
+            do local _ = Auto.sleep(1) end
+            return true
+        else
+            msg = ("找不到队伍 # " .. py.str(num))
+            do local _ = py.log_level("info", msg, nil) end
+            return false
+        end
+    end
+end
+end
+deal_with_spills = function()
+    local bb = Auto.get_bbox('battle/normal_to_battle_assets.png')
+    if not bb then return end
+    local scale = py.cfg_get(cfg, 'set_win_size', 1080) / 1440
+    local crop = { bb[1], bb[2] - 115 * scale, bb[3], bb[4] - 115 * scale }
+    local res = Auto.ocr_img({ __img = true, crop = crop, threshold = 35, invert = false, det_rec = true })
+    local txt = table.concat((res and res.txts) or {}, '')
+    log.debug('对于配队人数OCR得到：' .. txt)
+    if not string.find(txt, '/', 1, true) then return end
+    local parts = {}
+    for part in string.gmatch(txt, '[^/]+') do parts[#parts + 1] = part end
+    if #parts < 2 then return end
+    local now_s = string.gsub(parts[#parts - 1], '%D', '')
+    local max_s = string.gsub(parts[#parts], '%D', '')
+    local now_n = tonumber(now_s)
+    local max_n = tonumber(max_s)
+    if not (now_n and max_n and now_n > max_n) then return end
+    local all_selected = Auto.find_element({ target = 'teams/selected.png', find_type = 'image_with_multiple_targets' }) or {}
+    for i = 1, #all_selected do
+        local selected = all_selected[i]
+        local sx, sy = selected[1], selected[2]
+        local order_bbox = { sx - 40 * scale, sy - 120 * scale, sx + 40 * scale, sy - 30 * scale }
+        local r2 = Auto.ocr_img({ __img = true, crop = order_bbox, det_rec = true })
+        local t2 = table.concat((r2 and r2.txts) or {}, '')
+        if t2 == 'G' then t2 = '6' end
+        local ord = tonumber(string.match(t2, '%d+'))
+        if ord and ord > max_n then
+            Auto.mouse_click({ sx, sy })
+        end
+    end
+end
+check_team = function()
+local a, b, sinner_nums
+sinner_nums = (function()
+local __out2 = {}
+    for _, b in ipairs(py.iter_list(py.range(5, 10))) do
+        for _, a in ipairs(py.iter_list(py.range(5, py.add(b, 1)))) do
+            __out2[#__out2 + 1] = (py.str(a) .. "/" .. py.str(b))
+        end
+    end
+    return __out2
+end)()
+if py.truthy(Auto.find_element({ sinner_nums }, { find_type = "text" })) then
+    return true
+else
+    return false
+end
+end
+load_team_code_in_game = function(team_code)
+local _, max_retries
+    do
+        local __args_check = py.pack(team_code)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if team_code == __a then team_code = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_code"] ~= nil then team_code = __kw_tbl["team_code"] end
+        end
+    end
+if (not py.truthy(Auto.find_element({ "mirror/road_to_mir/select_team_confirm_assets.png" }, {  }))) then
+    do local _ = py.log_level("warn", "未在队伍选择界面，跳过编队码加载", nil) end
+    return false
+end
+max_retries = 3
+local __brk_10 = false
+do local __st, __sp = 1, py.add(max_retries, 1); local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_10 = false
+        repeat
+            local __brk_11 = false
+            while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                local __cont_11 = false
+                repeat
+                    break
+                until true
+                if __brk_11 then break end
+            end
+            do local _ = Auto.click_element({ "teams/team_code_assets.png" }, {  }) end
+            do local _ = Auto.sleep(1) end
+            do local _ = Auto.click_element({ "teams/load_team_code_button_assets.png" }, { take_screenshot = true }) end
+            do local _ = Auto.sleep(1) end
+            if (not py.truthy(Auto.find_element({ "teams/team_code_cancel_button_assets.png" }, { take_screenshot = true }))) then
+                do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                do local _ = Auto.sleep(1) end
+                break
+            end
+            do local _ = py.mcall(auto, "input_text", py.pack(team_code), nil) end
+            do local _ = Auto.sleep(0.5) end
+            local __brk_12 = false
+            do local __st, __sp = 0, 3; local __step = 1
+                for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_12 = false
+                    repeat
+                        if py.truthy(Auto.click_element({ "teams/team_code_confirm_button_assets.png" }, { take_screenshot = true })) then
+                            do local _ = Auto.sleep(1) end
+                        else
+                            __brk_12 = true
+                            break
+                        end
+                    until true
+                    if __brk_12 then break end
+                end
+            end
+            if py.truthy(Auto.find_element({ "teams/team_code_assets.png" }, { take_screenshot = true })) then
+                return true
+            else
+                do local _ = Auto.click_element({ "teams/team_code_cancel_button_assets.png" }, {  }) end
+                do local _ = Auto.sleep(1) end
+            end
+        until true
+        if __brk_10 then break end
+    end
+end
+do local _ = Auto.mouse_click({ 100, 100 }, {  }) end
+do local _ = py.log_level("warn", ("加载编队码失败，已重试" .. py.str(max_retries) .. "次: " .. py.str(team_code)), nil) end
+return false
+end
+M["WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE"] = WINDOWS_ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+M["NAMED_TEAM_PAGE_SWIPE_DISTANCE"] = NAMED_TEAM_PAGE_SWIPE_DISTANCE
+M["TEAM_LIST_RESET_BOTTOM_MARGIN"] = TEAM_LIST_RESET_BOTTOM_MARGIN
+M["ORDERED_TEAM_PAGE_SIZE"] = ORDERED_TEAM_PAGE_SIZE
+M["ORDERED_TEAM_COUNT"] = ORDERED_TEAM_COUNT
+M["ORDERED_TEAM_VISIBLE_ROWS"] = ORDERED_TEAM_VISIBLE_ROWS
+M["ORDERED_TEAM_ROW_HEIGHT"] = ORDERED_TEAM_ROW_HEIGHT
+M["SIMULATOR_ORDERED_TEAM_PAGE_SWIPE_DISTANCE"] = SIMULATOR_ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+M["ORDERED_TEAM_LAST_PAGE_INDEX"] = ORDERED_TEAM_LAST_PAGE_INDEX
+M["ORDERED_TEAM_LAST_PAGE_START"] = ORDERED_TEAM_LAST_PAGE_START
+M["ORDERED_TEAM_BOTTOM_PAGE_OFFSET"] = ORDERED_TEAM_BOTTOM_PAGE_OFFSET
+M["ORDERED_TEAM_PAGE_SWIPE_DISTANCE"] = ORDERED_TEAM_PAGE_SWIPE_DISTANCE
+M["ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE"] = ORDERED_TEAM_LAST_PAGE_SWIPE_DISTANCE
+M["clean_team"] = clean_team
+M["team_formation"] = team_formation
+M["_ordered_team_page_swipe_distance"] = _ordered_team_page_swipe_distance
+M["_team_list_reset_swipe_distance"] = _team_list_reset_swipe_distance
+M["_team_list_reset_swipe_count"] = _team_list_reset_swipe_count
+M["_ordered_team_location"] = _ordered_team_location
+M["_ordered_team_click_offset"] = _ordered_team_click_offset
+M["select_battle_team"] = select_battle_team
+M["deal_with_spills"] = deal_with_spills
+M["check_team"] = check_team
+M["load_team_code_in_game"] = load_team_code_in_game
+py.register("team_formation", M)
+rawset(_G.__AALC_MODS, "team_formation", M)
+return M
+end
+
+__mods["shared.battle"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.battle"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (battle)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local sins = py_const.sins
+local find_enemy_skills = Auto.find_enemy_skills
+local find_skill3 = Auto.find_skill3
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_event_handling = require("event_handling")
+py.register("event_handling", __req_mod_event_handling)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local __req_mod_team_formation = require("team_formation")
+py.register("team_formation", __req_mod_team_formation)
+local retry = py.lazy('retry', 'retry')
+local event_handling = py.lazy_singleton("event_handling", "event_handling")
+local DEFENSE_FOR_SOLO_TURN_LIMIT, DefenseForSoloState, Battle
+DEFENSE_FOR_SOLO_TURN_LIMIT = 5
+DefenseForSoloState = {}
+DefenseForSoloState.__name = "DefenseForSoloState"
+DefenseForSoloState.__mt = { __index = DefenseForSoloState, __cls = true, __cls_table = DefenseForSoloState, __cls_name = "DefenseForSoloState" }
+DefenseForSoloState.new = function(...)
+    local self_obj = setmetatable({}, { __index = DefenseForSoloState, __cls = true, __cls_table = DefenseForSoloState, __cls_name = "DefenseForSoloState" })
+    self_obj:__init__(...)
+    return self_obj
+end
+DefenseForSoloState.__init__ = function(self_obj, remaining_turns)
+    if remaining_turns == nil then remaining_turns = DEFENSE_FOR_SOLO_TURN_LIMIT end
+    self_obj.remaining_turns = remaining_turns
+end
+setmetatable(DefenseForSoloState, { __call = function(cls, ...) return cls.new(...) end })
+DefenseForSoloState.remaining_turns = DEFENSE_FOR_SOLO_TURN_LIMIT
+DefenseForSoloState.consume_turn = function(self)
+if py.truthy((py.gt(self.remaining_turns, 0))) then
+    self.remaining_turns = py.minus(self.remaining_turns, 1)
+end
+end
+Battle = {}
+Battle.__name = "Battle"
+Battle.__mt = { __index = Battle, __cls = true, __cls_table = Battle, __cls_name = "Battle" }
+Battle.new = function(...)
+    local self_obj = setmetatable({}, { __index = Battle, __cls = true, __cls_table = Battle, __cls_name = "Battle" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(Battle, { __call = function(cls, ...) return cls.new(...) end })
+Battle.__init__ = function(self, is_tool)
+    do
+        local __args_check = py.pack(is_tool)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if is_tool == __a then is_tool = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["is_tool"] ~= nil then is_tool = __kw_tbl["is_tool"] end
+        end
+    end
+    if is_tool == nil then is_tool = false end
+self.first_battle = false
+self.identify_keyword_turn = true
+self.mouse_click_rate = false
+self.INIT_CHANCE = 16
+self.running = true
+self.defense_all_time = false
+self.fail_times = 0
+self.cur_turn = 1
+self.is_tool = is_tool
+end
+Battle.reached_defeat_limit = function(self, defense_for_solo_state)
+    do
+        local __args_check = py.pack(defense_for_solo_state)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
+        end
+    end
+return (py.ge(self.fail_times, py.ternary(py.truthy(((defense_for_solo_state ~= nil))), function() return 1 end, function() return 5 end)))
+end
+Battle.to_battle = function()
+local click, loop_count, msg
+loop_count = 15
+Auto.set_model("clam")
+click = false
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if (py.truthy(click) and (py.truthy(Auto.find_element({ "battle/normal_to_battle_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/chaim_to_battle_assets.png" }, {  })))) then
+            click = false
+            local deal_with_spills = py.lazy('team_formation', 'deal_with_spills')
+            do local _ = deal_with_spills() end
+        end
+        if py.truthy(Auto.click_element({ "battle/normal_to_battle_assets.png" }, {  })) then
+            click = true
+            do local _ = Auto.sleep(2) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/chaim_to_battle_assets.png" }, {  })) then
+            click = true
+            do local _ = Auto.sleep(2) end
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("normal")
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 5))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            msg = "超出最大尝试次数,未能进入战斗"
+            do local _ = py.log_level("error", msg, nil) end
+            return false
+        end
+        if py.truthy(click) then
+            __brk_1 = true
+            break
+        end
+    until true
+    if __brk_1 then break end
+end
+end
+Battle.to_battle = py.staticmethod(Battle, Battle.to_battle)
+Battle.wait_battle_start = function(on_battle_start)
+local BATTLE_START_IDLE_TIMEOUT, BATTLE_START_TOTAL_TIMEOUT, last_progress, now, started
+    do
+        local __args_check = py.pack(on_battle_start)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if on_battle_start == __a then on_battle_start = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["on_battle_start"] ~= nil then on_battle_start = __kw_tbl["on_battle_start"] end
+        end
+    end
+BATTLE_START_IDLE_TIMEOUT = 5.0
+BATTLE_START_TOTAL_TIMEOUT = 20.0
+do local __mt1 = Auto.now_s()
+started = __mt1
+last_progress = __mt1
+end
+local __brk_2 = false
+while py.truthy(true) do
+    local __cont_2 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        now = Auto.now_s()
+        if (py.truthy((py.ge(py.minus(now, last_progress), BATTLE_START_IDLE_TIMEOUT))) or py.truthy((py.ge(py.minus(now, started), BATTLE_START_TOTAL_TIMEOUT)))) then
+            return false
+        end
+        if (((py.truthy(Auto.find_element({ "battle/more_information_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/in_mirror_assets.png" }, {  }))) or py.truthy(Auto.find_element({ "battle/turn_assets.png" }, {  }))) or (py.truthy(Auto.find_element({ "battle/win_rate_card.png" }, {  })) and py.truthy(Auto.find_element({ "battle/gear_right.png" }, {  })))) then
+            do local _ = on_battle_start() end
+            return true
+        end
+        if py.truthy(Auto.click_element({ "battle/battle_finish_confirm_assets.png" }, {  })) then
+            return true
+        end
+        if (py.truthy(Auto.find_element({ "base/waiting_assets.png" }, {  })) or py.truthy(Auto.find_element({ "base/waiting_2_assets.png" }, {  }))) then
+            last_progress = now
+        end
+        do local _ = Auto.sleep(0.5) end
+    until true
+    if __brk_2 then break end
+end
+end
+Battle.wait_battle_start = py.staticmethod(Battle, Battle.wait_battle_start)
+Battle._update_wait_time = function(time, fail_flag, total_count)
+local INIT_WAITING, MAX_WAITING, MIN_WAITING, adjust, fail_adjust, msg, new_time, success_adjust
+    do
+        local __args_check = py.pack(time, fail_flag, total_count)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if time == __a then time = nil end
+                if fail_flag == __a then fail_flag = nil end
+                if total_count == __a then total_count = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["time"] ~= nil then time = __kw_tbl["time"] end
+            if __kw_tbl["fail_flag"] ~= nil then fail_flag = __kw_tbl["fail_flag"] end
+            if __kw_tbl["total_count"] ~= nil then total_count = __kw_tbl["total_count"] end
+        end
+    end
+    if time == nil then time = nil end
+    if fail_flag == nil then fail_flag = false end
+    if total_count == nil then total_count = 1 end
+MAX_WAITING = 3.0
+MIN_WAITING = 0.5
+INIT_WAITING = 1.5
+fail_adjust = 0.5
+success_adjust = (-py.num(0.2))
+if py.truthy(((time == nil))) then
+    return INIT_WAITING
+end
+total_count = py.ternary(py.truthy((py.gt(total_count, 0))), function() return total_count end, function() return 1 end)
+adjust = py.ternary(py.truthy(fail_flag), function() return fail_adjust end, function() return success_adjust end)
+new_time = py.add(time, (py.num(adjust) / py.num((py.num(total_count) ^ py.num(0.5)))))
+new_time = py.min(new_time, MAX_WAITING)
+new_time = py.max(new_time, MIN_WAITING)
+if py.truthy(fail_flag) then
+    msg = ("匹配失败，等待时间从" .. py.strfmt(".3f", time) .. "调整为" .. py.strfmt(".3f", new_time))
+    do local _ = py.log_level("debug", msg, nil) end
+end
+return new_time
+end
+Battle._update_wait_time = py.staticmethod(Battle, Battle._update_wait_time)
+Battle._battle_operation = function(self, first_turn, defense_first_round, avoid_skill_3, prioritize_skill_3, defense_for_solo_state, defense_for_solo_used_this_turn)
+local defense_solution, is_creature_battle, limited_defense_succeeded, mode_name, msg, my_scale, pos, use_first_round_defense, use_limited_defense, use_prioritize_skill_3
+    do
+        local __args_check = py.pack(first_turn, defense_first_round, avoid_skill_3, prioritize_skill_3, defense_for_solo_state, defense_for_solo_used_this_turn)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if first_turn == __a then first_turn = nil end
+                if defense_first_round == __a then defense_first_round = nil end
+                if avoid_skill_3 == __a then avoid_skill_3 = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
+                if defense_for_solo_used_this_turn == __a then defense_for_solo_used_this_turn = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["first_turn"] ~= nil then first_turn = __kw_tbl["first_turn"] end
+            if __kw_tbl["defense_first_round"] ~= nil then defense_first_round = __kw_tbl["defense_first_round"] end
+            if __kw_tbl["avoid_skill_3"] ~= nil then avoid_skill_3 = __kw_tbl["avoid_skill_3"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
+            if __kw_tbl["defense_for_solo_used_this_turn"] ~= nil then defense_for_solo_used_this_turn = __kw_tbl["defense_for_solo_used_this_turn"] end
+        end
+    end
+    if prioritize_skill_3 == nil then prioritize_skill_3 = false end
+    if defense_for_solo_state == nil then defense_for_solo_state = nil end
+    if defense_for_solo_used_this_turn == nil then defense_for_solo_used_this_turn = false end
+do local _ = Auto.mouse_click_blank({ times = 1 }) end
+use_limited_defense = py.and_(py.and_(((defense_for_solo_state ~= nil)), function() return (py.gt(defense_for_solo_state.remaining_turns, 0)) end), function() return (not py.truthy(defense_for_solo_used_this_turn)) end)
+use_first_round_defense = py.and_(py.and_(first_turn, function() return defense_first_round end), function() return (not py.truthy(defense_for_solo_used_this_turn)) end)
+limited_defense_succeeded = false
+defense_solution = self._defense_this_round
+if ((py.truthy(use_limited_defense) or py.truthy(use_first_round_defense)) or py.truthy(self.defense_all_time)) then
+    is_creature_battle = py.and_((not py.truthy(Auto.find_element({ "battle/gear_left.png" }, { threshold = 0.9 }))), function() return py.or_(Auto.find_element({ "battle/schadenfreude_left.png" }, {  }), function() return Auto.find_element({ "battle/schadenfreude_right.png" }, {  }) end) end)
+    defense_solution = py.ternary(py.truthy(is_creature_battle), function() return self._defense_this_round_creature end, function() return self._defense_this_round end)
+end
+if (py.truthy(use_limited_defense) or py.truthy(use_first_round_defense)) then
+    if py.truthy(use_limited_defense) then
+        msg = ("小指良单通连续防御（剩余" .. py.str(defense_for_solo_state.remaining_turns) .. "回合），开始战斗")
+    else
+        msg = "第一回合全员防御，开始战斗"
+    end
+    if py.truthy(((defense_solution() == false))) then
+        if py.truthy(use_limited_defense) then
+            msg = "小指良单通连续防御失败，本回合改为P+Enter"
+        else
+            msg = "第一回合全员防御失败，本场战斗改为P+Enter"
+        end
+        do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+    elseif py.truthy(use_limited_defense) then
+        do local _ = py.mcall(defense_for_solo_state, "consume_turn", py.pack()) end
+        limited_defense_succeeded = true
+        do local _ = py.log_level("info", ("小指良单通连续防御已执行，剩余 " .. py.str(defense_for_solo_state.remaining_turns) .. " 回合"), nil) end
+        if py.truthy((py.eq(defense_for_solo_state.remaining_turns, 0))) then
+            do local _ = py.log_level("info", "本次镜牢的连续防御已完成，后续回合恢复普通战斗操作", nil) end
+        end
+    end
+    do local _ = Auto.sleep(2) end
+    if (not py.truthy(Auto.find_element({ "battle/pause_assets.png" }, { take_screenshot = true }))) then
+        do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+    end
+elseif py.truthy(self.defense_all_time) then
+    msg = "使用全员防御模式开始战斗"
+    do local _ = defense_solution() end
+elseif ((py.truthy(avoid_skill_3) or py.truthy(prioritize_skill_3)) and py.truthy(Auto.find_element({ "battle/gear_left.png" }, { threshold = 0.9 }))) then
+    use_prioritize_skill_3 = py.and_(prioritize_skill_3, function() return (not py.truthy(avoid_skill_3)) end)
+    mode_name = py.ternary(py.truthy(use_prioritize_skill_3), function() return "优先" end, function() return "避免" end)
+    msg = ("使用" .. py.str(mode_name) .. "3技能模式开始战斗")
+    if py.truthy(((py.mcall(self, "_chain_battle", py.pack(), { __py_kw = true, prioritize_skill_3 = use_prioritize_skill_3 }) == false))) then
+        msg = ("使用" .. py.str(mode_name) .. "三技能的链接战失败，本场战斗改为P+Enter")
+        do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+    end
+    do local _ = Auto.sleep(2) end
+    if (not py.truthy(Auto.find_element({ "battle/pause_assets.png" }, { take_screenshot = true }))) then
+        do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+    end
+else
+    do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+    do local _ = Auto.sleep(0.5) end
+    do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+    msg = "使用P+Enter开始战斗"
+    if py.truthy(self.mouse_click_rate) then
+        my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+        if py.truthy((function() pos = Auto.find_element({ "battle/win_rate_card.png" }, { threshold = 0.75 }); return pos end)()) then
+            pos = {py.add(py.sub(pos, 0), py.mul(50, my_scale)), py.minus(py.sub(pos, 1), py.mul(50, my_scale))}
+            do local _ = Auto.mouse_click({ py.sub(pos, 0), py.sub(pos, 1) }, {  }) end
+            do local _ = Auto.click_element({ "battle/gear_right.png" }, {  }) end
+        end
+    else
+        do local _ = Auto.sleep(1) end
+        if (not py.truthy(Auto.find_element({ "battle/pause_assets.png" }, { threshold = 0.75 }))) then
+            self.mouse_click_rate = true
+        else
+            self.mouse_click_rate = false
+        end
+    end
+end
+do local _ = py.log_level("debug", msg, nil) end
+return limited_defense_succeeded
+end
+Battle.fight = function(self, avoid_skill_3, defense_first_round, infinite_battle, defense_all_time, defense_on_turn1, choice_event_handling, combat_count, defense_for_solo_state, prioritize_skill_3)
+local center_x, center_y, chance, confirm_button, dead_bbox, dead_position, dead_select, defense_for_solo_used_this_turn, event_chance, fail_count, finishes_bbox, first_battle_reward, first_turn, height, i, in_mirror, m, match_success_rate, msg, my_scale
+local ocr_result, random_number, result, sc, start_time, total_count, turn_bbox, turn_ocr_bbox, view_status, waiting, width, perform_battle_operation
+    do
+        local __args_check = py.pack(avoid_skill_3, defense_first_round, infinite_battle, defense_all_time, defense_on_turn1, choice_event_handling, combat_count, defense_for_solo_state, prioritize_skill_3)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if avoid_skill_3 == __a then avoid_skill_3 = nil end
+                if defense_first_round == __a then defense_first_round = nil end
+                if infinite_battle == __a then infinite_battle = nil end
+                if defense_all_time == __a then defense_all_time = nil end
+                if defense_on_turn1 == __a then defense_on_turn1 = nil end
+                if choice_event_handling == __a then choice_event_handling = nil end
+                if combat_count == __a then combat_count = nil end
+                if defense_for_solo_state == __a then defense_for_solo_state = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["avoid_skill_3"] ~= nil then avoid_skill_3 = __kw_tbl["avoid_skill_3"] end
+            if __kw_tbl["defense_first_round"] ~= nil then defense_first_round = __kw_tbl["defense_first_round"] end
+            if __kw_tbl["infinite_battle"] ~= nil then infinite_battle = __kw_tbl["infinite_battle"] end
+            if __kw_tbl["defense_all_time"] ~= nil then defense_all_time = __kw_tbl["defense_all_time"] end
+            if __kw_tbl["defense_on_turn1"] ~= nil then defense_on_turn1 = __kw_tbl["defense_on_turn1"] end
+            if __kw_tbl["choice_event_handling"] ~= nil then choice_event_handling = __kw_tbl["choice_event_handling"] end
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+            if __kw_tbl["defense_for_solo_state"] ~= nil then defense_for_solo_state = __kw_tbl["defense_for_solo_state"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
+        end
+    end
+    if avoid_skill_3 == nil then avoid_skill_3 = false end
+    if defense_first_round == nil then defense_first_round = false end
+    if infinite_battle == nil then infinite_battle = false end
+    if defense_all_time == nil then defense_all_time = false end
+    if defense_on_turn1 == nil then defense_on_turn1 = false end
+    if choice_event_handling == nil then choice_event_handling = true end
+    if combat_count == nil then combat_count = 1 end
+    if defense_for_solo_state == nil then defense_for_solo_state = nil end
+    if prioritize_skill_3 == nil then prioritize_skill_3 = false end
+chance = self.INIT_CHANCE
+waiting = py.mcall(self, "_update_wait_time", py.pack())
+total_count = 0
+fail_count = 0
+in_mirror = false
+first_battle_reward = nil
+event_chance = 15
+if py.truthy(defense_all_time) then
+    self.defense_all_time = defense_all_time
+end
+if py.truthy(defense_on_turn1) then
+    defense_first_round = true
+    turn_ocr_bbox = Auto.get_bbox("battle/turn_ocr_assets.png")
+end
+first_turn = true
+defense_for_solo_used_this_turn = false
+start_time = Auto.now_s()
+perform_battle_operation = function()
+local limited_defense_succeeded
+limited_defense_succeeded = py.mcall(self, "_battle_operation", py.pack(), { __py_kw = true, first_turn = first_turn, defense_first_round = defense_first_round, avoid_skill_3 = avoid_skill_3, prioritize_skill_3 = prioritize_skill_3, defense_for_solo_state = defense_for_solo_state, defense_for_solo_used_this_turn = defense_for_solo_used_this_turn })
+defense_for_solo_used_this_turn = py.or_(defense_for_solo_used_this_turn, function() return limited_defense_succeeded end)
+end
+self.fail_times = 0
+local __brk_3 = false
+while py.truthy(self.running) do
+    local __cont_3 = false
+    repeat
+        local check_times = py.lazy('retry', 'check_times')
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(((Auto.get_restore_time() ~= nil))) then
+            start_time = py.max(start_time, Auto.get_restore_time())
+        end
+        if (py.truthy(((infinite_battle == false))) and py.truthy(check_times(start_time, py.add(900, py.mul(300, combat_count)), false))) then
+            local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+            do local _ = back_init_menu() end
+            return false
+        end
+        total_count = py.add(total_count, 1)
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            return false
+        end
+        if py.truthy(Auto.find_element({ "base/waiting_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        if (py.truthy(((in_mirror == false))) and py.truthy(Auto.find_element({ "battle/in_mirror_assets.png" }, { model = "aggressive" }))) then
+            in_mirror = true
+        end
+        if py.truthy((function() view_status = Auto.find_element({ "battle/view_status_assets.png" }, { model = "clam" }); return view_status end)()) then
+            my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+            do local _ = Auto.mouse_click({ py.add(py.sub(view_status, 0), py.mul(100, my_scale)), py.minus(py.sub(view_status, 1), py.mul(500, my_scale)) }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "battle/pause_assets.png" }, {  })) then
+            do local _ = Auto.sleep(py.mul(2, waiting)) end
+            chance = self.INIT_CHANCE
+            first_turn = false
+            defense_for_solo_used_this_turn = false
+            break
+        end
+        if py.truthy(Auto.find_element({ "battle/dead_all.png" }, {  })) then
+            dead_select = Auto.find_element({ "battle/dead_all.png" }, { find_type = "image_with_multiple_targets" })
+            if py.truthy((py.eq(py.len(dead_select), 3))) then
+                dead_select = py.sorted(dead_select, (function(y) return py.sub(y, 1) end), false)
+                do local _ = Auto.mouse_click({ py.mul(py.sub(py.sub(dead_select, 1), 0), 1.1), py.sub(py.sub(dead_select, 1), 1) }, {  }) end
+            else
+                confirm_button = Auto.find_element({ "battle/dead_all_confirm_assets.png" }, {  })
+                do
+                    local __ret_val = nil
+                    local __ok, __err = pcall(function()
+                        my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+                        do local _ = Auto.mouse_click({ py.add(py.sub(confirm_button, 0), py.mul(200, my_scale)), py.minus(py.sub(confirm_button, 1), py.mul(350, my_scale)) }, {  }) end
+                    end)
+                    local __is_ret = false
+                    local __is_brk = false
+                    local __is_cont = false
+                    if type(__err) == 'table' and __err.__pyflow then
+                        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                        end
+                    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                    end
+                    if not __ok and type(__err) == 'table' and __err.__pyflow then
+                        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                        end
+                    end
+                    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                        if py.is_cancel_err(__err) then error(__err, 0) end
+                        if true then
+                            break
+                        else
+                            error(__err, 0)
+                        end
+                    end
+                    if __is_ret then
+                            return __ret_val
+                    end
+                    if __is_brk then __brk_3 = true; break end
+                    if __is_cont then break end
+                end
+            end
+            do local _ = Auto.click_element({ "battle/dead_all_confirm_assets.png" }, {  }) end
+            do local _ = Auto.sleep(1) end
+            start_time = Auto.now_s()
+            self.fail_times = py.add(self.fail_times, 1)
+            defense_for_solo_used_this_turn = false
+            if py.truthy(py.mcall(self, "reached_defeat_limit", py.pack(defense_for_solo_state))) then
+                return false
+            end
+            break
+        end
+        if ((py.truthy(in_mirror) and (not py.truthy(cfg.fight_to_last_man))) and (not py.truthy(infinite_battle))) then
+            if py.truthy((function() dead_position = Auto.find_element({ "battle/dead.png" }, {  }); return dead_position end)()) then
+                my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+                dead_bbox = py.tup(py.minus(py.sub(dead_position, 0), py.mul(100, my_scale)), py.minus(py.sub(dead_position, 1), py.mul(30, my_scale)), py.add(py.sub(dead_position, 0), py.mul(100, my_scale)), py.add(py.sub(dead_position, 1), py.mul(30, my_scale)))
+                ocr_result = Auto.find_language_text({ "阵亡", "dead", dead_bbox }, {  })
+                if py.truthy(((ocr_result ~= false))) then
+                    local __brk_4 = false
+                    while py.truthy(true) do
+                        local __cont_4 = false
+                        repeat
+                            do local _ = Auto.mouse_to_blank({  }, {  }) end
+                            if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                                break
+                            end
+                            if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+                                return false
+                            end
+                            if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  })) then
+                                do local _ = Auto.sleep(2) end
+                                return false
+                            end
+                            if py.truthy(Auto.click_element({ "battle/setting_assets.png" }, {  })) then
+                                break
+                            end
+                        until true
+                        if __brk_4 then break end
+                    end
+                end
+            end
+        end
+        if (py.truthy(infinite_battle) and py.truthy(defense_on_turn1)) then
+            do
+                local __ret_val = nil
+                local __ok, __err = pcall(function()
+                    sc = py.mcall(Auto.screen_img(), 'crop', py.pack(turn_ocr_bbox))
+                    result = Auto.ocr_img(sc)
+                    ocr_result = (function()
+local __out2 = {}
+    for _, i in ipairs(py.iter_list(py.range(py.len(result.txts)))) do
+        __out2[#__out2 + 1] = py.sub(result.txts, i)
+    end
+    return __out2
+end)()
+                    ocr_result = py.mcall("", "join", py.pack(ocr_result))
+                    m = py.re_search("\\d+", ocr_result)
+                    if py.truthy(m) then
+                        self.cur_turn = py.int(py.mcall(m, "group", py.pack()))
+                    else
+                        self.cur_turn = (-py.num(1))
+                    end
+                    if py.truthy((py.eq(self.cur_turn, 1))) then
+                        first_turn = true
+                    end
+                end)
+                local __is_ret = false
+                local __is_brk = false
+                local __is_cont = false
+                if type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                end
+                if not __ok and type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                end
+                if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
+                    if true then
+                        self.cur_turn = (-py.num(1))
+                    else
+                        error(__err, 0)
+                    end
+                end
+                if __is_ret then
+                        return __ret_val
+                end
+                if __is_brk then __brk_3 = true; break end
+                if __is_cont then break end
+            end
+        end
+        if (py.truthy((py.ge(fail_count, 10))) or py.truthy(((self.identify_keyword_turn == false)))) then
+            do
+                local __ret_val = nil
+                local __ok, __err = pcall(function()
+                    turn_bbox = Auto.get_bbox("battle/turn_assets.png")
+                    sc = py.mcall(Auto.screen_img(), 'crop', py.pack(turn_bbox))
+                    sc = Auto.threshold_img(sc, 50)[2]
+                    result = Auto.ocr_img(sc)
+                    ocr_result = (function()
+local __out3 = {}
+    for _, i in ipairs(py.iter_list(py.range(py.len(result.txts)))) do
+        __out3[#__out3 + 1] = py.sub(result.txts, i)
+    end
+    return __out3
+end)()
+                    ocr_result = py.mcall(py.mcall("", "join", py.pack(ocr_result)), "lower", py.pack())
+                end)
+                local __is_ret = false
+                local __is_brk = false
+                local __is_cont = false
+                if type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                end
+                if not __ok and type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                end
+                if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
+                    if true then
+                        ocr_result = ""
+                    else
+                        error(__err, 0)
+                    end
+                end
+                if __is_ret then
+                        return __ret_val
+                end
+                if __is_brk then __brk_3 = true; break end
+                if __is_cont then break end
+            end
+            if py.truthy((py.in_("turn", ocr_result))) then
+                do local _ = perform_battle_operation() end
+                chance = self.INIT_CHANCE
+                waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+                self.identify_keyword_turn = false
+                break
+            end
+        elseif py.truthy((py.ge(fail_count, 5))) then
+            if (py.truthy(Auto.click_element({ "battle/turn_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/win_rate_assets.png" }, {  }))) then
+                do local _ = perform_battle_operation() end
+                chance = self.INIT_CHANCE
+                waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+                break
+            end
+        elseif (py.truthy(Auto.find_element({ "battle/more_information_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/win_rate_assets.png" }, {  }))) then
+            do local _ = perform_battle_operation() end
+            chance = self.INIT_CHANCE
+            waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+            break
+        end
+        if py.truthy((py.lt(chance, 5))) then
+            if (not py.truthy(infinite_battle)) then
+                do local _ = Auto.mouse_to_blank({  }, {  }) end
+            end
+            do
+                local __ret_val = nil
+                local __ok, __err = pcall(function()
+                    turn_bbox = Auto.get_bbox("battle/turn_assets.png")
+                    sc = py.mcall(Auto.screen_img(), 'crop', py.pack(turn_bbox))
+                    sc = Auto.threshold_img(sc, 50)[2]
+                    result = Auto.ocr_img(sc)
+                    ocr_result = (function()
+local __out4 = {}
+    for _, i in ipairs(py.iter_list(py.range(py.len(result.txts)))) do
+        __out4[#__out4 + 1] = py.sub(result.txts, i)
+    end
+    return __out4
+end)()
+                    ocr_result = py.mcall(py.mcall("", "join", py.pack(ocr_result)), "lower", py.pack())
+                end)
+                local __is_ret = false
+                local __is_brk = false
+                local __is_cont = false
+                if type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                end
+                if not __ok and type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                end
+                if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
+                    if true then
+                        ocr_result = ""
+                    else
+                        error(__err, 0)
+                    end
+                end
+                if __is_ret then
+                        return __ret_val
+                end
+                if __is_brk then __brk_3 = true; break end
+                if __is_cont then break end
+            end
+            if (((py.truthy((py.in_("turn", ocr_result))) or py.truthy(Auto.click_element({ "battle/turn_assets.png" }, {  }))) or py.truthy(Auto.find_element({ "battle/win_rate_assets.png" }, {  }))) or py.truthy(Auto.find_element({ "battle/win_rate_card.png" }, { threshold = 0.75 }))) then
+                do local _ = perform_battle_operation() end
+                chance = self.INIT_CHANCE
+                waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+                break
+            end
+        end
+        if py.truthy((py.eq(chance, 1))) then
+            if (not py.truthy(infinite_battle)) then
+                do local _ = Auto.mouse_to_blank({  }, {  }) end
+            end
+            if py.truthy(Auto.find_language_text({ "胜率", "rate" }, {  })) then
+                do local _ = perform_battle_operation() end
+                chance = self.INIT_CHANCE
+                waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+                do local _ = Auto.sleep(1) end
+                if (not py.truthy(Auto.find_element({ "battle/pause_assets.png" }, {  }))) then
+                    self.mouse_click_rate = true
+                end
+                break
+            end
+        end
+        if py.truthy(self.mouse_click_rate) then
+            if py.truthy(Auto.find_element({ "battle/win_rate_card.png" }, { threshold = 0.75 })) then
+                do local _ = perform_battle_operation() end
+                chance = self.INIT_CHANCE
+                waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, false, total_count))
+            end
+        end
+        if ((py.truthy(choice_event_handling) and py.truthy(Auto.find_element({ "event/choices_assets.png" }, {  }))) and py.truthy(Auto.find_element({ "event/select_first_option_assets.png" }, {  }))) then
+            if py.truthy((py.gt(event_chance, 5))) then
+                do local _ = Auto.click_element({ "event/select_first_option_assets.png" }, {  }) end
+                event_chance = py.minus(event_chance, 1)
+            elseif py.truthy((py.gt(event_chance, 0))) then
+                do local _ = Auto.click_element({ "event/select_first_option_assets.png" }, { find_type = "image_with_multiple_targets" }) end
+                event_chance = py.minus(event_chance, 1)
+            else
+                do local _ = Auto.click_element({ "event/select_first_option_assets.png" }, { find_type = "image_with_multiple_targets" }) end
+                finishes_bbox = Auto.get_bbox("event/continue_assets.png")
+                if py.truthy(Auto.find_text_element({ {"conti", "proc", "comme", "choices", "confirm", "行判", "始战", "继续"}, finishes_bbox }, {  })) then
+                    do local _ = Auto.mouse_click({ py.fdiv(py.add(py.sub(finishes_bbox, 0), py.sub(finishes_bbox, 2)), 2), py.fdiv(py.add(py.sub(finishes_bbox, 1), py.sub(finishes_bbox, 3)), 2) }, {  }) end
+                    if py.truthy(infinite_battle) then
+                        break
+                    end
+                    __brk_3 = true
+                    break
+                else
+                    event_chance = (-py.num(1))
+                end
+            end
+        end
+        if (py.truthy(choice_event_handling) and py.truthy(Auto.find_element({ "event/perform_the_check_feature_assets.png" }, {  }))) then
+            do local _ = py.get_mod("event_handling").event_handling:decision_event_handling() end
+        end
+        if py.truthy(choice_event_handling) then
+            if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then
+                    break
+                end
+                if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.click_element({ "event/proceed_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.click_element({ "event/commence_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.click_element({ "event/skip_assets.png" }, { times = 6 })) then
+                break
+            end
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  })) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+        if (not py.truthy(self.is_tool)) then
+            random_number = math.random((-py.num(10)), 10)
+            width = py.int((py.num(py.mul(cfg.set_win_size, 16)) / py.num(9)))
+            height = cfg.set_win_size
+            center_x = py.fdiv(width, 2)
+            center_y = py.fdiv(height, 2)
+            do local _ = Auto.mouse_click({ py.minus(center_x, random_number), py.add(center_y, random_number) }, { times = 1 }) end
+            do local _ = Auto.sleep(0.15) end
+        end
+        if (py.truthy(Auto.find_element({ "battle/battle_finish_confirm_assets.png" }, {  })) or py.truthy(Auto.find_element({ "mirror/claim_reward/battle_statistics_assets.png" }, {  }))) then
+            do local _ = Auto.sleep(1) end
+            if py.truthy(Auto.click_element({ "base/leave_up_assets.png" }, {  })) then
+                do local _ = Auto.click_element({ "base/leave_up_confirm_assets.png" }, {  }) end
+                break
+            end
+            if py.truthy(self.first_battle) then
+                if ((py.truthy(Auto.find_element({ "battle/clear_rewards_EXP_1_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/clear_rewards_EXP_2_assets.png" }, {  }))) or py.truthy(Auto.find_element({ "battle/clear_rewards_EXP_3_assets.png" }, {  }))) then
+                    first_battle_reward = "EXP"
+                end
+                if py.truthy(Auto.find_element({ "battle/clear_rewards_thread_assets.png" }, {  })) then
+                    first_battle_reward = "thread"
+                end
+            end
+            do local _ = Auto.click_element({ "battle/battle_finish_confirm_assets.png" }, {  }) end
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_card.png" }, {  })) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+        if (py.truthy((py.le(chance, py.add(py.fdiv(self.INIT_CHANCE, 2), 1)))) and py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  }))) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/continue_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        chance = py.minus(chance, 1)
+        do local _ = Auto.sleep(waiting) end
+        waiting = py.mcall(self, "_update_wait_time", py.pack(waiting, true, total_count))
+        fail_count = py.add(fail_count, 1)
+        if py.truthy((py.lt(chance, 0))) then
+            if py.truthy(infinite_battle) then
+                break
+            end
+            __brk_3 = true
+            break
+        end
+    until true
+    if __brk_3 then break end
+end
+self.defense_all_time = false
+if py.truthy((py.eq(total_count, 0))) then
+    match_success_rate = 100
+else
+    match_success_rate = py.mul(py.minus(1, (py.num(fail_count) / py.num(total_count))), 100)
+end
+msg = ("此次战斗匹配失败次数" .. py.str(fail_count) .. " 匹配总次数" .. py.str(total_count) .. " 匹配成功率" .. py.str(match_success_rate) .. "%")
+do local _ = py.log_level("debug", msg, nil) end
+if py.truthy(self.first_battle) then
+    return first_battle_reward
+else
+    return nil
+end
+end
+Battle._calculate_skills_position = function(skill_positions, gear_left, skill_nums, custom_tune, x_offset_base, y_offset_base)
+local index, pos, scale, skill_size, x_offset, y_offset
+    do
+        local __args_check = py.pack(skill_positions, gear_left, skill_nums, custom_tune, x_offset_base, y_offset_base)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if skill_positions == __a then skill_positions = nil end
+                if gear_left == __a then gear_left = nil end
+                if skill_nums == __a then skill_nums = nil end
+                if custom_tune == __a then custom_tune = nil end
+                if x_offset_base == __a then x_offset_base = nil end
+                if y_offset_base == __a then y_offset_base = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["skill_positions"] ~= nil then skill_positions = __kw_tbl["skill_positions"] end
+            if __kw_tbl["gear_left"] ~= nil then gear_left = __kw_tbl["gear_left"] end
+            if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+            if __kw_tbl["custom_tune"] ~= nil then custom_tune = __kw_tbl["custom_tune"] end
+            if __kw_tbl["x_offset_base"] ~= nil then x_offset_base = __kw_tbl["x_offset_base"] end
+            if __kw_tbl["y_offset_base"] ~= nil then y_offset_base = __kw_tbl["y_offset_base"] end
+        end
+    end
+    if custom_tune == nil then custom_tune = nil end
+    if x_offset_base == nil then x_offset_base = 220 end
+    if y_offset_base == nil then y_offset_base = 250 end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+skill_size = py.mul(161, scale)
+x_offset = py.minus(x_offset_base, py.mul(4.5, skill_nums))
+y_offset = y_offset_base
+local __brk_5 = false
+do local __st, __sp = 0, skill_nums; local __step = 1
+    for index = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_5 = false
+        repeat
+            pos = {py.add(py.add(py.sub(gear_left, 0), py.mul(x_offset, scale)), py.mul(skill_size, index)), py.add(py.sub(gear_left, 1), py.mul(y_offset, scale))}
+            if py.truthy(((custom_tune ~= nil))) then
+                pos = custom_tune(pos, index, skill_nums, scale)
+            end
+            do local _ = py.mcall(skill_positions, "append", py.pack(pos)) end
+        until true
+        if __brk_5 then break end
+    end
+end
+end
+Battle._calculate_skills_position = py.staticmethod(Battle, Battle._calculate_skills_position)
+Battle._get_lower_row_skill_indexes = function(skill_3_indexes, skill_nums, prioritize_skill_3)
+local valid_indexes
+    do
+        local __args_check = py.pack(skill_3_indexes, skill_nums, prioritize_skill_3)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if skill_3_indexes == __a then skill_3_indexes = nil end
+                if skill_nums == __a then skill_nums = nil end
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["skill_3_indexes"] ~= nil then skill_3_indexes = __kw_tbl["skill_3_indexes"] end
+            if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
+        end
+    end
+valid_indexes = py.set(py.range(1, py.add(skill_nums, 1)))
+skill_3_indexes = py.sinter(skill_3_indexes, valid_indexes)
+if py.truthy(prioritize_skill_3) then
+    return py.minus(valid_indexes, skill_3_indexes)
+end
+return skill_3_indexes
+end
+Battle._get_lower_row_skill_indexes = py.staticmethod(Battle, Battle._get_lower_row_skill_indexes)
+Battle._chain_battle = function(prioritize_skill_3)
+local bbox, gear_1, gear_2, gear_left, gear_right, index, lower_row_indexes, match, sc, scale, sin_color, skill_3_indexes, skill_3_matches, skill_list, skill_nums, custom_tune
+    do
+        local __args_check = py.pack(prioritize_skill_3)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if prioritize_skill_3 == __a then prioritize_skill_3 = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["prioritize_skill_3"] ~= nil then prioritize_skill_3 = __kw_tbl["prioritize_skill_3"] end
+        end
+    end
+    if prioritize_skill_3 == nil then prioritize_skill_3 = false end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        scale = (py.num(cfg.set_win_size) / py.num(1440))
+        gear_left = Auto.find_element({ "battle/gear_left.png" }, {  })
+        gear_right = Auto.find_element({ "battle/gear_right.png" }, {  })
+        if (py.truthy(((gear_left == nil))) or py.truthy(((gear_right == nil)))) then
+            return py.__make_ret(false)
+        end
+        gear_1 = {py.add(py.sub(gear_left, 0), py.mul(94, scale)), py.minus(py.sub(gear_left, 1), py.mul(37, scale))}
+        gear_2 = {py.minus(py.sub(gear_right, 0), py.mul(100, scale)), py.sub(gear_right, 1)}
+        bbox = py.tup(py.sub(gear_1, 0), py.minus(py.sub(gear_1, 1), py.mul(15, scale)), py.sub(gear_2, 0), py.sub(gear_1, 1))
+        skill_nums = py.int((py.num(py.minus(py.sub(bbox, 2), py.sub(bbox, 0))) / py.num(py.mul(145, scale))))
+        if py.truthy((py.le(skill_nums, 0))) then
+            return py.__make_ret(false)
+        end
+        if py.truthy((py.ge(skill_nums, 10))) then
+            bbox = py.tup(py.add(py.sub(bbox, 0), py.mul(50, scale)), py.sub(bbox, 1), py.sub(bbox, 2), py.sub(bbox, 3))
+        end
+        sc = Auto.get_screenshot_crop(bbox)
+        skill_3_matches = {}
+        local __brk_6 = false
+        for _, sin_color in ipairs(py.iter_list(py.mcall(py_const.sins, "values", py.pack()))) do
+            local __cont_6 = false
+            repeat
+                do local _ = py.mcall(skill_3_matches, "extend", py.pack(Auto.find_skill3(sc, sin_color))) end
+            until true
+            if __brk_6 then break end
+        end
+        skill_3_indexes = (function()
+local __out5 = py.set()
+    for _, match in ipairs(py.iter_list(skill_3_matches)) do
+        local __sv = py.round((py.num(py.sub(match, 0)) / py.num(py.mul(145, scale))), 0); local __sk = py._key_of(__sv); __out5[__sk] = true
+    end
+    return __out5
+end)()
+        lower_row_indexes = Battle._get_lower_row_skill_indexes(skill_3_indexes, skill_nums, prioritize_skill_3)
+        skill_list = {gear_left}
+        custom_tune = function(pos, index, skill_nums, scale, reverse)
+        local center
+            do
+                local __args_check = py.pack(pos, index, skill_nums, scale, reverse)
+                local __kw_tbl = nil
+                for __i = 1, __args_check.n do
+                    local __a = __args_check[__i]
+                    if type(__a) == 'table' and __a.__py_kw then
+                        __kw_tbl = __a
+                        if pos == __a then pos = nil end
+                        if index == __a then index = nil end
+                        if skill_nums == __a then skill_nums = nil end
+                        if scale == __a then scale = nil end
+                        if reverse == __a then reverse = nil end
+                    end
+                end
+                if __kw_tbl ~= nil then
+                    if __kw_tbl["pos"] ~= nil then pos = __kw_tbl["pos"] end
+                    if __kw_tbl["index"] ~= nil then index = __kw_tbl["index"] end
+                    if __kw_tbl["skill_nums"] ~= nil then skill_nums = __kw_tbl["skill_nums"] end
+                    if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
+                    if __kw_tbl["reverse"] ~= nil then reverse = __kw_tbl["reverse"] end
+                end
+            end
+            if reverse == nil then reverse = 1 end
+        center = py.fdiv(skill_nums, 2)
+        if py.truthy((py.le(index, center))) then
+            py.setsub(pos, 0, py.add(py.sub(pos, 0), py.mul(py.mul(py.mul(py.minus(center, index), 8), scale), reverse)))
+        else
+            py.setsub(pos, 0, py.minus(py.sub(pos, 0), py.mul(py.mul(py.mul(py.minus(index, center), 8), scale), reverse)))
+        end
+        return pos
+        end
+        do local _ = Battle._calculate_skills_position(skill_list, py.tup(py.sub(gear_left, 0), py.minus(py.sub(gear_left, 1), py.mul(125, scale))), skill_nums, { __py_kw = true, custom_tune = custom_tune }) end
+        local __brk_7 = false
+        for _, index in ipairs(py.iter_list(py.sorted(lower_row_indexes, nil, false))) do
+            local __cont_7 = false
+            repeat
+                py.setsub(py.sub(skill_list, index), 1, py.add(py.sub(py.sub(skill_list, index), 1), py.mul(125, scale)))
+                py.setsub(skill_list, index, py.call_kw(custom_tune, { py.sub(skill_list, index), index, skill_nums, scale }, { __py_kw = true, reverse = (-py.num(1)) }))
+            until true
+            if __brk_7 then break end
+        end
+        do local _ = py.mcall(skill_list, "append", py.pack({py.add(py.sub(gear_right, 0), py.mul(py.mul(5, skill_nums), scale)), py.add(py.sub(gear_right, 1), py.mul(150, scale))})) end
+        do local _ = Auto.mouse_drag_link({ skill_list }, {  }) end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+        do local _ = Auto.sleep(1) end
+        return py.__make_ret(true)
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            return false
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+Battle._chain_battle = py.staticmethod(Battle, Battle._chain_battle)
+Battle._defense_this_round = function(move_back)
+local bbox, gear_1, gear_2, gear_left, gear_right, scale, skill, skill_list, skill_nums
+    do
+        local __args_check = py.pack(move_back)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if move_back == __a then move_back = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["move_back"] ~= nil then move_back = __kw_tbl["move_back"] end
+        end
+    end
+    if move_back == nil then move_back = false end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        scale = (py.num(cfg.set_win_size) / py.num(1440))
+        gear_left = Auto.find_element({ "battle/gear_left.png" }, {  })
+        gear_1 = {py.add(py.sub(gear_left, 0), py.mul(100, scale)), py.minus(py.sub(gear_left, 1), py.mul(35, scale))}
+        gear_right = Auto.find_element({ "battle/gear_right.png" }, {  })
+        gear_2 = {py.minus(py.sub(gear_right, 0), py.mul(100, scale)), py.sub(gear_right, 1)}
+        bbox = py.tup(py.sub(gear_1, 0), py.minus(py.sub(gear_1, 1), py.mul(15, scale)), py.sub(gear_2, 0), py.sub(gear_1, 1))
+        skill_nums = py.int((py.num(py.minus(py.sub(bbox, 2), py.sub(bbox, 0))) / py.num(py.mul(145, scale))))
+        skill_list = {}
+        do local _ = Battle._calculate_skills_position(skill_list, gear_left, skill_nums) end
+        local __brk_8 = false
+        for _, skill in ipairs(py.iter_list(skill_list)) do
+            local __cont_8 = false
+            repeat
+                do local _ = Auto.mouse_click({ py.sub(skill, 0), py.sub(skill, 1) }, {  }) end
+                if py.truthy(cfg.simulator) then
+                    do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                else
+                    do local _ = Auto.sleep(py.fdiv(cfg.mouse_action_interval, 1.5)) end
+                end
+            until true
+            if __brk_8 then break end
+        end
+        do local _ = py.mcall(skill_list, "insert", py.pack(0, gear_left)) end
+        do local _ = py.mcall(skill_list, "append", py.pack({py.add(py.sub(gear_right, 0), py.mul(py.mul(5, skill_nums), scale)), py.add(py.sub(gear_right, 1), py.mul(150, scale))})) end
+        do local _ = Auto.mouse_drag_link({ skill_list }, {  }) end
+        do local _ = Auto.mouse_to_blank({  }, { move_back = move_back }) end
+        do local _ = Auto.sleep(1) end
+        return py.__make_ret(true)
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            return false
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+Battle._defense_this_round = py.staticmethod(Battle, Battle._defense_this_round)
+Battle._defense_this_round_creature = function(retry_times)
+local attempt, camera, center, index, left, right, scale, screenshot, settle_time, skill, skills, slots, span, target, targets, value, x, y
+    do
+        local __args_check = py.pack(retry_times)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if retry_times == __a then retry_times = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["retry_times"] ~= nil then retry_times = __kw_tbl["retry_times"] end
+        end
+    end
+    if retry_times == nil then retry_times = 3 end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        scale = (py.num(cfg.set_win_size) / py.num(1440))
+        left = Auto.find_element({ "battle/skill_table_left.png" }, {  })
+        right = Auto.find_element({ "battle/skill_table_right.png" }, {  })
+        if (py.truthy(((left == nil))) or py.truthy(((right == nil)))) then
+            do local _ = Auto.mouse_click_blank({ times = 1 }) end
+            do local _ = Auto.sleep(0.5) end
+            left = Auto.find_element({ "battle/skill_table_left.png" }, { take_screenshot = true })
+            right = Auto.find_element({ "battle/skill_table_right.png" }, {  })
+        end
+        if (py.truthy(((left == nil))) or py.truthy(((right == nil)))) then
+            do local _ = py.log_level("warn", "未找到集中遭遇战技能栏", nil) end
+            return py.__make_ret(false)
+        end
+        span = py.minus(py.minus(py.sub(right, 0), py.sub(left, 0)), py.mul(200, scale))
+        if py.truthy((py.lt(span, 0))) then
+            return py.__make_ret(false)
+        end
+        slots = {}
+        do local _ = Battle._calculate_skills_position(slots, left, py.add(py.int((py.num(span) / py.num(py.mul(145, scale)))), 1), { __py_kw = true, y_offset_base = 0, x_offset_base = 120 }) end
+        local __brk_9 = false
+        for _, __it6 in ipairs(py.iter_list(slots)) do
+            local x = py.sub(__it6, 0)
+            local y = py.sub(__it6, 1)
+            local __cont_9 = false
+            repeat
+                do local _ = Auto.mouse_click({ x, y }, {  }) end
+                do local _ = Auto.sleep(py.ternary(py.truthy(cfg.simulator), function() return cfg.mouse_action_interval end, function() return (py.num(cfg.mouse_action_interval) / py.num(1.5)) end)) end
+            until true
+            if __brk_9 then break end
+        end
+        skills = (function()
+local __out7 = {}
+    for _, __ci8 in ipairs(py.iter_list(slots)) do
+        local x = py.sub(__ci8, 0)
+        local y = py.sub(__ci8, 1)
+        __out7[#__out7 + 1] = py.tup(x, py.minus(y, py.mul(150, scale)))
+    end
+    return __out7
+end)()
+        local __brk_10 = false
+        do local __st, __sp = 0, retry_times; local __step = 1
+            for attempt = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_10 = false
+                repeat
+                    targets = {}
+                    do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                    camera = py.or_(Auto.find_element({ "battle/schadenfreude_left.png" }, { take_screenshot = true }), function() return Auto.find_element({ "battle/schadenfreude_right.png" }, {  }) end)
+                    if py.truthy(camera) then
+                        do local _ = Auto.mouse_click({ unpack(py.iter_list(camera)) }, {  }) end
+                        do local _ = Auto.sleep(0.5) end
+                    end
+                    local __brk_11 = false
+                    for _, __it9 in ipairs(py.iter_list(py.enumerate(skills, 0))) do
+                        local index = py.sub(__it9, 0)
+                        local skill = py.sub(__it9, 1)
+                        local __cont_11 = false
+                        repeat
+                            do local _ = Auto.mouse_click({ unpack(py.iter_list(skill)) }, {  }) end
+                            settle_time = py.ternary(py.truthy((py.eq(index, 0))), function() return 1.0 end, function() return 0.2 end)
+                            do local _ = Auto.sleep(settle_time) end
+                            if (py.truthy((py.eq(index, 0))) or py.truthy((py.gt(attempt, 0)))) then
+                                screenshot = Auto.take_screenshot({  }, {  })
+                                if py.truthy(((screenshot == nil))) then
+                                    do local _ = py.log_level("debug", ("集中遭遇战守备第" .. py.str(py.add(attempt, 1)) .. "轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：截图失败"), nil) end
+                                    __brk_11 = true
+                                    break
+                                end
+                                targets = Auto.find_enemy_skills(screenshot)
+                                do local _ = py.log_level("debug", ("集中遭遇战守备第" .. py.str(py.add(attempt, 1)) .. "轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：识别到目标" .. py.str(py.len(targets)) .. "个"), nil) end
+                                if (not py.truthy(targets)) then
+                                    do local _ = py.log_level("debug", "未找到可守备的敌方技能框，重新定位", nil) end
+                                    __brk_11 = true
+                                    break
+                                end
+                            else
+                                do local _ = py.log_level("debug", ("集中遭遇战守备第1轮技能" .. py.str(py.add(index, 1)) .. "/" .. py.str(py.len(skills)) .. "：复用本轮" .. py.str(py.len(targets)) .. "个目标"), nil) end
+                            end
+                            target = py.sub(targets, py.mod(index, py.len(targets)))
+                            center = py.to_tuple((function()
+local __out10 = {}
+    for _, value in ipairs(py.iter_list(py.sub(target, "center"))) do
+        __out10[#__out10 + 1] = py.round(value, 0)
+    end
+    return __out10
+end)())
+                            do local _ = Auto.mouse_click({ unpack(py.iter_list(center)) }, {  }) end
+                            do local _ = Auto.sleep(0.3) end
+                        until true
+                        if __brk_11 then break end
+                    end
+                    if not __brk_11 then
+                        do local _ = py.mcall(auto, "key_press", py.pack("enter"), nil) end
+                        do local _ = Auto.sleep(1) end
+                        if py.truthy(Auto.find_element({ "battle/pause_assets.png" }, { take_screenshot = true })) then
+                            do local _ = py.log_level("debug", ("集中遭遇战守备第" .. py.str(py.add(attempt, 1)) .. "轮开战成功"), nil) end
+                            return py.__make_ret(true)
+                        end
+                        do local _ = py.log_level("debug", "守备分配后未开战，重新定位并分配", nil) end
+                    end
+                    do local _ = py.mcall(auto, "key_press", py.pack("p"), nil) end
+                until true
+                if __brk_10 then break end
+            end
+        end
+        return py.__make_ret(false)
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            do local _ = log.error("集中遭遇战守备失败") end
+            return false
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+Battle._defense_this_round_creature = py.staticmethod(Battle, Battle._defense_this_round_creature)
+local battle = Battle.new()
+M.battle = battle
+M.__singleton = battle
+for _, m in ipairs({ "to_battle", "fight", "wait_battle_start", "reached_defeat_limit" }) do
+    M[m] = function(...) return battle[m](battle, ...) end
+end
+M["DEFENSE_FOR_SOLO_TURN_LIMIT"] = DEFENSE_FOR_SOLO_TURN_LIMIT
+M["DefenseForSoloState"] = DefenseForSoloState
+M["Battle"] = Battle
+py.register("battle", M)
+rawset(_G.__AALC_MODS, "battle", M)
+return M
+end
+
+__mods["shared.get_prize"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.get_prize"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (get_prize)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local sleep = function(sec) Auto.sleep(sec) end
+local time = function() return Auto.now_s() end
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local check_times = py.lazy('retry', 'check_times')
+local retry = py.lazy('retry', 'retry')
+local PASS_DAILY_DOT_ROI, PASS_WEEKLY_DOT_ROI, PASS_SEASONAL_DOT_ROI, MAIL_DOT_ROI, REWARD_DOT_MIN_AREA, PASS_MISSION_PAGE_HEIGHT, reward_red_dot_mask, _claim_pass_missions, _scroll_pass_missions, get_pass_prize, _mail_close_position, _close_mailbox, get_mail_prize
+PASS_DAILY_DOT_ROI = py.tup(520, 365, 615, 440)
+PASS_WEEKLY_DOT_ROI = py.tup(520, 650, 615, 735)
+PASS_SEASONAL_DOT_ROI = py.tup(520, 935, 615, 1020)
+MAIL_DOT_ROI = py.tup(2245, 155, 2340, 220)
+REWARD_DOT_MIN_AREA = 500
+PASS_MISSION_PAGE_HEIGHT = py.mul(5, 174)
+reward_red_dot_mask = function(roi_rgb)
+    return { r_min = 110, rg_diff_min = 100, g_max = 30, b_max = 30, close_size = 3, close_iter = 2 }
+end
+_claim_pass_missions = function(start_time)
+local positions, x, y
+    do
+        local __args_check = py.pack(start_time)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if start_time == __a then start_time = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["start_time"] ~= nil then start_time = __kw_tbl["start_time"] end
+        end
+    end
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        start_time = py.max(start_time, py.or_(Auto.get_restore_time(), function() return start_time end))
+        if py.truthy(__req_mod_retry.check_times(start_time)) then
+            do local _ = py.log_level("error", "等待通行证任务截图超时", nil) end
+            return false
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) ~= nil))) then
+            __brk_1 = true
+            break
+        end
+    until true
+    if __brk_1 then break end
+end
+positions = py.or_(Auto.find_element({ "pass/pass_coin.png" }, { find_type = "image_with_multiple_targets" }), function() return {} end)
+local __brk_2 = false
+for _, __it1 in ipairs(py.iter_list(py.sorted(positions, (function(position) return py.sub(position, 1) end), false))) do
+    local x = py.sub(__it1, 0)
+    local y = py.sub(__it1, 1)
+    local __cont_2 = false
+    repeat
+        do local _ = Auto.mouse_click({ x, y }, {  }) end
+    until true
+    if __brk_2 then break end
+end
+return ((__req_mod_retry.retry() ~= false))
+end
+_scroll_pass_missions = function()
+local scale
+scale = (py.num((Auto.screen_img()).height) / py.num(1440))
+do local _ = Auto.mouse_swipe_for_scroll({ py.round(py.mul(1000, scale), 0), py.round(py.mul(1200, scale), 0) }, { dy = (-py.num(py.round(py.mul(PASS_MISSION_PAGE_HEIGHT, scale), 0))) }) end
+do local _ = Auto.sleep(0.5) end
+end
+get_pass_prize = function(claim_missions, claim_rewards)
+local alternate, name, season_position, start_time, tab_dots, tab_roi, target
+    do
+        local __args_check = py.pack(claim_missions, claim_rewards)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if claim_missions == __a then claim_missions = nil end
+                if claim_rewards == __a then claim_rewards = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["claim_missions"] ~= nil then claim_missions = __kw_tbl["claim_missions"] end
+            if __kw_tbl["claim_rewards"] ~= nil then claim_rewards = __kw_tbl["claim_rewards"] end
+        end
+    end
+    if claim_missions == nil then claim_missions = true end
+    if claim_rewards == nil then claim_rewards = true end
+if (not (py.truthy(claim_missions) or py.truthy(claim_rewards))) then
+    return true
+end
+Auto.set_model("clam")
+season_position = Auto.get_template_position("home/season_assets.png", "center")
+start_time = time()
+local __brk_3 = false
+while py.truthy(true) do
+    local __cont_3 = false
+    repeat
+        start_time = py.max(start_time, py.or_(Auto.get_restore_time(), function() return start_time end))
+        if py.truthy(__req_mod_retry.check_times(start_time)) then
+            do local _ = py.log_level("error", "无法收取任务奖励：进入任务页面超时", nil) end
+            return false
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "pass/daily_assets.png" }, {  })) or py.truthy(Auto.find_element({ "pass/daily2_assets.png" }, {  }))) then
+            __brk_3 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "pass/pass_missions_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "home/mail_assets.png" }, { model = "normal" })) then
+            if py.truthy(((season_position == nil))) then
+                do local _ = py.log_level("error", "无法收取任务奖励：赛季入口模板没有有效坐标", nil) end
+                return false
+            end
+            do local _ = Auto.mouse_click({ unpack(py.iter_list(season_position)) }, {  }) end
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+    until true
+    if __brk_3 then break end
+end
+local __brk_4 = false
+for _, __it2 in ipairs(py.iter_list(py.ternary(py.truthy(claim_missions), function() return py.tup(py.tup("Daily", "pass/daily_assets.png", "pass/daily2_assets.png", PASS_DAILY_DOT_ROI), py.tup("Weekly", "pass/weekly_assets.png", "pass/weekly2_assets.png", PASS_WEEKLY_DOT_ROI), py.tup("Seasonal", "pass/seasonal_assets.png", "pass/seasonal2_assets.png", PASS_SEASONAL_DOT_ROI)) end, function() return py.tup() end))) do
+    local name = py.sub(__it2, 0)
+    local target = py.sub(__it2, 1)
+    local alternate = py.sub(__it2, 2)
+    local tab_roi = py.sub(__it2, 3)
+    local __cont_4 = false
+    repeat
+        do local _ = py.log_level("info", ("正在领取 " .. py.str(name) .. " 任务奖励"), nil) end
+        start_time = time()
+        local __brk_5 = false
+        while py.truthy(true) do
+            local __cont_5 = false
+            repeat
+                start_time = py.max(start_time, py.or_(Auto.get_restore_time(), function() return start_time end))
+                if py.truthy(__req_mod_retry.check_times(start_time)) then
+                    do local _ = py.log_level("error", ("无法收取 " .. py.str(name) .. " 任务奖励：领取超时"), nil) end
+                    return false
+                end
+                tab_dots = Auto.find_regions_by_color({ tab_roi, reward_red_dot_mask }, { min_area = REWARD_DOT_MIN_AREA, min_dist = 80 })
+                if py.truthy(((tab_dots == nil))) then
+                    break
+                end
+                if (not py.truthy(tab_dots)) then
+                    __brk_5 = true
+                    break
+                end
+                if py.truthy((py.eq(name, "Seasonal"))) then
+                    if (not (py.truthy(Auto.click_element({ "pass/weekly_assets.png" }, {  })) or py.truthy(Auto.click_element({ "pass/weekly2_assets.png" }, {  })))) then
+                        break
+                    end
+                end
+                if (not (py.truthy(Auto.click_element({ target }, {  })) or py.truthy(Auto.click_element({ alternate }, {  })))) then
+                    break
+                end
+                if (not py.truthy(_claim_pass_missions(start_time))) then
+                    return false
+                end
+                if py.truthy((py.eq(name, "Seasonal"))) then
+                    do local _ = _scroll_pass_missions() end
+                    if (not py.truthy(_claim_pass_missions(start_time))) then
+                        return false
+                    end
+                end
+            until true
+            if __brk_5 then break end
+        end
+    until true
+    if __brk_4 then break end
+end
+if (not py.truthy(claim_rewards)) then
+    return true
+end
+do local _ = py.log_level("info", "正在领取通行证奖励", nil) end
+start_time = time()
+local __brk_6 = false
+while py.truthy(true) do
+    local __cont_6 = false
+    repeat
+        start_time = py.max(start_time, py.or_(Auto.get_restore_time(), function() return start_time end))
+        if py.truthy(__req_mod_retry.check_times(start_time)) then
+            do local _ = py.log_level("error", "无法收取通行证奖励：进入奖励页面超时", nil) end
+            return false
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "pass/battle_pass_assets.png" }, {  })) then
+            __brk_6 = true
+            break
+        end
+    until true
+    if __brk_6 then break end
+end
+do local _ = Auto.sleep(0.5) end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    return false
+end
+if py.truthy(Auto.click_element({ "pass/claim_all_assets.png" }, {  })) then
+    if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, { model = "normal", take_screenshot = true, max_retries = 5, offset = false })) then
+        return true
+    end
+    do local _ = py.log_level("error", "无法确认领取通行证奖励", nil) end
+    return false
+end
+do local _ = py.log_level("info", "暂无可领取的通行证奖励", nil) end
+return true
+end
+_mail_close_position = function()
+return Auto.find_element({ "mail/close_assets.png" }, { model = "normal", threshold = 0.7 })
+end
+_close_mailbox = function()
+local close_position
+close_position = _mail_close_position()
+if ((not py.truthy(close_position)) and py.truthy((py.eq(Auto.get_theme(), "dark")))) then
+    close_position = Auto.get_template_position("mail/close_assets.png", "center")
+end
+if (not py.truthy(close_position)) then
+    do local _ = py.log_level("error", "无法定位邮箱关闭按钮", nil) end
+    return false
+end
+return Auto.mouse_action_with_pos({ close_position }, { offset = false })
+end
+get_mail_prize = function()
+local close_position, close_seen, entry_checked, mail_dots, mail_position, mailbox_open, start_time
+Auto.set_model("clam")
+start_time = time()
+entry_checked = false
+close_seen = false
+local __brk_7 = false
+while py.truthy(true) do
+    local __cont_7 = false
+    repeat
+        start_time = py.max(start_time, py.or_(Auto.get_restore_time(), function() return start_time end))
+        if py.truthy(__req_mod_retry.check_times(start_time)) then
+            do local _ = py.log_level("error", "无法收取邮件奖励：领取超时", nil) end
+            return false
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if (not py.truthy(entry_checked)) then
+            mail_dots = Auto.find_regions_by_color({ MAIL_DOT_ROI, reward_red_dot_mask }, { min_area = REWARD_DOT_MIN_AREA, retry_screenshot = false })
+            if py.truthy(((mail_dots == nil))) then
+                break
+            end
+            mail_position = Auto.find_element({ "home/mail_assets.png" }, { model = "normal" })
+            mailbox_open = py.or_(_mail_close_position(), function() return Auto.find_element({ "mail/claim_all_assets.png" }, {  }) end)
+            if (not (py.truthy(mail_position) or py.truthy(mailbox_open))) then
+                break
+            end
+            if (not py.truthy(mail_dots)) then
+                do local _ = py.log_level("info", "邮箱无红色提示，跳过邮件领取", nil) end
+                return true
+            end
+            entry_checked = true
+            if (not py.truthy(mailbox_open)) then
+                if (not py.truthy(Auto.mouse_action_with_pos({ mail_position }, { offset = false }))) then
+                    return false
+                end
+                break
+            end
+        end
+        if py.truthy(Auto.click_element({ "mail/claim_all_assets.png" }, {  })) then
+            do local _ = Auto.sleep(3) end
+            if py.truthy(((__req_mod_retry.retry() == false))) then
+                return false
+            end
+            __brk_7 = true
+            break
+        end
+        if py.truthy((function() close_position = _mail_close_position(); return close_position end)()) then
+            if (not py.truthy(close_seen)) then
+                close_seen = true
+                break
+            end
+            do local _ = py.log_level("info", "邮箱已打开，未识别到全部领取按钮", nil) end
+            return Auto.mouse_action_with_pos({ close_position }, { offset = false })
+        end
+        close_seen = false
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+    until true
+    if __brk_7 then break end
+end
+if (py.truthy(Auto.click_element({ "mail/get_mail_prize_confirm.png" }, {  })) and py.truthy(((__req_mod_retry.retry() == false)))) then
+    return false
+end
+return _close_mailbox()
+end
+M["PASS_DAILY_DOT_ROI"] = PASS_DAILY_DOT_ROI
+M["PASS_WEEKLY_DOT_ROI"] = PASS_WEEKLY_DOT_ROI
+M["PASS_SEASONAL_DOT_ROI"] = PASS_SEASONAL_DOT_ROI
+M["MAIL_DOT_ROI"] = MAIL_DOT_ROI
+M["REWARD_DOT_MIN_AREA"] = REWARD_DOT_MIN_AREA
+M["PASS_MISSION_PAGE_HEIGHT"] = PASS_MISSION_PAGE_HEIGHT
+M["reward_red_dot_mask"] = reward_red_dot_mask
+M["_claim_pass_missions"] = _claim_pass_missions
+M["_scroll_pass_missions"] = _scroll_pass_missions
+M["get_pass_prize"] = get_pass_prize
+M["_mail_close_position"] = _mail_close_position
+M["_close_mailbox"] = _close_mailbox
+M["get_mail_prize"] = get_mail_prize
+py.register("get_prize", M)
+rawset(_G.__AALC_MODS, "get_prize", M)
+return M
+end
+
+__mods["shared.luxcavation"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.luxcavation"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (luxcavation)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local _prepare_continuous_combat_count, EXP_luxcavation, thread_luxcavation
+_prepare_continuous_combat_count = function(combat_count, log_prefix, box_position)
+local _, attempt, pos, up_button
+    do
+        local __args_check = py.pack(combat_count, log_prefix, box_position)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+                if log_prefix == __a then log_prefix = nil end
+                if box_position == __a then box_position = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+            if __kw_tbl["log_prefix"] ~= nil then log_prefix = __kw_tbl["log_prefix"] end
+            if __kw_tbl["box_position"] ~= nil then box_position = __kw_tbl["box_position"] end
+        end
+    end
+    if box_position == nil then box_position = nil end
+if py.truthy(((box_position ~= nil))) then
+    do local _ = Auto.mouse_click({ py.sub(box_position, 0), py.sub(box_position, 1) }, {  }) end
+else
+    pos = Auto.find_element({ "luxcavation/thread_continuous_combat_show_box.png" }, { threshold = 0.85 })
+    if (not py.truthy(pos)) then
+        do local _ = py.log_level("debug", (py.str(log_prefix) .. "未找到连续战斗设置入口"), nil) end
+        return false
+    end
+    do local _ = Auto.mouse_click({ py.sub(pos, 0), py.sub(pos, 1) }, {  }) end
+end
+up_button = nil
+local __brk_1 = false
+do local __st, __sp = 0, 2; local __step = 1
+    for attempt = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_1 = false
+        repeat
+            do local _ = Auto.sleep(py.ternary(py.truthy((py.eq(attempt, 0))), function() return 0.4 end, function() return 0.2 end)) end
+            up_button = Auto.find_element({ "luxcavation/continuous_combat_up_box.png" }, { threshold = 0.85, take_screenshot = true })
+            if py.truthy(up_button) then
+                __brk_1 = true
+                break
+            end
+        until true
+        if __brk_1 then break end
+    end
+end
+if (not py.truthy(up_button)) then
+    do local _ = py.log_level("debug", (py.str(log_prefix) .. "未找到连续战斗增加按钮"), nil) end
+    return false
+end
+local __brk_2 = false
+do local __st, __sp = 0, py.minus(combat_count, 1); local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_2 = false
+        repeat
+            do local _ = Auto.mouse_click({ py.sub(up_button, 0), py.sub(up_button, 1) }, {  }) end
+            do local _ = Auto.sleep(0.1) end
+        until true
+        if __brk_2 then break end
+    end
+end
+do local _ = py.log_level("debug", (py.str(log_prefix) .. "连续战斗次数已设置为 " .. py.str(combat_count) .. " 次"), nil) end
+return true
+end
+EXP_luxcavation = function(combat_count)
+local _, box_position, level, loop_count, lv, lv_idx, retry, scale, select_team
+    do
+        local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+        end
+    end
+    if combat_count == nil then combat_count = 1 end
+loop_count = 30
+Auto.set_model("clam")
+local __brk_3 = false
+while py.truthy(true) do
+    local __cont_3 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  })) then
+            __brk_3 = true
+            break
+        end
+        if ((py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam" })) and (py.truthy(Auto.find_element({ "home/back_assets.png" }, { model = "normal" })) or py.truthy(Auto.find_element({ "home/back2_assets.png" }, { model = "normal" })))) and (not py.truthy(Auto.find_element({ "luxcavation/exp_enter.png" }, { threshold = 0.85 })))) then
+            do local _ = py.mcall(auto, "key_press", py.pack("esc"), nil) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "luxcavation/exp_enter.png" }, { threshold = 0.85, take_screenshot = true })) then
+            if py.truthy((function() level = Auto.find_element({ "luxcavation/exp_enter.png" }, { find_type = "image_with_multiple_targets" }); return level end)()) then
+                level = py.sorted(level, (function(x) return py.sub(x, 0) end), true)
+                scale = (py.num(cfg.set_win_size) / py.num(1440))
+                do local _ = py.log_level("debug", ("经验本检测到 " .. py.str(py.len(level)) .. " 个关卡入口: " .. py.str(level)), nil) end
+                local __brk_4 = false
+                for _, __it1 in ipairs(py.iter_list(py.enumerate(level, 0))) do
+                    local lv_idx = py.sub(__it1, 0)
+                    local lv = py.sub(__it1, 1)
+                    local __cont_4 = false
+                    repeat
+                        if py.truthy((py.gt(combat_count, 1))) then
+                            box_position = py.tup(py.add(py.sub(lv, 0), py.mul(300, scale)), py.minus(py.sub(lv, 1), py.mul(450, scale)))
+                            if (not py.truthy(_prepare_continuous_combat_count(combat_count, "EXP", box_position))) then
+                                do local _ = py.log_level("debug", ("经验本第 " .. py.str(py.add(lv_idx, 1)) .. " 关连续战斗设置失败，降级尝试下一关"), nil) end
+                                break
+                            end
+                        end
+                        select_team = false
+                        local __brk_5 = false
+                        do local __st, __sp = 0, 3; local __step = 1
+                            for retry = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                                local __cont_5 = false
+                                repeat
+                                    do local _ = py.log_level("debug", ("经验本尝试第 " .. py.str(py.add(lv_idx, 1)) .. " 关 (x=" .. py.str(py.sub(lv, 0)) .. ", y=" .. py.str(py.sub(lv, 1)) .. "), 第 " .. py.str(py.add(retry, 1)) .. "/3 次"), nil) end
+                                    do local _ = Auto.mouse_click({ py.sub(lv, 0), py.sub(lv, 1) }, {  }) end
+                                    do local _ = Auto.sleep(1) end
+                                    do local _ = Auto.mouse_to_blank({  }, {  }) end
+                                    local __brk_6 = false
+                                    do local __st, __sp = 0, 3; local __step = 1
+                                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                                            local __cont_6 = false
+                                            repeat
+                                                if (py.truthy(Auto.find_element({ "teams/identify_assets.png" }, { take_screenshot = true })) or py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", take_screenshot = true }))) then
+                                                    do local _ = py.log_level("debug", ("经验本第 " .. py.str(py.add(lv_idx, 1)) .. " 关点击成功，已进入编队界面"), nil) end
+                                                    select_team = true
+                                                    __brk_6 = true
+                                                    break
+                                                end
+                                            until true
+                                            if __brk_6 then break end
+                                        end
+                                    end
+                                    if py.truthy(select_team) then
+                                        __brk_5 = true
+                                        break
+                                    end
+                                until true
+                                if __brk_5 then break end
+                            end
+                        end
+                        if py.truthy(select_team) then
+                            __brk_4 = true
+                            break
+                        end
+                        do local _ = py.log_level("debug", ("经验本第 " .. py.str(py.add(lv_idx, 1)) .. " 关 3 次尝试均未进入编队，降级尝试下一关"), nil) end
+                    until true
+                    if __brk_4 then break end
+                end
+            end
+        end
+        if py.truthy(Auto.click_element({ "home/luxcavation_assets.png" }, {  })) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "home/inferno_bus_assets.png" }, {  })) and (not py.truthy(Auto.find_element({ "home/luxcavation_assets.png" }, {  })))) then
+            do local _ = Auto.sleep(1) end
+            if (not py.truthy(Auto.find_element({ "home/luxcavation_assets.png" }, {  }))) then
+                do local _ = Auto.click_element({ "home/window_assets.png" }, {  }) end
+                break
+            end
+        end
+        if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
+            do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
+            local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+            do local _ = back_init_menu() end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法进入经验本,不能进行下一步,此次经验本无效", nil) end
+            __brk_3 = true
+            break
+        end
+    until true
+    if __brk_3 then break end
+end
+end
+thread_luxcavation = function(combat_count)
+local continuous_combat_set, dy, level, loop_count, min_x, pos, scale, scroll_bar, slide_times, thread_enter, x, y, _click_level_targets
+    do
+        local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+        end
+    end
+    if combat_count == nil then combat_count = 1 end
+_click_level_targets = function(level, log_prefix)
+local _, lv, lv_idx, retry
+    do
+        local __args_check = py.pack(level, log_prefix)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if level == __a then level = nil end
+                if log_prefix == __a then log_prefix = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["level"] ~= nil then level = __kw_tbl["level"] end
+            if __kw_tbl["log_prefix"] ~= nil then log_prefix = __kw_tbl["log_prefix"] end
+        end
+    end
+local __brk_7 = false
+for _, __it2 in ipairs(py.iter_list(py.enumerate(level, 0))) do
+    local lv_idx = py.sub(__it2, 0)
+    local lv = py.sub(__it2, 1)
+    local __cont_7 = false
+    repeat
+        local __brk_8 = false
+        do local __st, __sp = 0, 3; local __step = 1
+            for retry = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_8 = false
+                repeat
+                    do local _ = py.log_level("debug", (py.str(log_prefix) .. "尝试第 " .. py.str(py.add(lv_idx, 1)) .. " 关 (x=" .. py.str(py.sub(lv, 0)) .. ", y=" .. py.str(py.sub(lv, 1)) .. "), 第 " .. py.str(py.add(retry, 1)) .. "/3 次"), nil) end
+                    do local _ = Auto.mouse_click({ py.sub(lv, 0), py.sub(lv, 1) }, {  }) end
+                    do local _ = Auto.sleep(1) end
+                    do local _ = Auto.mouse_to_blank({  }, {  }) end
+                    local __brk_9 = false
+                    do local __st, __sp = 0, 3; local __step = 1
+                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                            local __cont_9 = false
+                            repeat
+                                if (py.truthy(Auto.find_element({ "teams/identify_assets.png" }, { take_screenshot = true })) or py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", take_screenshot = true }))) then
+                                    do local _ = py.log_level("debug", (py.str(log_prefix) .. "第 " .. py.str(py.add(lv_idx, 1)) .. " 关点击成功，已进入编队界面"), nil) end
+                                    return true
+                                end
+                            until true
+                            if __brk_9 then break end
+                        end
+                    end
+                until true
+                if __brk_8 then break end
+            end
+        end
+        do local _ = py.log_level("debug", (py.str(log_prefix) .. "第 " .. py.str(py.add(lv_idx, 1)) .. " 关 3 次尝试均未进入编队，降级尝试下一关"), nil) end
+    until true
+    if __brk_7 then break end
+end
+return false
+end
+loop_count = 30
+continuous_combat_set = false
+Auto.set_model("clam")
+local __brk_10 = false
+while py.truthy(true) do
+    local __cont_10 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  })) then
+            __brk_10 = true
+            break
+        end
+        if (((py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam" })) and (py.truthy(Auto.find_element({ "home/back_assets.png" }, { model = "normal" })) or py.truthy(Auto.find_element({ "home/back2_assets.png" }, { model = "normal" })))) and (not py.truthy(Auto.find_element({ "luxcavation/thread_enter_up80_assets.png" }, {  })))) and (not py.truthy(Auto.find_element({ "luxcavation/thread_consume.png" }, {  })))) then
+            do local _ = py.mcall(auto, "key_press", py.pack("esc"), nil) end
+            break
+        end
+        if py.truthy((function() thread_enter = Auto.find_element({ "luxcavation/thread_enter_up80_assets.png" }, {  }); return thread_enter end)()) then
+            scale = (py.num(cfg.set_win_size) / py.num(1440))
+            if (py.truthy((py.gt(combat_count, 1))) and (not py.truthy(continuous_combat_set))) then
+                if (not py.truthy(_prepare_continuous_combat_count(combat_count, "Thread"))) then
+                    do local _ = py.log_level("debug", "纽本连续战斗设置失败，重新检测", nil) end
+                    break
+                end
+                continuous_combat_set = true
+            end
+            do local _ = Auto.mouse_click({ py.sub(thread_enter, 0), py.add(py.sub(thread_enter, 1), py.mul(80, scale)) }, {  }) end
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            do local _ = Auto.sleep(0.5) end
+            if py.truthy((function() pos = Auto.find_element({ "luxcavation/thread_consume.png" }, { take_screenshot = true }); return pos end)()) then
+                if py.truthy((function() scroll_bar = Auto.find_element({ "luxcavation/thread_scroll_bar.png" }, {  }); return scroll_bar end)()) then
+                    do local _ = Auto.mouse_drag_down({ py.sub(scroll_bar, 0), py.sub(scroll_bar, 1) }, { reverse = 2 }) end
+                else
+                    do local _ = py.log_level("debug", "未找到滚动条，通过滑动下滑", nil) end
+                    do local _ = Auto.mouse_drag_down({ py.sub(pos, 0), py.sub(pos, 1) }, { reverse = (-py.num(2)) }) end
+                end
+                level = Auto.find_element({ "luxcavation/thread_consume.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                min_x = (py.num(cfg.set_win_size) / py.num(2))
+                level = py.sorted((function()
+local __out3 = {}
+    for _, __ci4 in ipairs(py.iter_list(level)) do
+        local x = py.sub(__ci4, 0)
+        local y = py.sub(__ci4, 1)
+        if py.truthy((py.ge(x, min_x))) then
+            __out3[#__out3 + 1] = py.tup(x, y)
+        end
+    end
+    return __out3
+end)(), (function(p) return py.sub(p, 1) end), true)
+                if py.truthy(level) then
+                    do local _ = py.log_level("debug", ("纽本检测到 " .. py.str(py.len(level)) .. " 个关卡入口: " .. py.str(level)), nil) end
+                    do local _ = _click_level_targets(level, "纽本") end
+                else
+                    level = nil
+                    slide_times = 0
+                    x = py.int(py.mul(1300, scale))
+                    y = py.int(py.mul(960, scale))
+                    dy = py.int(py.mul(200, scale))
+                    local __brk_11 = false
+                    while (not py.truthy(level)) do
+                        local __cont_11 = false
+                        repeat
+                            do local _ = Auto.mouse_drag({ x, y }, { drag_time = 0.5, dy = dy }) end
+                            level = Auto.find_element({ "luxcavation/thread_consume.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                            if py.truthy(level) then
+                                min_x = (py.num(cfg.set_win_size) / py.num(2))
+                                level = py.sorted((function()
+local __out5 = {}
+    for _, __ci6 in ipairs(py.iter_list(level)) do
+        local x = py.sub(__ci6, 0)
+        local y = py.sub(__ci6, 1)
+        if py.truthy((py.ge(x, min_x))) then
+            __out5[#__out5 + 1] = py.tup(x, y)
+        end
+    end
+    return __out5
+end)(), (function(p) return py.sub(p, 1) end), true)
+                            else
+                                level = {}
+                            end
+                            if py.truthy(level) then
+                                __brk_11 = true
+                                break
+                            end
+                            slide_times = py.add(slide_times, 1)
+                            if py.truthy((py.gt(slide_times, 10))) then
+                                __brk_11 = true
+                                break
+                            end
+                        until true
+                        if __brk_11 then break end
+                    end
+                    if (not py.truthy(level)) then
+                        break
+                    end
+                    do local _ = py.log_level("debug", ("纽本(滑动后)检测到 " .. py.str(py.len(level)) .. " 个关卡入口: " .. py.str(level)), nil) end
+                    do local _ = _click_level_targets(level, "纽本(滑动后)") end
+                end
+            else
+                do local _ = py.log_level("debug", "纽本未找到关卡消耗锚点", nil) end
+            end
+            break
+        end
+        if py.truthy(Auto.click_element({ "luxcavation/thread_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/luxcavation_assets.png" }, {  })) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "home/inferno_bus_assets.png" }, {  })) and (not py.truthy(Auto.find_element({ "home/luxcavation_assets.png" }, {  })))) then
+            do local _ = Auto.sleep(1) end
+            if (not py.truthy(Auto.find_element({ "home/luxcavation_assets.png" }, {  }))) then
+                do local _ = Auto.click_element({ "home/window_assets.png" }, {  }) end
+                break
+            end
+        end
+        if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
+            do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
+            local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+            do local _ = back_init_menu() end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法进入纽本,不能进行下一步,此次纽本无效", nil) end
+            __brk_10 = true
+            break
+        end
+    until true
+    if __brk_10 then break end
+end
+end
+M["_prepare_continuous_combat_count"] = _prepare_continuous_combat_count
+M["EXP_luxcavation"] = EXP_luxcavation
+M["thread_luxcavation"] = thread_luxcavation
+py.register("luxcavation", M)
+rawset(_G.__AALC_MODS, "luxcavation", M)
+return M
+end
+
+__mods["shared.make_enkephalin_module"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.make_enkephalin_module"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (make_enkephalin_module)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local get_task_hooks = function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local retry = py.lazy('retry', 'retry')
+local get_the_timing, get_current_enkephalin, make_enkephalin_module, lunacy_to_enkephalin
+get_the_timing = function(return_time)
+local bbox, minute, module_position, my_scale, ocr, ocr_result, parts, s, seconds
+    do
+        local __args_check = py.pack(return_time)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if return_time == __a then return_time = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["return_time"] ~= nil then return_time = __kw_tbl["return_time"] end
+        end
+    end
+    if return_time == nil then return_time = false end
+if py.truthy((function() module_position = Auto.find_element({ "enkephalin/lunacy_assets.png" }, { take_screenshot = true }); return module_position end)()) then
+    my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+    bbox = py.tup(py.minus(py.sub(module_position, 0), py.mul(200, my_scale)), py.add(py.sub(module_position, 1), py.mul(150, my_scale)), py.add(py.sub(module_position, 0), py.mul(600, my_scale)), py.add(py.sub(module_position, 1), py.mul(220, my_scale)))
+    ocr_result = Auto.find_text_element({ nil }, { my_crop = bbox, only_text = true })
+    s = ""
+    if py.truthy(((ocr_result ~= nil))) then
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                local __brk_1 = false
+                for _, ocr in ipairs(py.iter_list(ocr_result)) do
+                    local __cont_1 = false
+                    repeat
+                        s = py.add(s, py.str(ocr))
+                    until true
+                    if __brk_1 then break end
+                end
+                if py.truthy((py.in_(":", s))) then
+                    parts = py.mcall(s, "split", py.pack(":"))
+                    minute = py.int(py.sub(py.sub(parts, 0), py.__slice_key((-py.num(2)), nil)))
+                    seconds = py.int(py.sub(py.sub(parts, 1), py.__slice_key(nil, 2)))
+                    if py.truthy(return_time) then
+                        return py.__make_ret(py.add(py.mul(minute, 60), seconds))
+                    end
+                    if (py.truthy((py.ge(minute, 5))) and py.truthy((py.ge(seconds, 20)))) then
+                        do local _ = py.log_level("debug", ("生成下一点体力的时间为" .. py.str(minute) .. "分" .. py.str(seconds) .. "秒，符合葛朗台模式操作"), nil) end
+                        return py.__make_ret(true)
+                    end
+                end
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if true then
+                    return false
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return __ret_val
+            end
+        end
+    end
+    return false
+end
+end
+get_current_enkephalin = function()
+    local enkephalin_bbox = Auto.get_bbox('enkephalin/enkephalin_now_bbox.png')
+    if not enkephalin_bbox then return nil end
+    local schedule = { { 110, false }, { 110, false }, { 150 } }
+    for _, ths in ipairs(schedule) do
+        local ss = Auto.take_screenshot()
+        if ss ~= nil then
+            for _, th in ipairs(ths) do
+                local res = Auto.ocr_img({ __img = true, crop = enkephalin_bbox, threshold = (th == false and nil or th), det_rec = true })
+                local texts = (res and res.txts) or {}
+                local txt = string.gsub(table.concat(texts, ''), ' ', '')
+                local m = string.match(txt, '^(%d+)%.?/') or string.match(txt, '^(%d+)%.?／')
+                if m then return tonumber(m) end
+                if th == 150 and #texts == 1 and string.match(string.gsub(tostring(texts[1] or ''), '^%s*(.-)%s*$', '%1'), '^%d%d?%d?$') then return tonumber(txt) end
+            end
+        end
+    end
+    return nil
+end
+make_enkephalin_module = function(cancel, skip, task_name, on_stall)
+local all_in_threshold, first_popup_warning, last_log_time, last_open_panel_click_time, message, msg, now_time, open_panel_click_cooldown, panel_visible, popup_marker_threshold, stall_callback, start_time, use_lunacy_threshold
+    do
+        local __args_check = py.pack(cancel, skip, task_name, on_stall)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if cancel == __a then cancel = nil end
+                if skip == __a then skip = nil end
+                if task_name == __a then task_name = nil end
+                if on_stall == __a then on_stall = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["cancel"] ~= nil then cancel = __kw_tbl["cancel"] end
+            if __kw_tbl["skip"] ~= nil then skip = __kw_tbl["skip"] end
+            if __kw_tbl["task_name"] ~= nil then task_name = __kw_tbl["task_name"] end
+            if __kw_tbl["on_stall"] ~= nil then on_stall = __kw_tbl["on_stall"] end
+        end
+    end
+    if cancel == nil then cancel = true end
+    if skip == nil then skip = true end
+    if task_name == nil then task_name = "体力换饼" end
+    if on_stall == nil then on_stall = nil end
+if (py.truthy(skip) and py.truthy(cfg.skip_enkephalin)) then
+    return
+end
+local time = __SKIP_TBL__
+start_time = Auto.now_s()
+last_log_time = nil
+first_popup_warning = true
+use_lunacy_threshold = 0.8
+all_in_threshold = 0.8
+popup_marker_threshold = 0.7
+open_panel_click_cooldown = 0.5
+last_open_panel_click_time = 0.0
+local __brk_2 = false
+while py.truthy(true) do
+    local __cont_2 = false
+    repeat
+        now_time = Auto.now_s()
+        if py.truthy(((Auto.get_restore_time() ~= nil))) then
+            start_time = py.max(start_time, Auto.get_restore_time())
+        end
+        if (py.truthy((py.truthy(py.gt(60, py.minus(now_time, start_time))) and py.truthy(py.gt(py.minus(now_time, start_time), 20)))) and py.truthy((py.eq(py.mod(py.int(py.minus(now_time, start_time)), 10), 0)))) then
+            if (py.truthy(((last_log_time == nil))) or py.truthy((py.gt(py.minus(now_time, last_log_time), 5)))) then
+                msg = ("已尝试" .. py.str(task_name) .. "超过" .. py.str(py.int(py.minus(now_time, start_time))) .. "秒，如果非电脑硬件配置不足，请确认是否执行了正确的语言配置")
+                do local _ = py.log_level("warn", msg, nil) end
+                last_log_time = now_time
+            end
+        end
+        if py.truthy((py.gt(py.minus(now_time, start_time), 60))) then
+            if (py.truthy(first_popup_warning) and (py.truthy(((last_log_time == nil))) or py.truthy((py.gt(py.minus(now_time, last_log_time), 5))))) then
+                first_popup_warning = false
+                do local _ = py.log_level("warn", ("已尝试" .. py.str(task_name) .. "超过1分钟，脚本将停止运行，请先检查语言配置，或检查电脑配置是否支持"), nil) end
+                message = ("脚本卡死在" .. py.str(task_name) .. "，请检查语言配置，或检查电脑配置是否支持")
+                stall_callback = py.or_(on_stall, function() return ({ on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil }).on_enkephalin_stall end)
+                if py.truthy(((stall_callback ~= nil))) then
+                    do local _ = stall_callback(message) end
+                end
+            end
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if (py.truthy(Auto.find_element({ "base/update_close_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
+            do local _ = Auto.click_element({ "base/update_close_assets.png" }, {  }) end
+            local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+            do local _ = back_init_menu() end
+            start_time = Auto.now_s()
+            break
+        end
+        if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
+            do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
+            local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+            do local _ = back_init_menu() end
+            start_time = Auto.now_s()
+            break
+        end
+        panel_visible = py.truthy(py.or_(py.or_(Auto.find_element({ "enkephalin/use_lunacy_assets.png" }, { threshold = use_lunacy_threshold }), function() return Auto.find_element({ "enkephalin/enkephalin_cancel_assets.png" }, { threshold = popup_marker_threshold }) end), function() return Auto.find_element({ "enkephalin/all_in_assets.png" }, { threshold = all_in_threshold }) end))
+        if (not py.truthy(panel_visible)) then
+            if (py.truthy((py.ge(py.minus(now_time, last_open_panel_click_time), open_panel_click_cooldown))) and py.truthy(Auto.click_element({ "home/enkephalin_box_assets.png" }, { threshold = 0.75, offset = false }))) then
+                last_open_panel_click_time = now_time
+                do local _ = Auto.sleep(0.5) end
+            end
+            break
+        end
+        if py.truthy(Auto.click_element({ "enkephalin/all_in_assets.png" }, { threshold = all_in_threshold })) then
+            do local _ = Auto.sleep(0.2) end
+            if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                break
+            end
+            do local _ = Auto.click_element({ "enkephalin/enkephalin_confirm_assets.png" }, {  }) end
+            do local _ = Auto.sleep(0.4) end
+            if py.truthy(((__req_mod_retry.retry() == false))) then
+                do local _ = py.log_level("error", (py.str(task_name) .. "时因网络原因执行失败"), nil) end
+                return false
+            end
+            if py.truthy(cancel) then
+                do local _ = Auto.click_element({ "enkephalin/enkephalin_cancel_assets.png" }, {  }) end
+            end
+            return true
+        elseif py.truthy(panel_visible) then
+            if (not py.truthy(Auto.click_element({ "enkephalin/enkephalin_cancel_assets.png" }, {  }))) then
+                do local _ = Auto.mouse_click_blank({ times = 1 }) end
+            end
+        end
+        do local _ = Auto.sleep(0.2) end
+        break
+    until true
+    if __brk_2 then break end
+end
+end
+lunacy_to_enkephalin = function(times)
+local Grandet, forward, lunacy_asset, lunacy_map, time, used_lunacy
+    do
+        local __args_check = py.pack(times)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if times == __a then times = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["times"] ~= nil then times = __kw_tbl["times"] end
+        end
+    end
+    if times == nil then times = 0 end
+do local _ = make_enkephalin_module(false, false, "狂气换体") end
+do local _ = Auto.click_element({ "enkephalin/use_lunacy_assets.png" }, {  }) end
+do local _ = Auto.sleep(0.5) end
+Grandet = false
+lunacy_map = (function() local __d1 = py.dict(); py.setsub(__d1, 1, "26"); py.setsub(__d1, 2, "52"); py.setsub(__d1, 3, "78"); return __d1 end)()
+forward = true
+time = 1
+local __brk_3 = false
+while py.truthy((py.lt(time, py.add(times, 1)))) do
+    local __cont_3 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            do local _ = Auto.sleep(0.5) end
+            if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                do local _ = py.log_level("error", "狂气换体时截图失败", nil) end
+                __brk_3 = true
+                break
+            end
+        end
+        used_lunacy = py.mcall(lunacy_map, "get", py.pack(time))
+        if (not py.truthy(used_lunacy)) then
+            do local _ = py.log_level("error", ("无法识别的狂气换体次数: " .. py.str(time)), nil) end
+            __brk_3 = true
+            break
+        end
+        lunacy_asset = ("enkephalin/lunacy_spend_" .. py.str(used_lunacy) .. "_assets.png")
+        if py.truthy(Auto.find_element({ lunacy_asset }, {  })) then
+            forward = false
+            if py.truthy(cfg.Dr_Grandet_mode) then
+                local __brk_4 = false
+                while py.truthy(((get_the_timing() == false))) do
+                    local __cont_4 = false
+                    repeat
+                        if py.truthy(Grandet) then
+                            __brk_4 = true
+                            break
+                        end
+                        do local _ = Auto.sleep(2) end
+                    until true
+                    if __brk_4 then break end
+                end
+                Grandet = true
+            end
+            do local _ = Auto.click_element({ "enkephalin/enkephalin_confirm_assets.png" }, {  }) end
+            do local _ = Auto.sleep(1) end
+            if py.truthy(((__req_mod_retry.retry() == false))) then
+                do local _ = py.log_level("error", "狂气换体时重试失败", nil) end
+                __brk_3 = true
+                break
+            end
+        elseif (not py.truthy(forward)) then
+            forward = true
+            time = py.minus(time, 1)
+            break
+        end
+        if py.truthy((py.eq(time, times))) then
+            if py.truthy(forward) then
+                __brk_3 = true
+                break
+            end
+            if py.truthy(Auto.find_element({ lunacy_asset }, {  })) then
+                break
+            end
+        end
+        time = py.add(time, 1)
+    until true
+    if __brk_3 then break end
+end
+do local _ = Auto.click_element({ "enkephalin/enkephalin_cancel_assets.png" }, {  }) end
+do local _ = Auto.sleep(1) end
+do local _ = make_enkephalin_module(nil, false) end
+end
+M["get_the_timing"] = get_the_timing
+M["get_current_enkephalin"] = get_current_enkephalin
+M["make_enkephalin_module"] = make_enkephalin_module
+M["lunacy_to_enkephalin"] = lunacy_to_enkephalin
+py.register("make_enkephalin_module", M)
+rawset(_G.__AALC_MODS, "make_enkephalin_module", M)
+return M
+end
+
+__mods["shared.get_floor"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.get_floor"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (get_floor)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local sleep = function(sec) Auto.sleep(sec) end
+local FLOOR_BAND_ROI, FLOOR_CLEAR_MIN_AREA, clear_badge_mask, get_floor
+FLOOR_BAND_ROI = py.tup(760, 495, 1860, 590)
+FLOOR_CLEAR_MIN_AREA = 300
+clear_badge_mask = function(roi_rgb)
+    return { r_min = 190, rg_diff_min = 60, g_max = 255, b_max = 255, close_size = 3, close_iter = 2 }
+end
+get_floor = function(previous_floor, setting_assets)
+local clear_regions, current_floor, setting_button
+    do
+        local __args_check = py.pack(previous_floor, setting_assets)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if previous_floor == __a then previous_floor = nil end
+                if setting_assets == __a then setting_assets = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["previous_floor"] ~= nil then previous_floor = __kw_tbl["previous_floor"] end
+            if __kw_tbl["setting_assets"] ~= nil then setting_assets = __kw_tbl["setting_assets"] end
+        end
+    end
+    if previous_floor == nil then previous_floor = 0 end
+    if setting_assets == nil then setting_assets = "mirror/road_in_mir/setting_assets.png" end
+current_floor = 0
+setting_button = Auto.find_element({ setting_assets }, { take_screenshot = true })
+if py.truthy(setting_button) then
+    do local _ = Auto.mouse_action_with_pos({ setting_button }, {  }) end
+    do local _ = Auto.sleep(1) end
+    if py.truthy(Auto.find_element({ "mirror/road_in_mir/to_window_assets.png" }, { threshold = 0.75, take_screenshot = true })) then
+        clear_regions = Auto.find_regions_by_color({ FLOOR_BAND_ROI }, { min_area = FLOOR_CLEAR_MIN_AREA, min_dist = 80, mask_fn = clear_badge_mask })
+        if py.truthy(((clear_regions ~= nil))) then
+            current_floor = py.add(py.len(clear_regions), 1)
+            if py.truthy(((not py.eq(current_floor, py.add(previous_floor, 1))))) then
+                do local _ = py.log_level("info", ("楼层识别异常：上一层为 " .. py.str(previous_floor) .. "，预计当前为 " .. py.str(py.add(previous_floor, 1)) .. "，实际识别为 " .. py.str(current_floor) .. "，使用识别结果继续"), nil) end
+            end
+        end
+    end
+    do local _ = Auto.mouse_click_blank({ times = 1 }) end
+    do local _ = Auto.sleep(1) end
+end
+if py.truthy((py.eq(current_floor, 0))) then
+    do local _ = py.log_level("error", "楼层识别异常：未能确认当前楼层，标记为 0（未知）", nil) end
+else
+    do local _ = py.log_level("info", ("楼层识别结果：当前为第" .. py.str(current_floor) .. "层"), nil) end
+end
+return current_floor
+end
+M["FLOOR_BAND_ROI"] = FLOOR_BAND_ROI
+M["FLOOR_CLEAR_MIN_AREA"] = FLOOR_CLEAR_MIN_AREA
+M["clear_badge_mask"] = clear_badge_mask
+M["get_floor"] = get_floor
+py.register("get_floor", M)
+rawset(_G.__AALC_MODS, "get_floor", M)
+return M
+end
+
+__mods["shared.in_shop"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.in_shop"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (in_shop)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local all_sinners_name = py_const.all_sinners_name
+local all_sinners_name_zh = py_const.all_sinners_name_zh
+local all_systems = py_const.all_systems
+local system_cn_zh = py_const.system_cn_zh
+local fusion_result = py_const.fusion_result
+local must_be_abandoned = py_const.must_be_abandoned
+local must_purchase = py_const.must_purchase
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+local retry = py.lazy('retry', 'retry')
+local Shop
+Shop = {}
+Shop.__name = "Shop"
+Shop.__mt = { __index = Shop, __cls = true, __cls_table = Shop, __cls_name = "Shop" }
+Shop.new = function(...)
+    local self_obj = setmetatable({}, { __index = Shop, __cls = true, __cls_table = Shop, __cls_name = "Shop" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(Shop, { __call = function(cls, ...) return cls.new(...) end })
+Shop.__init__ = function(self, team_setting)
+local system
+    do
+        local __args_check = py.pack(team_setting)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
+        end
+    end
+self.system = py.sub(py_const.all_systems, team_setting.team_system)
+self.sinner_team = team_setting.sinner_order
+self.shop_sell_list = {}
+local __brk_1 = false
+for _, system in ipairs(py.iter_list(py.to_list(py.mcall(py_const.all_systems, "values", py.pack())))) do
+    local __cont_1 = false
+    repeat
+        if py.truthy((py.eq(system, self.system))) then
+            break
+        end
+        if py.truthy(py.getattr(team_setting, ("system_" .. py.str(system)), false)) then
+            do local _ = py.mcall(self.shop_sell_list, "append", py.pack(system)) end
+        end
+    until true
+    if __brk_1 then break end
+end
+self.fuse_switch = py.ternary(py.truthy((py.eq(team_setting.shop_strategy, 0))), function() return false end, function() return true end)
+self.fuse_aggressive_switch = py.ternary(py.truthy((py.eq(team_setting.shop_strategy, 2))), function() return true end, function() return false end)
+self.do_not_heal = team_setting.do_not_heal
+self.do_not_buy = team_setting.do_not_buy
+self.do_not_fuse = team_setting.do_not_fuse
+self.do_not_sell = team_setting.do_not_sell
+self.do_not_enhance = team_setting.do_not_enhance
+self.aggressive_save_systems = team_setting.aggressive_save_systems
+self.only_aggressive_fuse = team_setting.only_aggressive_fuse
+self.do_not_system_fuse = team_setting.do_not_system_fuse
+self.only_system_fuse = team_setting.only_system_fuse
+self.after_level_IV = team_setting.after_level_IV
+self.after_level_IV_select = team_setting.after_level_IV_select
+self.shopping_strategy = team_setting.shopping_strategy
+self.shopping_strategy_select = team_setting.shopping_strategy_select
+self.second_system = team_setting.second_system
+self.second_system_select = py.sub(py_const.all_systems, team_setting.second_system_select)
+self.second_system_setting = team_setting.second_system_setting
+self.second_system_action = team_setting.second_system_action
+self.skill_replacement = team_setting.skill_replacement
+self.skill_replacement_select = team_setting.skill_replacement_select
+self.skill_replacement_mode = team_setting.skill_replacement_mode
+self.max_keyword_refresh = team_setting.max_keyword_refresh
+self.max_normal_refresh = team_setting.max_normal_refresh
+self.ignore_shop = team_setting.ignore_shop
+self.aggressive_also_enhance = team_setting.aggressive_also_enhance
+self.fuse_IV = false
+self.fuse_second_IV = false
+self.fuse_system_gift_1 = false
+self.fuse_system_gift_2 = false
+self.the_first_line_position = nil
+self.replacement = 0
+self.enhance_gifts_list = {}
+self.first_gift_enhance = false
+end
+Shop.RestartGame = "RestartGame"
+Shop.ego_gift_to_power_up = function(self)
+local loop_count
+loop_count = 30
+Auto.set_model("clam")
+local __brk_2 = false
+while py.truthy(true) do
+    local __cont_2 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(Auto.click_element({ "mirror/shop/power_up_assets.png" }, {  })) then
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            do local _ = Auto.sleep(0.5) end
+            if py.truthy(((Auto.click_element({ "mirror/shop/power_up_confirm_assets.png" }, { take_screenshot = true }) == false))) then
+                return true
+            end
+            do local _ = Auto.sleep(3) end
+            if py.truthy(((__req_mod_retry.retry() == false))) then
+                error('RestartGame', 0)
+            end
+        end
+        if py.truthy(Auto.find_element({ "mirror/shop/power_up_confirm_assets.png" }, {  })) then
+            return false
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法升级ego饰品", nil) end
+            __brk_2 = true
+            break
+        end
+    until true
+    if __brk_2 then break end
+end
+end
+Shop.buy_gifts = function(self)
+local _, buy_chance, commodity, complete_count, gift, keyword_refresh_count, my_remaining_money, normal_refresh_count, system_gift, sort_points, re_sort_points
+sort_points = function(points, complete, threshold)
+    do
+        local __args_check = py.pack(points, complete, threshold)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if points == __a then points = nil end
+                if complete == __a then complete = nil end
+                if threshold == __a then threshold = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
+            if __kw_tbl["complete"] ~= nil then complete = __kw_tbl["complete"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
+        end
+    end
+    if complete == nil then complete = 0 end
+    if threshold == nil then threshold = 40 end
+do local _ = py.mcall(points, "sort", py.pack(), { __py_kw = true, key = (function(p) return py.sub(p, 0) end) }) end
+do local _ = py.mcall(points, "sort", py.pack(), { __py_kw = true, key = (function(p) return py.fdiv(py.sub(p, 1), threshold) end) }) end
+return py.ternary(py.truthy((py.gt(complete, 0))), function() return py.sub(points, py.__slice_key(nil, (-py.num(complete)))) end, function() return points end)
+end
+re_sort_points = function(points)
+local coins_point, col, commodity_every_line, first_grid_x, new_points, new_x, new_y, orig_x, orig_y, p, scale, step
+    do
+        local __args_check = py.pack(points)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if points == __a then points = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
+        end
+    end
+commodity_every_line = 4
+coins_point = Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, { take_screenshot = true })
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+if ((not py.truthy(coins_point)) or (not py.truthy(points))) then
+    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+    coins_point = Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, { take_screenshot = true })
+    if ((not py.truthy(coins_point)) or (not py.truthy(points))) then
+        return points
+    end
+end
+step = py.mul(300, scale)
+first_grid_x = py.add(py.sub(coins_point, 0), py.mul(150, scale))
+new_points = {}
+local __brk_3 = false
+for _, p in ipairs(py.iter_list(points)) do
+    local __cont_3 = false
+    repeat
+        do local __u1 = py.tup(py.sub(p, 0), py.sub(p, 1))
+        orig_x = py.sub(__u1, 0)
+        orig_y = py.sub(__u1, 1)
+        end
+        col = py.round((py.num(py.minus(orig_x, first_grid_x)) / py.num(step)), 0)
+        if py.truthy((py.gt(col, 0))) then
+            new_x = py.minus(orig_x, step)
+            new_y = orig_y
+        else
+            new_x = py.add(orig_x, py.mul(py.minus(commodity_every_line, 1), step))
+            new_y = py.minus(orig_y, step)
+        end
+        do local _ = py.mcall(new_points, "append", py.pack({new_x, new_y})) end
+    until true
+    if __brk_3 then break end
+end
+return new_points
+end
+do local _ = py.log_level("debug", "开始执行饰品购买模块", nil) end
+keyword_refresh_count = 0
+normal_refresh_count = 0
+complete_count = 0
+local __brk_4 = false
+while py.truthy(true) do
+    local __cont_4 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if (py.truthy(((self.shopping_strategy == false))) or (py.truthy(self.shopping_strategy) and py.truthy((py.in_(self.shopping_strategy_select, py.tup(0, 1, 5)))))) then
+            do local _ = py.log_level("debug", "开始购买必买项", nil) end
+            local __brk_5 = false
+            for _, commodity in ipairs(py.iter_list(py_const.must_purchase)) do
+                local __cont_5 = false
+                repeat
+                    if py.truthy(Auto.click_element({ commodity }, { threshold = 0.85 })) then
+                        buy_chance = 10
+                        local __brk_6 = false
+                        while py.truthy(((Auto.click_element({ "mirror/shop/purchase_assets.png" }, {  }) == false))) do
+                            local __cont_6 = false
+                            repeat
+                                local __brk_7 = false
+                                while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                                    local __cont_7 = false
+                                    repeat
+                                        break
+                                    until true
+                                    if __brk_7 then break end
+                                end
+                                if py.truthy(((__req_mod_retry.retry() == false))) then
+                                    error('RestartGame', 0)
+                                end
+                                if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+                                    complete_count = py.add(complete_count, 1)
+                                    __brk_6 = true
+                                    break
+                                end
+                                buy_chance = py.minus(buy_chance, 1)
+                                if py.truthy((py.le(buy_chance, 5))) then
+                                    do local _ = Auto.click_element({ commodity }, { threshold = 0.85 }) end
+                                end
+                                if py.truthy((py.le(buy_chance, 0))) then
+                                    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                                    __brk_6 = true
+                                    break
+                                end
+                            until true
+                            if __brk_6 then break end
+                        end
+                        do local _ = Auto.sleep(1) end
+                        do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                        local __brk_8 = false
+                        while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                            local __cont_8 = false
+                            repeat
+                                break
+                            until true
+                            if __brk_8 then break end
+                        end
+                    end
+                until true
+                if __brk_5 then break end
+            end
+        end
+        if py.truthy(self.fuse_aggressive_switch) then
+            do local _ = py.log_level("debug", "开始购买强化素材", nil) end
+            if (py.truthy(((self.shopping_strategy == false))) or (py.truthy(self.shopping_strategy) and py.truthy((py.in_(self.shopping_strategy_select, py.tup(1, 3, 4)))))) then
+                if py.truthy(Auto.click_element({ "mirror/shop/level_IV_to_buy.png" }, { threshold = 0.82 })) then
+                    do local _ = Auto.sleep(1) end
+                    local __brk_9 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_9 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_9 then break end
+                    end
+                    if py.truthy(Auto.click_element({ "mirror/shop/purchase_assets.png" }, {  })) then
+                        do local _ = Auto.sleep(1) end
+                        local __brk_10 = false
+                        while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                            local __cont_10 = false
+                            repeat
+                                break
+                            until true
+                            if __brk_10 then break end
+                        end
+                        if py.truthy(((__req_mod_retry.retry() == false))) then
+                            error('RestartGame', 0)
+                        end
+                        do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  }) end
+                        complete_count = py.add(complete_count, 1)
+                        break
+                    else
+                        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                    end
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/level_III_to_buy.png" }, { threshold = 0.82 })) then
+                    do local _ = Auto.sleep(1) end
+                    if py.truthy(Auto.click_element({ "mirror/shop/purchase_assets.png" }, { take_screenshot = true })) then
+                        do local _ = Auto.sleep(1) end
+                        if py.truthy(((__req_mod_retry.retry() == false))) then
+                            error('RestartGame', 0)
+                        end
+                        do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                        complete_count = py.add(complete_count, 1)
+                        break
+                    else
+                        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                    end
+                end
+            end
+        end
+        if (py.truthy(((self.shopping_strategy == false))) or (py.truthy(self.shopping_strategy) and py.truthy((py.in_(self.shopping_strategy_select, py.tup(2, 4, 5)))))) then
+            do local _ = py.log_level("debug", "开始购买本体系饰品", nil) end
+            system_gift = Auto.find_element({ ("mirror/shop/enhance_gifts/shop_" .. py.str(self.system) .. ".png") }, { find_type = "image_with_multiple_targets", threshold = 0.85, take_screenshot = true })
+            system_gift = sort_points(system_gift, complete_count)
+            local __brk_11 = false
+            while py.truthy(system_gift) do
+                local __cont_11 = false
+                repeat
+                    gift = py.mcall(system_gift, "pop", py.pack(0))
+                    do local _ = Auto.mouse_action_with_pos({ py.tup(py.sub(gift, 0), py.sub(gift, 1)) }, { offset = true }) end
+                    do local _ = Auto.sleep(1) end
+                    local __brk_12 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_12 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_12 then break end
+                    end
+                    if (py.truthy((py.eq(self.system, "bleed"))) and (not py.truthy(cfg.not_skip_whitegossypium))) then
+                        if py.truthy(Auto.find_language_text({ "白棉花", {"white", "gossypium"} }, { all_text = true })) then
+                            do local _ = Auto.mouse_click_blank({  }, { times = 2 }) end
+                        end
+                        do local _ = Auto.sleep(1) end
+                    end
+                    if py.truthy(Auto.click_element({ "mirror/shop/purchase_assets.png" }, { take_screenshot = true })) then
+                        do local _ = Auto.sleep(1) end
+                        do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                        complete_count = py.add(complete_count, 1)
+                        system_gift = re_sort_points(system_gift)
+                        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                        break
+                    else
+                        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true })) then
+                            do local _ = Auto.sleep(0.5) end
+                        end
+                        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                        do local _ = Auto.sleep(1) end
+                    end
+                until true
+                if __brk_11 then break end
+            end
+        end
+        if (py.truthy(self.second_system) and py.truthy(py.sub(self.second_system_action, 1))) then
+            if (py.truthy((py.eq(self.second_system_setting, 1))) or (py.truthy((py.eq(self.second_system_setting, 0))) and py.truthy(((self.fuse_IV == true))))) then
+                system_gift = Auto.find_element({ ("mirror/shop/enhance_gifts/shop_" .. py.str(self.second_system_select) .. ".png") }, { find_type = "image_with_multiple_targets", threshold = 0.85 })
+                system_gift = sort_points(system_gift, complete_count)
+                local __brk_13 = false
+                while py.truthy(system_gift) do
+                    local __cont_13 = false
+                    repeat
+                        gift = py.mcall(system_gift, "pop", py.pack(0))
+                        do local _ = Auto.mouse_action_with_pos({ py.tup(py.sub(gift, 0), py.sub(gift, 1)) }, { offset = true }) end
+                        do local _ = Auto.sleep(1) end
+                        local __brk_14 = false
+                        while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                            local __cont_14 = false
+                            repeat
+                                break
+                            until true
+                            if __brk_14 then break end
+                        end
+                        if (py.truthy((py.eq(self.system, "bleed"))) and (not py.truthy(cfg.not_skip_whitegossypium))) then
+                            if py.truthy(Auto.find_language_text({ "白棉花", {"white", "gossypium"} }, { all_text = true })) then
+                                do local _ = Auto.mouse_click_blank({  }, { times = 2 }) end
+                            end
+                            do local _ = Auto.sleep(1) end
+                        end
+                        if py.truthy(Auto.click_element({ "mirror/shop/purchase_assets.png" }, { take_screenshot = true })) then
+                            do local _ = Auto.sleep(1) end
+                            do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                            complete_count = py.add(complete_count, 1)
+                            system_gift = re_sort_points(system_gift)
+                            do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                            break
+                        else
+                            if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true })) then
+                                do local _ = Auto.sleep(0.5) end
+                            end
+                            do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                            do local _ = Auto.sleep(1) end
+                        end
+                    until true
+                    if __brk_13 then break end
+                end
+            end
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            error('RestartGame', 0)
+        end
+        my_remaining_money = py.mcall(self, "_get_cost", py.pack())
+        if py.truthy((py.lt(my_remaining_money, 0))) then
+            do local _ = py.log_level("warn", "无法读取剩余金钱，跳过本次刷新", nil) end
+        elseif (py.truthy((py.lt(keyword_refresh_count, self.max_keyword_refresh))) and py.truthy((py.ge(my_remaining_money, 300)))) then
+            do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+            if py.truthy(Auto.click_element({ "mirror/shop/refresh_keyword_assets.png" }, {  })) then
+                do local _ = Auto.sleep(1) end
+                do local _ = Auto.click_element({ ("mirror/shop/keyword/keyword_" .. py.str(self.system) .. ".png") }, { take_screenshot = true }) end
+                do local _ = Auto.sleep(0.5) end
+                do local _ = Auto.click_element({ "mirror/shop/refresh_keyword_confirm_assets.png" }, {  }) end
+                local __brk_15 = false
+                do local __st, __sp = 0, 3; local __step = 1
+                    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                        local __cont_15 = false
+                        repeat
+                            if py.truthy(Auto.find_element({ "mirror/shop/refresh_keyword_confirm_assets.png" }, { take_screenshot = true })) then
+                                do local _ = py.log_level("debug", "关键词刷新确认未生效，重试中", nil) end
+                                do local _ = Auto.sleep(0.5) end
+                                do local _ = Auto.click_element({ ("mirror/shop/keyword/keyword_" .. py.str(self.system) .. ".png") }, { take_screenshot = true }) end
+                                do local _ = Auto.sleep(0.5) end
+                                do local _ = Auto.click_element({ "mirror/shop/refresh_keyword_confirm_assets.png" }, { take_screenshot = true }) end
+                            else
+                                __brk_15 = true
+                                break
+                            end
+                        until true
+                        if __brk_15 then break end
+                    end
+                end
+                keyword_refresh_count = py.add(keyword_refresh_count, 1)
+                do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                do local _ = Auto.sleep(3) end
+                if py.truthy(((__req_mod_retry.retry() == false))) then
+                    error('RestartGame', 0)
+                end
+                if (py.truthy(self.skill_replacement) and py.truthy((py.lt(self.replacement, 3)))) then
+                    do local _ = py.mcall(self, "replacement_skill", py.pack()) end
+                end
+                break
+            end
+        end
+        if (py.truthy((py.lt(normal_refresh_count, self.max_normal_refresh))) and py.truthy((py.ge(my_remaining_money, 200)))) then
+            do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+            if py.truthy(Auto.click_element({ "mirror/shop/refresh_assets.png" }, {  })) then
+                normal_refresh_count = py.add(normal_refresh_count, 1)
+                do local _ = Auto.sleep(3) end
+                if py.truthy(((__req_mod_retry.retry() == false))) then
+                    error('RestartGame', 0)
+                end
+                if (py.truthy(self.skill_replacement) and py.truthy((py.lt(self.replacement, 3)))) then
+                    do local _ = py.mcall(self, "replacement_skill", py.pack()) end
+                end
+                break
+            end
+        end
+        __brk_4 = true
+        break
+    until true
+    if __brk_4 then break end
+end
+end
+Shop.fuse_useless_gifts_aggressive = function(self)
+local coord, ego_gift_get_confirm, first_gift, fuse, fuse_use_starlight_chance, gift, gift_list, i, loop_times, points, protect_coord, protect_coordinates, protect_gift, protect_list, scale, system_bbox, processing_coordinates
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+processing_coordinates = function(my_gift_list, coordinates, threshold)
+local position
+    do
+        local __args_check = py.pack(my_gift_list, coordinates, threshold)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
+        end
+    end
+    if threshold == nil then threshold = 50 end
+local __brk_16 = false
+for _, position in ipairs(py.iter_list(my_gift_list)) do
+    local __cont_16 = false
+    repeat
+        if (py.truthy((py.le(math.abs(py.num(py.minus(py.sub(position, 0), py.sub(coordinates, 0)))), py.mul(threshold, scale)))) and py.truthy((py.le(math.abs(py.num(py.minus(py.sub(position, 1), py.sub(coordinates, 1)))), py.mul(threshold, scale))))) then
+            do local _ = py.mcall(my_gift_list, "pop", py.pack(py.mcall(my_gift_list, "index", py.pack(position)))) end
+        end
+    until true
+    if __brk_16 then break end
+end
+return my_gift_list
+end
+if py.truthy(Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.system) .. "_level_IV.png") }, { take_screenshot = true, threshold = 0.75 })) then
+    do local _ = py.mcall(self, "after_fuse_IV", py.pack()) end
+    if py.truthy(((self.fuse_aggressive_switch == false))) then
+        do local _ = py.log_level("info", "已有本体系四级饰品，切换到非激进模式", nil) end
+        return
+    end
+end
+if py.truthy(Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.second_system_select) .. "_level_IV.png") }, { take_screenshot = true })) then
+    if py.truthy(((self.fuse_IV == true))) then
+        self.fuse_switch = false
+        self.fuse_aggressive_switch = false
+        self.fuse_second_IV = true
+        do local _ = py.log_level("info", "已有本体系、第二体系的四级饰品，切换到出售模式", nil) end
+        return
+    end
+end
+do local _ = py.log_level("debug", "开始执行激进合成模块", nil) end
+local __brk_17 = false
+while py.truthy(true) do
+    local __cont_17 = false
+    repeat
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        fuse = false
+        gift_list = {}
+        points = Auto.find_element({ "mirror/shop/fuse_label.png" }, { find_type = "image_with_multiple_targets", threshold = 0.9 })
+        do local _ = py.mcall(points, "sort", py.pack(), { __py_kw = true, key = (function(c) return py.tup(py.sub(c, 1), py.sub(c, 0)) end) }) end
+        if py.truthy((py.ge(py.len(points), 1))) then
+            gift = py.sub(points, (-py.num(1)))
+        else
+            return
+        end
+        if py.truthy(gift) then
+            first_gift = {py.add(py.sub(gift, 0), py.mul(95, scale)), py.add(py.sub(gift, 1), py.mul(135, scale))}
+            if py.truthy(((self.the_first_line_position == nil))) then
+                self.the_first_line_position = py.add(py.sub(first_gift, 1), py.mul(100, scale))
+            end
+            local __brk_18 = false
+            do local __st, __sp = 0, 10; local __step = 1
+                for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_18 = false
+                    repeat
+                        do local _ = py.mcall(gift_list, "append", py.pack({py.add(py.sub(first_gift, 0), py.mul(py.mul(190, py.mod(i, 5)), scale)), py.add(py.sub(first_gift, 1), py.mul(py.mul(190, py.fdiv(i, 5)), scale))})) end
+                    until true
+                    if __brk_18 then break end
+                end
+            end
+        else
+            return
+        end
+        protect_list = {"mirror/shop/level_IV_gifts/lunar_memory.png", ("mirror/shop/level_IV_gifts/" .. py.str(self.system) .. "_level_IV.png"), "mirror/shop/must_be_abandoned/leave2_vestige2.png", "mirror/shop/must_be_abandoned/leave3_vestige.png"}
+        if (py.truthy(self.second_system) and py.truthy(py.sub(self.second_system_action, 0))) then
+            do local _ = py.mcall(protect_list, "append", py.pack(("mirror/shop/level_IV_gifts/" .. py.str(self.second_system_select) .. "_level_IV.png"))) end
+        end
+        local __brk_19 = false
+        for _, protect_gift in ipairs(py.iter_list(protect_list)) do
+            local __cont_19 = false
+            repeat
+                if py.truthy((function() protect_coordinates = Auto.find_element({ protect_gift }, { threshold = 0.7 }); return protect_coordinates end)()) then
+                    gift_list = processing_coordinates(gift_list, protect_coordinates)
+                end
+            until true
+            if __brk_19 then break end
+        end
+        if py.truthy(self.aggressive_save_systems) then
+            protect_coord = {}
+            local __brk_20 = false
+            for _, coord in ipairs(py.iter_list(gift_list)) do
+                local __cont_20 = false
+                repeat
+                    system_bbox = {py.sub(coord, 0), py.sub(coord, 1), py.add(py.sub(coord, 0), py.mul(100, scale)), py.add(py.sub(coord, 1), py.mul(100, scale))}
+                    if py.truthy(Auto.find_element({ ("mirror/shop/enhance_gifts/" .. py.str(self.system) .. ".png") }, { my_crop = system_bbox })) then
+                        do local _ = py.mcall(protect_coord, "append", py.pack(coord)) end
+                    end
+                until true
+                if __brk_20 then break end
+            end
+            local __brk_21 = false
+            for _, coord in ipairs(py.iter_list(protect_coord)) do
+                local __cont_21 = false
+                repeat
+                    gift_list = processing_coordinates(gift_list, coord)
+                until true
+                if __brk_21 then break end
+            end
+        end
+        local __brk_22 = false
+        for _, coord in ipairs(py.iter_list(gift_list)) do
+            local __cont_22 = false
+            repeat
+                do local _ = Auto.mouse_click({ py.sub(coord, 0), py.sub(coord, 1) }, {  }) end
+                if py.truthy(Auto.find_element({ "mirror/shop/fuse_90%_assets.png" }, { threshold = 0.97, take_screenshot = true })) then
+                    __brk_22 = true
+                    break
+                end
+            until true
+            if __brk_22 then break end
+        end
+        if (not py.truthy(Auto.find_element({ "mirror/shop/fuse_90%_assets.png" }, { take_screenshot = true }))) then
+            return
+        end
+        if (not py.truthy(Auto.find_element({ "mirror/shop/fusion_level_IV_gift_assets.png" }, { threshold = 0.9 }))) then
+            return
+        end
+        loop_times = 15
+        fuse_use_starlight_chance = 5
+        local __brk_23 = false
+        while py.truthy(true) do
+            local __cont_23 = false
+            repeat
+                do local _ = Auto.mouse_to_blank({  }, {  }) end
+                if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                    break
+                end
+                if py.truthy((function() ego_gift_get_confirm = Auto.find_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  }); return ego_gift_get_confirm end)()) then
+                    if py.truthy(Auto.find_language_text({ {"残片", "罪孽"}, {"fragment", "corrosion", "resources"} }, {  })) then
+                        fuse = true
+                    elseif py.truthy(Auto.find_language_text({ py.sub(py_const.system_cn_zh, self.system), self.system }, {  })) then
+                        do local _ = py.mcall(self, "after_fuse_IV", py.pack()) end
+                        fuse = false
+                    end
+                    do local _ = Auto.mouse_click({ py.sub(ego_gift_get_confirm, 0), py.sub(ego_gift_get_confirm, 1) }, {  }) end
+                    do local _ = Auto.sleep(0.5) end
+                    do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                    __brk_23 = true
+                    break
+                end
+                if (py.truthy((py.gt(fuse_use_starlight_chance, 0))) and py.truthy(Auto.click_element({ "mirror/shop/fuse_use_starlight_assets.png" }, {  }))) then
+                    fuse_use_starlight_chance = py.minus(fuse_use_starlight_chance, 1)
+                    do local _ = Auto.click_element({ "mirror/shop/fuse_use_starlight_confirm_assets.png" }, { model = "normal", take_screenshot = true }) end
+                    break
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" }, { model = "normal" })) then
+                    do local _ = Auto.sleep(2) end
+                    if py.truthy((py.le(loop_times, 0))) then
+                        __brk_23 = true
+                        break
+                    end
+                    loop_times = py.minus(loop_times, 1)
+                    break
+                end
+                if py.truthy(((__req_mod_retry.retry() == false))) then
+                    error('RestartGame', 0)
+                end
+            until true
+            if __brk_23 then break end
+        end
+        if py.truthy(fuse) then
+            do local _ = Auto.sleep(2) end
+            do local _ = Auto.click_element({ "mirror/shop/fuse_ego_gift_assets.png" }, { take_screenshot = true }) end
+            break
+        end
+        __brk_17 = true
+        break
+    until true
+    if __brk_17 then break end
+end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    error('RestartGame', 0)
+end
+end
+Shop.fuse_useless_gifts = function(self)
+local block, commodity, fuse, fuse_IV, g, gift, gift_list, gift_position, item, list_block, loop_times, msg, my_list, my_sell_system, protect_gift, scale, select_gifts, sell_system, sequence, protect_coordinates
+local processing_coordinates
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+protect_coordinates = function(my_gift_list, coordinates, threshold)
+local position
+    do
+        local __args_check = py.pack(my_gift_list, coordinates, threshold)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
+        end
+    end
+    if threshold == nil then threshold = 50 end
+local __brk_24 = false
+for _, position in ipairs(py.iter_list(my_gift_list)) do
+    local __cont_24 = false
+    repeat
+        if (py.truthy((py.le(math.abs(py.num(py.minus(py.minus(py.sub(position, 0), 50), py.sub(coordinates, 0)))), py.mul(threshold, scale)))) and py.truthy((py.le(math.abs(py.num(py.minus(py.minus(py.sub(position, 1), 50), py.sub(coordinates, 1)))), py.mul(threshold, scale))))) then
+            do local _ = py.mcall(my_gift_list, "pop", py.pack(py.mcall(my_gift_list, "index", py.pack(position)))) end
+        end
+    until true
+    if __brk_24 then break end
+end
+return my_gift_list
+end
+processing_coordinates = function(my_gift_list)
+local coord, items, sorted_list, unique_list, x
+    do
+        local __args_check = py.pack(my_gift_list)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if my_gift_list == __a then my_gift_list = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift_list"] ~= nil then my_gift_list = __kw_tbl["my_gift_list"] end
+        end
+    end
+sorted_list = py.sorted(my_gift_list, (function(x) return py.tup(py.sub(x, 1), py.sub(x, 0)) end), false)
+unique_list = {}
+local __brk_25 = false
+for _, coord in ipairs(py.iter_list(sorted_list)) do
+    local __cont_25 = false
+    repeat
+        if (not py.truthy(py.any((function()
+local __out2 = {}
+    for _, x in ipairs(py.iter_list(unique_list)) do
+        __out2[#__out2 + 1] = py.and_((py.le(math.abs(py.num(py.minus(py.sub(coord, 0), py.sub(x, 0)))), py.mul(40, scale))), function() return (py.le(math.abs(py.num(py.minus(py.sub(coord, 1), py.sub(x, 1)))), py.mul(40, scale))) end)
+    end
+    return __out2
+end)()))) then
+            do local _ = py.mcall(unique_list, "append", py.pack(coord)) end
+        end
+    until true
+    if __brk_25 then break end
+end
+if py.truthy(self.fuse_aggressive_switch) then
+    unique_list = (function()
+local __out3 = {}
+    for _, items in ipairs(py.iter_list(unique_list)) do
+        if py.truthy((py.ge(py.sub(items, 1), self.the_first_line_position))) then
+            __out3[#__out3 + 1] = items
+        end
+    end
+    return __out3
+end)()
+end
+return unique_list
+end
+do local _ = py.log_level("debug", "开始执行普通合成模块", nil) end
+block = true
+local __brk_26 = false
+while py.truthy(true) do
+    local __cont_26 = false
+    repeat
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        fuse = false
+        select_gifts = false
+        gift_list = {}
+        local __brk_27 = false
+        for _, commodity in ipairs(py.iter_list(py_const.must_be_abandoned)) do
+            local __cont_27 = false
+            repeat
+                item = Auto.find_element({ commodity }, { find_type = "image_with_multiple_targets" })
+                if (py.truthy((py.in_("white_gossypium", commodity))) and py.truthy((py.in_("bleed", self.shop_sell_list)))) then
+                    break
+                end
+                if py.truthy(item) then
+                    if py.truthy(py.isinstance(item, "list")) then
+                        do local _ = py.mcall(gift_list, "extend", py.pack((function()
+local __out4 = {}
+    for _, g in ipairs(py.iter_list(item)) do
+        __out4[#__out4 + 1] = py.to_list(g)
+    end
+    return __out4
+end)())) end
+                    elseif py.truthy(py.isinstance(item, "tuple")) then
+                        do local _ = py.mcall(gift_list, "append", py.pack(item)) end
+                    end
+                end
+            until true
+            if __brk_27 then break end
+        end
+        local __brk_28 = false
+        for _, sell_system in ipairs(py.iter_list(self.shop_sell_list)) do
+            local __cont_28 = false
+            repeat
+                my_sell_system = ("mirror/shop/enhance_gifts/" .. py.str(sell_system) .. ".png")
+                gift = Auto.find_element({ my_sell_system }, { find_type = "image_with_multiple_targets" })
+                if py.truthy(gift) then
+                    if py.truthy(py.isinstance(gift, "list")) then
+                        do local _ = py.log_level("debug", ("识别到" .. py.str(py.len(gift)) .. "个" .. py.str(sell_system) .. "饰品"), nil) end
+                        do local _ = py.mcall(gift_list, "extend", py.pack((function()
+local __out5 = {}
+    for _, g in ipairs(py.iter_list(gift)) do
+        __out5[#__out5 + 1] = py.to_list(g)
+    end
+    return __out5
+end)())) end
+                    elseif py.truthy(py.isinstance(gift, "tuple")) then
+                        do local _ = py.log_level("debug", ("识别到1个" .. py.str(sell_system) .. "饰品"), nil) end
+                        do local _ = py.mcall(gift_list, "append", py.pack(gift)) end
+                    end
+                end
+            until true
+            if __brk_28 then break end
+        end
+        my_list = processing_coordinates(gift_list)
+        if (py.truthy(self.second_system) and py.truthy(py.sub(self.second_system_action, 0))) then
+            if py.truthy((function() protect_gift = Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.second_system_select) .. "_level_IV.png") }, {  }); return protect_gift end)()) then
+                my_list = protect_coordinates(my_list, protect_gift)
+            end
+        end
+        if py.truthy((py.le(py.len(my_list), 2))) then
+            if py.truthy(((block == false))) then
+                msg = "饰品舍弃列表数量不足，结束合成"
+                do local _ = py.log_level("debug", msg, nil) end
+                return
+            end
+        else
+            local __brk_29 = false
+            do local __st, __sp = 0, 3; local __step = 1
+                for sequence = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_29 = false
+                    repeat
+                        do
+                            local __ret_val = nil
+                            local __ok, __err = pcall(function()
+                                gift_position = py.sub(my_list, sequence)
+                                do local _ = Auto.mouse_click({ py.sub(gift_position, 0), py.sub(gift_position, 1) }, {  }) end
+                                do local _ = Auto.sleep(0.75) end
+                            end)
+                            local __is_ret = false
+                            local __is_brk = false
+                            local __is_cont = false
+                            if type(__err) == 'table' and __err.__pyflow then
+                                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                end
+                            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                            end
+                            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                end
+                            end
+                            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                if py.is_cancel_err(__err) then error(__err, 0) end
+                                if py.exc_match(__err, {"IndexError"}) then
+                                    msg = ("饰品舍弃列表已经没有第" .. py.str(py.add(sequence, 1)) .. "项了")
+                                    do local _ = py.log_level("debug", msg, nil) end
+                                else
+                                    error(__err, 0)
+                                end
+                            end
+                            if __is_ret then
+                                    return __ret_val
+                            end
+                            if __is_brk then __brk_29 = true; break end
+                            if __is_cont then break end
+                        end
+                    until true
+                    if __brk_29 then break end
+                end
+            end
+            select_gifts = true
+        end
+        if py.truthy(select_gifts) then
+            loop_times = 15
+            fuse_IV = false
+            local __brk_30 = false
+            while py.truthy(true) do
+                local __cont_30 = false
+                repeat
+                    do local _ = Auto.mouse_to_blank({  }, {  }) end
+                    if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                        break
+                    end
+                    if py.truthy((py.lt(loop_times, 0))) then
+                        __brk_30 = true
+                        break
+                    end
+                    loop_times = py.minus(loop_times, 1)
+                    if (py.truthy(Auto.find_element({ "mirror/shop/fusion_level_IV_gift_assets.png" }, { threshold = 0.9 })) and py.truthy(Auto.find_element({ "mirror/shop/fuse_90%_assets.png" }, {  }))) then
+                        fuse_IV = true
+                    end
+                    if py.truthy(Auto.find_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+                        if py.truthy(fuse_IV) then
+                            if py.truthy(Auto.find_language_text({ {"残片", "罪孽"}, {"fragment", "corrosion", "resources"} }, {  })) then
+                                do end
+                            elseif py.truthy(Auto.find_language_text({ py.sub(py_const.system_cn_zh, self.system), self.system }, {  })) then
+                                self.fuse_IV = true
+                                self.fuse_aggressive_switch = false
+                                do local _ = py.log_level("info", "合成四级，切换到非激进模式", nil) end
+                            end
+                            fuse = true
+                            do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  }) end
+                            do local _ = Auto.sleep(1) end
+                            do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                            __brk_30 = true
+                            break
+                        elseif py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+                            fuse = true
+                            do local _ = Auto.sleep(1) end
+                            do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+                            __brk_30 = true
+                            break
+                        end
+                    end
+                    if py.truthy(Auto.click_element({ "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" }, { model = "normal" })) then
+                        break
+                    end
+                    if py.truthy(Auto.click_element({ "mirror/shop/fuse_ego_gift_assets.png" }, {  })) then
+                        break
+                    end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        error('RestartGame', 0)
+                    end
+                until true
+                if __brk_30 then break end
+            end
+        end
+        if py.truthy(fuse) then
+            do local _ = Auto.click_element({ "mirror/shop/fuse_ego_gift_assets.png" }, { take_screenshot = true }) end
+            break
+        end
+        local __brk_31 = false
+        while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+            local __cont_31 = false
+            repeat
+                break
+            until true
+            if __brk_31 then break end
+        end
+        list_block = Auto.find_element({ "mirror/shop/gifts_list_block.png" }, {  })
+        if (py.truthy(((list_block ~= nil))) and py.truthy(block)) then
+            block = false
+            do local _ = Auto.mouse_drag({ py.sub(list_block, 0), py.sub(list_block, 1) }, { drag_time = 1, dy = 500 }) end
+            break
+        end
+        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+        __brk_26 = true
+        break
+    until true
+    if __brk_26 then break end
+end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    error('RestartGame', 0)
+end
+end
+Shop.fuse_system_gifts = function(self)
+local all_system_gift, chance, dividing_line, fusion, fusion_gift, fusion_pos, g, gift, gift_name, list_block, msg, points, pos, system_gifts
+Auto.set_model("clam")
+do local _ = py.log_level("debug", "开始执行体系饰品合成模块", nil) end
+system_gifts = {}
+local __brk_32 = false
+for _, gift in ipairs(py.iter_list(py_const.fusion_result)) do
+    local __cont_32 = false
+    repeat
+        gift_name = py.sub(py.mcall(gift, "split", py.pack("/")), (-py.num(1)))
+        g = py.mcall(gift_name, "split", py.pack("_"))
+        if py.truthy((py.eq(py.sub(g, 0), self.system))) then
+            do local _ = py.mcall(system_gifts, "append", py.pack(gift)) end
+        end
+    until true
+    if __brk_32 then break end
+end
+do local _ = py.mcall(self, "enter_fuse", py.pack()) end
+local __brk_33 = false
+while py.truthy(true) do
+    local __cont_33 = false
+    repeat
+        if py.truthy((function() list_block = Auto.find_element({ "mirror/shop/gifts_list_block.png" }, { take_screenshot = true }); return list_block end)()) then
+            do local _ = Auto.mouse_drag({ py.sub(list_block, 0), py.sub(list_block, 1) }, { drag_time = 1, dy = (-py.num(500)) }) end
+        end
+        points = Auto.find_element({ "mirror/shop/fuse_label.png" }, { find_type = "image_with_multiple_targets", threshold = 0.85, take_screenshot = true })
+        if py.truthy((py.lt(py.len(points), 2))) then
+            do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+            return
+        end
+        do local _ = py.mcall(points, "sort", py.pack(), { __py_kw = true, key = (function(c) return py.tup(py.sub(c, 1), py.sub(c, 0)) end) }) end
+        dividing_line = py.sub(py.sub(points, (-py.num(1))), 1)
+        fusion = false
+        fusion_gift = nil
+        local __brk_34 = false
+        for _, gift in ipairs(py.iter_list(system_gifts)) do
+            local __cont_34 = false
+            repeat
+                if py.truthy((function() pos = Auto.find_element({ gift }, {  }); return pos end)()) then
+                    if py.truthy((py.gt(py.sub(pos, 1), dividing_line))) then
+                        break
+                    end
+                    do local _ = Auto.mouse_click({ py.sub(pos, 0), py.sub(pos, 1) }, {  }) end
+                    fusion = true
+                    fusion_gift = py.sub(py.mcall(gift, "split", py.pack("_")), (-py.num(1)))
+                    __brk_34 = true
+                    break
+                end
+            until true
+            if __brk_34 then break end
+        end
+        fusion_pos = {}
+        if (not py.truthy(fusion)) then
+            all_system_gift = Auto.find_element({ ("mirror/shop/enhance_gifts/" .. py.str(self.system) .. ".png") }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+            if py.truthy((py.gt(py.len(all_system_gift), 0))) then
+                local __brk_35 = false
+                for _, g in ipairs(py.iter_list(all_system_gift)) do
+                    local __cont_35 = false
+                    repeat
+                        if py.truthy((py.lt(py.sub(g, 1), dividing_line))) then
+                            do local _ = py.mcall(fusion_pos, "append", py.pack(g)) end
+                        end
+                    until true
+                    if __brk_35 then break end
+                end
+            end
+            if py.truthy((py.eq(py.len(fusion_pos), 0))) then
+                do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                return
+            else
+                fusion = true
+            end
+        end
+        if (py.truthy((py.gt(py.len(fusion_pos), 0))) and py.truthy(((fusion_gift == nil)))) then
+            pos = py.mcall(fusion_pos, "pop", py.pack(0))
+            do local _ = Auto.mouse_click({ py.sub(pos, 0), py.sub(pos, 1) }, {  }) end
+        end
+        chance = 5
+        local __brk_36 = false
+        while py.truthy(fusion) do
+            local __cont_36 = false
+            repeat
+                if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                    break
+                end
+                if py.truthy((py.lt(chance, 0))) then
+                    if py.truthy((py.gt(py.len(fusion_pos), 0))) then
+                        pos = py.mcall(fusion_pos, "pop", py.pack(0))
+                        do local _ = Auto.mouse_click({ py.sub(pos, 0), py.sub(pos, 1) }, {  }) end
+                        chance = 5
+                    else
+                        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                        return
+                    end
+                else
+                    do local _ = __req_mod_retry.retry() end
+                    chance = py.minus(chance, 1)
+                end
+                do local _ = Auto.mouse_to_blank({  }, {  }) end
+                if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+                    __brk_36 = true
+                    break
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" }, { model = "normal" })) then
+                    break
+                end
+                if py.truthy(((__req_mod_retry.retry() == false))) then
+                    error('RestartGame', 0)
+                end
+            until true
+            if __brk_36 then break end
+        end
+        if py.truthy(fusion) then
+            msg = ("成功合成" .. py.str(self.system) .. "体系的公式饰品" .. py.str(py.ternary(py.truthy(fusion_gift), function() return fusion_gift end, function() return "" end)))
+            do local _ = py.log_level("debug", msg, nil) end
+        end
+    until true
+    if __brk_33 then break end
+end
+end
+Shop.sell_gifts = function(self)
+local block_position, commodity, gift_sell, list_block, my_sell_system, protect_gift, scale, second, sell_chance, sell_gift, sell_system, system_sell, protect_coordinates
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+protect_coordinates = function(my_gift, coordinates, threshold)
+    do
+        local __args_check = py.pack(my_gift, coordinates, threshold)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if my_gift == __a then my_gift = nil end
+                if coordinates == __a then coordinates = nil end
+                if threshold == __a then threshold = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["my_gift"] ~= nil then my_gift = __kw_tbl["my_gift"] end
+            if __kw_tbl["coordinates"] ~= nil then coordinates = __kw_tbl["coordinates"] end
+            if __kw_tbl["threshold"] ~= nil then threshold = __kw_tbl["threshold"] end
+        end
+    end
+    if threshold == nil then threshold = 50 end
+if (py.truthy((py.le(math.abs(py.num(py.minus(py.sub(my_gift, 0), py.sub(coordinates, 0)))), py.mul(threshold, scale)))) and py.truthy((py.le(math.abs(py.num(py.minus(py.sub(my_gift, 1), py.sub(coordinates, 1)))), py.mul(threshold, scale))))) then
+    return true
+end
+return false
+end
+list_block = false
+system_sell = true
+sell_chance = 20
+second = nil
+do local _ = py.log_level("debug", "开始执行饰品出售模块", nil) end
+local __brk_37 = false
+while py.truthy(true) do
+    local __cont_37 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        gift_sell = false
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            error('RestartGame', 0)
+        end
+        if ((py.truthy(self.second_system) and py.truthy(py.sub(self.second_system_action, 0))) and py.truthy(((second == nil)))) then
+            if py.truthy((function() protect_gift = Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.second_system_select) .. "_level_IV.png") }, {  }); return protect_gift end)()) then
+                second = protect_gift
+            end
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/sell_gift_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/sell_gift_confirm_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(system_sell) then
+            local __brk_38 = false
+            for _, sell_system in ipairs(py.iter_list(self.shop_sell_list)) do
+                local __cont_38 = false
+                repeat
+                    my_sell_system = ("mirror/shop/enhance_gifts/" .. py.str(sell_system) .. ".png")
+                    if py.truthy((function() sell_gift = Auto.find_element({ my_sell_system }, {  }); return sell_gift end)()) then
+                        if (py.truthy(((second ~= nil))) and py.truthy(protect_coordinates(sell_gift, second))) then
+                            break
+                        else
+                            do local _ = Auto.mouse_click({ py.sub(sell_gift, 0), py.sub(sell_gift, 1) }, {  }) end
+                            do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                        end
+                        do local _ = Auto.click_element({ "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" }, { model = "normal" }) end
+                        do local _ = Auto.sleep(1) end
+                        if py.truthy(((__req_mod_retry.retry() == false))) then
+                            error('RestartGame', 0)
+                        end
+                        gift_sell = true
+                        sell_chance = py.minus(sell_chance, 1)
+                        __brk_38 = true
+                        break
+                    end
+                until true
+                if __brk_38 then break end
+            end
+        end
+        if py.truthy(gift_sell) then
+            if py.truthy((py.lt(sell_chance, 0))) then
+                return
+            end
+            break
+        end
+        if (py.truthy(((list_block == false))) and py.truthy(Auto.find_element({ "mirror/shop/gifts_list_block.png" }, {  }))) then
+            block_position = Auto.find_element({ "mirror/shop/gifts_list_block.png" }, {  })
+            do local _ = Auto.mouse_drag({ py.sub(block_position, 0), py.sub(block_position, 1) }, { drag_time = 1, dy = 500 }) end
+            list_block = true
+            second = nil
+            break
+        end
+        system_sell = false
+        local __brk_39 = false
+        for _, commodity in ipairs(py.iter_list(py_const.must_be_abandoned)) do
+            local __cont_39 = false
+            repeat
+                if py.truthy(Auto.click_element({ commodity }, {  })) then
+                    do local _ = Auto.click_element({ "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" }, { model = "normal" }) end
+                    do local _ = Auto.sleep(1) end
+                    gift_sell = true
+                    __brk_39 = true
+                    break
+                end
+            until true
+            if __brk_39 then break end
+        end
+        if py.truthy(gift_sell) then
+            break
+        end
+        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+        do local _ = Auto.sleep(1) end
+        __brk_37 = true
+        break
+    until true
+    if __brk_37 then break end
+end
+end
+Shop.enter_fuse = function(self)
+local loop_count
+loop_count = 15
+Auto.set_model("clam")
+do local _ = Auto.mouse_to_blank({  }, {  }) end
+do local _ = py.log_level("debug", "开始执行饰品合成前置模块", nil) end
+local __brk_40 = false
+while py.truthy(true) do
+    local __cont_40 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if ((((py.truthy(((self.fuse_IV == true))) and py.truthy(((self.second_system == true)))) and py.truthy(((self.fuse_second_IV == false)))) and py.truthy(py.sub(self.second_system_action, 0))) and py.truthy(((self.fuse_aggressive_switch == true)))) then
+            if py.truthy(Auto.click_element({ ("mirror/shop/keyword/keyword_" .. py.str(self.second_system_select) .. ".png") }, {  })) then
+                local __brk_41 = false
+                while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                    local __cont_41 = false
+                    repeat
+                        break
+                    until true
+                    if __brk_41 then break end
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/fuse_gift_confirm_assets.png" }, { model = "normal" })) then
+                    do local _ = Auto.sleep(0.5) end
+                    __brk_40 = true
+                    break
+                end
+            end
+        elseif py.truthy(Auto.click_element({ ("mirror/shop/keyword/keyword_" .. py.str(self.system) .. ".png") }, {  })) then
+            local __brk_42 = false
+            while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                local __cont_42 = false
+                repeat
+                    break
+                until true
+                if __brk_42 then break end
+            end
+            if py.truthy(Auto.click_element({ "mirror/shop/fuse_gift_confirm_assets.png" }, { model = "normal" })) then
+                do local _ = Auto.sleep(0.5) end
+                __brk_40 = true
+                break
+            end
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/fuse_to_select_keyword_assets.png" }, {  })) then
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 5))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法合成ego饰品", nil) end
+            return false
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/fuse_gift_assets.png" }, {  })) then
+            break
+        end
+    until true
+    if __brk_40 then break end
+end
+return true
+end
+Shop.fuse_gift = function(self)
+if (py.truthy(self.fuse_aggressive_switch) and (not py.truthy(self.only_system_fuse))) then
+    do local _ = py.log_level("debug", "开始执行第一次激进合成", nil) end
+    if py.truthy(((py.mcall(self, "enter_fuse", py.pack()) == false))) then
+        return false
+    end
+    do local _ = py.mcall(self, "fuse_useless_gifts_aggressive", py.pack()) end
+    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+end
+if py.truthy(((self.fuse_switch == false))) then
+    if ((py.truthy(((self.fuse_IV == true))) and py.truthy(((self.after_level_IV == true)))) and py.truthy((py.eq(self.after_level_IV_select, 3)))) then
+        do local _ = py.log_level("debug", "合成四级后跳过商店，执行最后一次升级饰品", nil) end
+        do local _ = py.mcall(self, "enhance_gifts", py.pack()) end
+    end
+    return
+end
+if (py.truthy(self.only_aggressive_fuse) or py.truthy(self.only_system_fuse)) then
+    do end
+else
+    do local _ = py.log_level("debug", "开始执行普通合成", nil) end
+    if py.truthy(((py.mcall(self, "enter_fuse", py.pack()) == false))) then
+        return false
+    end
+    do local _ = py.mcall(self, "fuse_useless_gifts", py.pack()) end
+    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+end
+if ((py.truthy(self.fuse_aggressive_switch) and py.truthy(((self.fuse_IV ~= true)))) and (not py.truthy(self.only_system_fuse))) then
+    do local _ = py.log_level("debug", "开始执行第二次激进合成", nil) end
+    if py.truthy(((py.mcall(self, "enter_fuse", py.pack()) == false))) then
+        return false
+    end
+    do local _ = py.mcall(self, "fuse_useless_gifts_aggressive", py.pack()) end
+    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+end
+if py.truthy(((self.fuse_switch == false))) then
+    if ((py.truthy(((self.fuse_IV == true))) and py.truthy(((self.after_level_IV == true)))) and py.truthy((py.eq(self.after_level_IV_select, 3)))) then
+        do local _ = py.log_level("debug", "合成四级后跳过商店，执行最后一次升级饰品", nil) end
+        do local _ = py.mcall(self, "enhance_gifts", py.pack()) end
+    end
+    return
+end
+if ((not py.truthy(self.only_aggressive_fuse)) and (not py.truthy(self.do_not_system_fuse))) then
+    do local _ = py.mcall(self, "fuse_system_gifts", py.pack()) end
+    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+end
+end
+Shop.heal_sinner = function(self)
+local loop_count, money, sinner_be_heal
+loop_count = 10
+Auto.set_model("clam")
+do local _ = py.log_level("debug", "开始执行罪人治疗模块", nil) end
+sinner_be_heal = false
+local __brk_43 = false
+while py.truthy(true) do
+    local __cont_43 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 5))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 2))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "治疗罪人失败", nil) end
+            __brk_43 = true
+            break
+        end
+        if (py.truthy(((sinner_be_heal == true))) and py.truthy(Auto.click_element({ "mirror/shop/heal_sinner/heal_sinner_return_assets.png" }, {  }))) then
+            if py.truthy(Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, { take_screenshot = true })) then
+                __brk_43 = true
+                break
+            elseif py.truthy(Auto.find_element({ "mirror/shop/heal_sinner/heal_sinner_return_assets.png" }, {  })) then
+                break
+            elseif py.truthy(Auto.find_element({ "mirror/shop/heal_sinner/heal_sinner_return_assets.png" }, {  })) then
+                break
+            end
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/heal_sinner/heal_all_sinner_assets.png" }, {  })) then
+            sinner_be_heal = true
+            break
+        end
+        if py.truthy((py.lt(loop_count, 5))) then
+            money = py.mcall(self, "_get_cost", py.pack(), { __py_kw = true, in_heal = true })
+            if py.truthy((py.lt(money, 0))) then
+                do local _ = py.log_level("warn", "无法读取剩余金钱，跳过治疗", nil) end
+                break
+            end
+            if py.truthy((py.lt(money, 100))) then
+                do local _ = py.log_level("debug", "金币不足，无法治疗罪人", nil) end
+                __brk_43 = true
+                break
+            end
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/heal_sinner/heal_sinner_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            error('RestartGame', 0)
+        end
+    until true
+    if __brk_43 then break end
+end
+end
+Shop.enhance_gifts = function(self)
+local _ENHANCE_SCAN_REGION_REL, button, f_gift, gift, gifts, level_IV, level_IV_2, loop_count, loop_try_count, my_scale, next_gift, raw_count, screen_size, second_system_level_IV, stale_count, system_level_IV, _filter_enhance_gift_scan_points, check_enhanced
+_ENHANCE_SCAN_REGION_REL = py.dict({["left"] = 0.5151, ["top"] = 0.338, ["right"] = 0.8844, ["bottom"] = 0.713})
+_filter_enhance_gift_scan_points = function(points, screen_size)
+local bottom, height, left, point, right, top, width
+    do
+        local __args_check = py.pack(points, screen_size)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if points == __a then points = nil end
+                if screen_size == __a then screen_size = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["points"] ~= nil then points = __kw_tbl["points"] end
+            if __kw_tbl["screen_size"] ~= nil then screen_size = __kw_tbl["screen_size"] end
+        end
+    end
+if ((not py.truthy(points)) or (not py.truthy(screen_size))) then
+    return points
+end
+do local __u6 = screen_size
+width = py.sub(__u6, 0)
+height = py.sub(__u6, 1)
+end
+if ((not py.truthy(width)) or (not py.truthy(height))) then
+    return points
+end
+left = py.int(py.round(py.mul(py.sub(_ENHANCE_SCAN_REGION_REL, "left"), width), 0))
+top = py.int(py.round(py.mul(py.sub(_ENHANCE_SCAN_REGION_REL, "top"), height), 0))
+right = py.int(py.round(py.mul(py.sub(_ENHANCE_SCAN_REGION_REL, "right"), width), 0))
+bottom = py.int(py.round(py.mul(py.sub(_ENHANCE_SCAN_REGION_REL, "bottom"), height), 0))
+return (function()
+local __out7 = {}
+    for _, point in ipairs(py.iter_list(points)) do
+        if (py.truthy((py.truthy(py.le(left, py.int(py.sub(point, 0)))) and py.truthy(py.le(py.int(py.sub(point, 0)), right)))) and py.truthy((py.truthy(py.le(top, py.int(py.sub(point, 1)))) and py.truthy(py.le(py.int(py.sub(point, 1)), bottom))))) then
+            __out7[#__out7 + 1] = point
+        end
+    end
+    return __out7
+end)()
+end
+check_enhanced = function(pos)
+local p
+    do
+        local __args_check = py.pack(pos)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if pos == __a then pos = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["pos"] ~= nil then pos = __kw_tbl["pos"] end
+        end
+    end
+local __brk_44 = false
+for _, p in ipairs(py.iter_list(self.enhance_gifts_list)) do
+    local __cont_44 = false
+    repeat
+        if (py.truthy((py.le(math.abs(py.num(py.minus(py.sub(pos, 0), py.sub(p, 0)))), 10))) and py.truthy((py.le(math.abs(py.num(py.minus(py.sub(pos, 1), py.sub(p, 1)))), 10)))) then
+            return true
+        end
+    until true
+    if __brk_44 then break end
+end
+return false
+end
+do local _ = py.log_level("debug", "开始执行饰品升级模块", nil) end
+my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+loop_try_count = 10
+local __brk_45 = false
+while py.truthy(true) do
+    local __cont_45 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy((function() button = Auto.find_element({ "mirror/shop/sort_button_assets.png" }, {  }); return button end)()) then
+            do local _ = Auto.mouse_click({ py.sub(button, 0), py.sub(button, 1) }, {  }) end
+            do local _ = Auto.mouse_click({ py.sub(button, 0), py.add(py.sub(button, 1), py.mul(200, my_scale)) }, {  }) end
+            __brk_45 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/shop/enhance_gifts_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+        loop_try_count = py.minus(loop_try_count, 1)
+        if py.truthy((py.lt(loop_try_count, 0))) then
+            if py.truthy(((__req_mod_retry.retry() == false))) then
+                error('RestartGame', 0)
+            end
+            return false
+        end
+        if py.truthy((py.lt(loop_try_count, (-py.num(50))))) then
+            do local _ = py.log_level("error", "不应该发生这样的问题，请提交issue", nil) end
+            return false
+        end
+    until true
+    if __brk_45 then break end
+end
+loop_count = 30
+Auto.set_model("clam")
+system_level_IV = false
+second_system_level_IV = false
+stale_count = 0
+local __brk_46 = false
+while py.truthy(true) do
+    local __cont_46 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        next_gift = true
+        if (not py.truthy(system_level_IV)) then
+            if py.truthy((function() level_IV = Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.system) .. "_level_IV.png") }, {  }); return level_IV end)()) then
+                if py.truthy(((check_enhanced(level_IV) == false))) then
+                    do local _ = Auto.mouse_click({ py.sub(level_IV, 0), py.sub(level_IV, 1) }, {  }) end
+                    if py.truthy(((py.mcall(self, "ego_gift_to_power_up", py.pack()) == false))) then
+                        __brk_46 = true
+                        break
+                    else
+                        do local _ = py.mcall(self.enhance_gifts_list, "append", py.pack(level_IV)) end
+                    end
+                end
+                system_level_IV = true
+                break
+            end
+        end
+        if ((py.truthy(self.second_system) and py.truthy(py.sub(self.second_system_action, 3))) and py.truthy(((second_system_level_IV == false)))) then
+            if (py.truthy((py.eq(self.second_system_setting, 1))) or (py.truthy((py.eq(self.second_system_setting, 0))) and py.truthy(((self.fuse_IV == true))))) then
+                if py.truthy((function() level_IV_2 = Auto.find_element({ ("mirror/shop/level_IV_gifts/" .. py.str(self.second_system_select) .. "_level_IV.png") }, {  }); return level_IV_2 end)()) then
+                    if py.truthy(((check_enhanced(level_IV_2) == false))) then
+                        do local _ = Auto.mouse_click({ py.sub(level_IV_2, 0), py.sub(level_IV_2, 1) }, {  }) end
+                        if py.truthy(((py.mcall(self, "ego_gift_to_power_up", py.pack()) == false))) then
+                            __brk_46 = true
+                            break
+                        else
+                            do local _ = py.mcall(self.enhance_gifts_list, "append", py.pack(level_IV_2)) end
+                        end
+                    end
+                    second_system_level_IV = true
+                    break
+                end
+            end
+        end
+        if (py.truthy(((self.first_gift_enhance == false))) and py.truthy(((system_level_IV == false)))) then
+            if py.truthy((function() f_gift = Auto.find_element({ ("mirror/shop/enhance_gifts/big_" .. py.str(self.system) .. ".png") }, {  }); return f_gift end)()) then
+                if py.truthy(((py.mcall(self, "ego_gift_to_power_up", py.pack()) == false))) then
+                    __brk_46 = true
+                    break
+                else
+                    do local _ = py.mcall(self.enhance_gifts_list, "append", py.pack(f_gift)) end
+                    self.first_gift_enhance = true
+                    break
+                end
+            end
+        end
+        if py.truthy((function() gifts = Auto.find_element({ ("mirror/shop/enhance_gifts/" .. py.str(self.system) .. ".png") }, { find_type = "image_with_multiple_targets" }); return gifts end)()) then
+            gifts = py.sorted(gifts, (function(x) return py.tup(py.sub(x, 1), py.sub(x, 0)) end), false)
+            raw_count = py.len(gifts)
+            screen_size = py.ternary(py.truthy(((Auto.screen_img() ~= nil))), function() return (Auto.screen_img()).size end, function() return nil end)
+            gifts = _filter_enhance_gift_scan_points(gifts, screen_size)
+            if py.truthy(((not py.eq(py.len(gifts), raw_count)))) then
+                do local _ = py.log_level("debug", ("升级扫描区域过滤：" .. py.str(raw_count) .. " -> " .. py.str(py.len(gifts))), nil) end
+            end
+            local __brk_47 = false
+            for _, gift in ipairs(py.iter_list(gifts)) do
+                local __cont_47 = false
+                repeat
+                    if py.truthy(((check_enhanced(gift) == false))) then
+                        do local _ = Auto.mouse_click({ py.sub(gift, 0), py.sub(gift, 1) }, {  }) end
+                        if py.truthy(((py.mcall(self, "ego_gift_to_power_up", py.pack()) == false))) then
+                            next_gift = false
+                            __brk_47 = true
+                            break
+                        else
+                            do local _ = py.mcall(self.enhance_gifts_list, "append", py.pack(gift)) end
+                        end
+                    else
+                        break
+                    end
+                    next_gift = false
+                until true
+                if __brk_47 then break end
+            end
+        end
+        if py.truthy(((next_gift == false))) then
+            __brk_46 = true
+            break
+        end
+        stale_count = py.add(stale_count, 1)
+        if py.truthy((py.gt(stale_count, 2))) then
+            do local _ = py.log_level("debug", "连续多轮未找到可升级饰品，退出升级模块", nil) end
+            __brk_46 = true
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "升级ego饰品失败", nil) end
+            __brk_46 = true
+            break
+        end
+    until true
+    if __brk_46 then break end
+end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    error('RestartGame', 0)
+end
+end
+Shop.after_fuse_IV = function(self)
+local i
+self.fuse_IV = true
+if py.truthy(self.after_level_IV) then
+    if py.truthy((py.eq(self.after_level_IV_select, 0))) then
+        self.fuse_switch = false
+        self.fuse_aggressive_switch = false
+        do local _ = py.log_level("info", "合成四级，切换到出售模式", nil) end
+    elseif py.truthy((py.eq(self.after_level_IV_select, 1))) then
+        self.fuse_aggressive_switch = false
+        do local _ = py.log_level("info", "合成四级，切换到非激进模式", nil) end
+    elseif (((py.truthy((py.eq(self.after_level_IV_select, 2))) and py.truthy(((self.second_system == true)))) and py.truthy(((self.fuse_second_IV == false)))) and py.truthy(py.sub(self.second_system_action, 0))) then
+        self.fuse_aggressive_switch = true
+        do local _ = py.log_level("debug", "合成四级，切换到第二体系四级合成", nil) end
+    elseif py.truthy((py.eq(self.after_level_IV_select, 3))) then
+        do local _ = py.log_level("info", "合成四级，跳过之后商店", nil) end
+        local __brk_48 = false
+        do local __st, __sp = 0, 5; local __step = 1
+            for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_48 = false
+                repeat
+                    py.setsub(self.ignore_shop, i, true)
+                until true
+                if __brk_48 then break end
+            end
+        end
+    else
+        self.fuse_switch = false
+        self.fuse_aggressive_switch = false
+        do local _ = py.log_level("info", "合成四级但设置出错，切换到出售模式", nil) end
+    end
+    return
+end
+self.fuse_aggressive_switch = false
+do local _ = py.log_level("info", "合成四级，切换到非激进模式", nil) end
+end
+Shop._replace_selected_skill = function(self)
+local coins, mode, modes, select_mode
+modes = py.mcall((function() local __d8 = py.dict(); py.setsub(__d8, 3, py.tup(1, 0)); py.setsub(__d8, 4, py.tup(0, 1)); return __d8 end)(), "get", py.pack(self.skill_replacement_mode, py.tup(self.skill_replacement_mode)))
+local __brk_49 = false
+for _, mode in ipairs(py.iter_list(modes)) do
+    local __cont_49 = false
+    repeat
+        if py.truthy(((not py.in_(mode, py.tup(0, 1, 2))))) then
+            return
+        end
+        coins = Auto.find_element({ "mirror/shop/skill_replacement_coins.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+        if ((not py.truthy(coins)) or py.truthy(((not py.eq(py.len(coins), 3))))) then
+            return
+        end
+        coins = py.sorted(coins, (function(x) return py.sub(x, 0) end), false)
+        select_mode = py.minus(2, mode)
+        do local _ = Auto.mouse_click({ py.sub(py.sub(coins, select_mode), 0), py.sub(py.sub(coins, select_mode), 1) }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = Auto.click_element({ "mirror/shop/skill_replacement_confirm_assets.png" }, {  }) end
+        do local _ = Auto.click_element({ "mirror/shop/skill_replacement_confirm_assets.png" }, {  }) end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            error('RestartGame', 0)
+        end
+        do local _ = Auto.sleep(0.5) end
+    until true
+    if __brk_49 then break end
+end
+end
+Shop.id_skill_replacement = function(self, image_path)
+local bbox, i, module_position, my_scale, sinner_en, sinner_nums, sinner_zh
+    do
+        local __args_check = py.pack(image_path)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if image_path == __a then image_path = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["image_path"] ~= nil then image_path = __kw_tbl["image_path"] end
+        end
+    end
+if py.truthy((function() module_position = Auto.find_element({ image_path }, {  }); return module_position end)()) then
+    my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+    bbox = py.tup(py.minus(py.sub(module_position, 0), py.mul(150, my_scale)), py.add(py.sub(module_position, 1), py.mul(20, my_scale)), py.add(py.sub(module_position, 0), py.mul(150, my_scale)), py.add(py.sub(module_position, 1), py.mul(100, my_scale)))
+    sinner_nums = py.mcall((function() local __d9 = py.dict(); py.setsub(__d9, 0, 1); py.setsub(__d9, 1, 3); py.setsub(__d9, 2, 7); return __d9 end)(), "get", py.pack(self.skill_replacement_select, 12))
+    sinner_en = (function()
+local __out10 = {}
+    for _, i in ipairs(py.iter_list(py.range(sinner_nums))) do
+        if py.truthy((py.in_(py.add(i, 1), self.sinner_team))) then
+            __out10[#__out10 + 1] = py.sub(py_const.all_sinners_name, py.mcall(self.sinner_team, "index", py.pack(py.add(i, 1))))
+        end
+    end
+    return __out10
+end)()
+    sinner_zh = (function()
+local __out11 = {}
+    for _, i in ipairs(py.iter_list(py.range(sinner_nums))) do
+        if py.truthy((py.in_(py.add(i, 1), self.sinner_team))) then
+            __out11[#__out11 + 1] = py.sub(py_const.all_sinners_name_zh, py.mcall(self.sinner_team, "index", py.pack(py.add(i, 1))))
+        end
+    end
+    return __out11
+end)()
+    if py.truthy(Auto.find_language_text({ sinner_zh, sinner_en }, { my_crop = bbox })) then
+        do local _ = Auto.mouse_click({ py.sub(module_position, 0), py.minus(py.sub(module_position, 1), py.mul(100, my_scale)) }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(self, "_replace_selected_skill", py.pack()) end
+    end
+end
+end
+Shop.selected_id_skill_replacement = function(self, image_path)
+local i, my_scale, sinner_indices, sinner_nums, sinner_x, sinner_y, x
+    do
+        local __args_check = py.pack(image_path)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if image_path == __a then image_path = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["image_path"] ~= nil then image_path = __kw_tbl["image_path"] end
+        end
+    end
+my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+sinner_x = (function()
+local __out12 = {}
+    for _, x in ipairs(py.iter_list({198, 353, 510, 663, 818, 968, 1121, 1277, 1428, 1581, 1737, 1889})) do
+        __out12[#__out12 + 1] = py.mul(x, my_scale)
+    end
+    return __out12
+end)()
+sinner_y = py.mul(1299, my_scale)
+sinner_nums = py.mcall((function() local __d13 = py.dict(); py.setsub(__d13, 0, 1); py.setsub(__d13, 1, 3); py.setsub(__d13, 2, 7); return __d13 end)(), "get", py.pack(self.skill_replacement_select, 12))
+sinner_indices = (function()
+local __out14 = {}
+    for _, i in ipairs(py.iter_list(py.range(sinner_nums))) do
+        if py.truthy((py.in_(py.add(i, 1), self.sinner_team))) then
+            __out14[#__out14 + 1] = i
+        end
+    end
+    return __out14
+end)()
+local __brk_50 = false
+for _, i in ipairs(py.iter_list(sinner_indices)) do
+    local __cont_50 = false
+    repeat
+        if py.truthy(Auto.find_element({ "mirror/shop/ID_skill_replace_0_purchased_assets.png" }, {  })) then
+            return
+        end
+        do local _ = Auto.click_element({ image_path }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = Auto.mouse_click({ py.sub(sinner_x, i), sinner_y }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = py.mcall(self, "_replace_selected_skill", py.pack()) end
+    until true
+    if __brk_50 then break end
+end
+do local _ = Auto.click_element({ "mirror/shop/ID_skill_replace_search_return_assets.png" }, {  }) end
+end
+Shop.replacement_skill = function(self)
+local is_super_shop, msg
+msg = "执行商店技能替换任务"
+do local _ = py.log_level("debug", msg, nil) end
+self.replacement = 0
+is_super_shop = Auto.find_element({ "mirror/shop/super_shop_assets.png" }, {  })
+if py.truthy(is_super_shop) then
+    do local _ = py.log_level("debug", "超级商店", nil) end
+    if (not py.truthy(Auto.find_element({ "mirror/shop/ID_skill_replace_1_purchased_assets.png" }, {  }))) then
+        do local _ = py.mcall(self, "id_skill_replacement", py.pack("mirror/shop/super_shop_skill_replacement_1_assets.png")) end
+    else
+        self.replacement = py.add(self.replacement, 1)
+    end
+    if (not py.truthy(Auto.find_element({ "mirror/shop/ID_skill_replace_2_purchased_assets.png" }, {  }))) then
+        do local _ = py.mcall(self, "id_skill_replacement", py.pack("mirror/shop/super_shop_skill_replacement_2_assets.png")) end
+    else
+        self.replacement = py.add(self.replacement, 1)
+    end
+    if (not py.truthy(Auto.find_element({ "mirror/shop/ID_skill_replace_0_purchased_assets.png" }, {  }))) then
+        do local _ = py.mcall(self, "selected_id_skill_replacement", py.pack("mirror/shop/ID_skill_search_assets.png")) end
+    else
+        self.replacement = py.add(self.replacement, 1)
+    end
+else
+    do local _ = py.log_level("debug", "普通商店", nil) end
+    if (not py.truthy(Auto.find_element({ "mirror/shop/ID_skill_replace_0_purchased_assets.png" }, {  }))) then
+        do local _ = py.mcall(self, "id_skill_replacement", py.pack("mirror/shop/skill_replacement_assets.png")) end
+    else
+        self.replacement = 3
+    end
+end
+end
+Shop.in_shop = function(self, layer)
+local buy, enhance, fuse, heal, loop_count, msg, sell, skill
+    do
+        local __args_check = py.pack(layer)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if layer == __a then layer = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["layer"] ~= nil then layer = __kw_tbl["layer"] end
+        end
+    end
+heal = false
+sell = false
+buy = false
+fuse = false
+enhance = false
+skill = false
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        local __brk_51 = false
+        while py.truthy(true) do
+            local __cont_51 = false
+            repeat
+                if (py.truthy((py.truthy(py.le(1, layer)) and py.truthy(py.le(layer, 5)))) and py.truthy(py.sub(self.ignore_shop, py.minus(layer, 1)))) then
+                    msg = ("第" .. py.str(layer) .. "楼层商店被忽略")
+                    do local _ = py.log_level("info", msg, nil) end
+                    __brk_51 = true
+                    break
+                end
+                if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                    break
+                end
+                do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                do local _ = Auto.click_element({ "mirror/shop/return_assets.png" }, {  }) end
+                do local _ = Auto.sleep(1) end
+                if (py.truthy(self.skill_replacement) and py.truthy(((skill == false)))) then
+                    do local _ = py.mcall(self, "replacement_skill", py.pack()) end
+                    skill = true
+                    break
+                end
+                if py.truthy(((heal == false))) then
+                    if py.truthy(self.do_not_heal) then
+                        heal = true
+                    else
+                        do local _ = py.mcall(self, "heal_sinner", py.pack()) end
+                        heal = true
+                        break
+                    end
+                end
+                if py.truthy(((sell == false))) then
+                    if py.truthy(self.do_not_sell) then
+                        sell = true
+                    else
+                        if py.truthy(((self.fuse_switch == false))) then
+                            do local _ = py.mcall(self, "sell_gifts", py.pack()) end
+                        end
+                        sell = true
+                        break
+                    end
+                end
+                if py.truthy(((buy == false))) then
+                    if py.truthy(self.do_not_buy) then
+                        buy = true
+                    else
+                        do local _ = py.mcall(self, "buy_gifts", py.pack()) end
+                        buy = true
+                        break
+                    end
+                end
+                if py.truthy(((fuse == false))) then
+                    if py.truthy(self.do_not_fuse) then
+                        fuse = true
+                    else
+                        if py.truthy(self.fuse_switch) then
+                            do local _ = py.mcall(self, "fuse_gift", py.pack()) end
+                        end
+                        fuse = true
+                        break
+                    end
+                end
+                if py.truthy(((enhance == false))) then
+                    if py.truthy(self.do_not_enhance) then
+                        enhance = true
+                    elseif (py.truthy(self.fuse_aggressive_switch) and py.truthy(((self.aggressive_also_enhance == false)))) then
+                        enhance = true
+                    else
+                        do local _ = py.mcall(self, "enhance_gifts", py.pack()) end
+                        enhance = true
+                        break
+                    end
+                end
+                __brk_51 = true
+                break
+            until true
+            if __brk_51 then break end
+        end
+        do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+        loop_count = 30
+        Auto.set_model("clam")
+        local __brk_52 = false
+        while py.truthy(true) do
+            local __cont_52 = false
+            repeat
+                if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+                    break
+                end
+                if py.truthy(((__req_mod_retry.retry() == false))) then
+                    error('RestartGame', 0)
+                end
+                if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+                    __brk_52 = true
+                    break
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/leave_shop_confirm_assets.png" }, {  })) then
+                    break
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/leave_assets.png" }, {  })) then
+                    do local _ = Auto.sleep(1) end
+                    break
+                end
+                if py.truthy(Auto.click_element({ "mirror/shop/heal_sinner/heal_sinner_return_assets.png" }, {  })) then
+                    break
+                end
+                loop_count = py.minus(loop_count, 1)
+                if py.truthy((py.lt(loop_count, 20))) then
+                    Auto.set_model("normal")
+                end
+                if py.truthy((py.lt(loop_count, 10))) then
+                    Auto.set_model("aggressive")
+                    do local _ = Auto.mouse_click_blank({  }, { times = 3 }) end
+                end
+                if py.truthy((py.lt(loop_count, 0))) then
+                    do local _ = py.log_level("error", "无法退出商店,尝试回到初始界面", nil) end
+                    do local _ = __req_mod_back_init_menu.back_init_menu() end
+                    __brk_52 = true
+                    break
+                end
+            until true
+            if __brk_52 then break end
+        end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if py.exc_match(__err, {"RestartGame"}) then
+            do local _ = py.log_level("error", "执行商店操作期间出现错误，尝试重启游戏", nil) end
+            return
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+Shop._get_cost = function(self, in_heal)
+local _MONEY_OCR_TRANSLATION, money_bbox, my_money, my_remaining_money, parsed_money, scaled_money, _extract_money_from_ocr_texts, _retry_money_ocr_with_scaled_crop
+    do
+        local __args_check = py.pack(in_heal)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if in_heal == __a then in_heal = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["in_heal"] ~= nil then in_heal = __kw_tbl["in_heal"] end
+        end
+    end
+    if in_heal == nil then in_heal = false end
+_MONEY_OCR_TRANSLATION = py.maketrans(py.dict({["O"] = "0", ["o"] = "0", ["D"] = "0", ["Q"] = "0", ["I"] = "1", ["l"] = "1", ["Z"] = "2", ["S"] = "5", ["G"] = "6", ["B"] = "8", ["h"] = "4"}))
+_extract_money_from_ocr_texts = function(texts)
+local cleaned_texts, normalized, text
+    do
+        local __args_check = py.pack(texts)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if texts == __a then texts = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["texts"] ~= nil then texts = __kw_tbl["texts"] end
+        end
+    end
+if (not py.truthy(texts)) then
+    return nil
+end
+cleaned_texts = (function()
+local __out15 = {}
+    for _, text in ipairs(py.iter_list(texts)) do
+        if py.truthy(text) then
+            __out15[#__out15 + 1] = py.mcall(py.mcall(py.mcall(text, "strip", py.pack()), "replace", py.pack(" ", "")), "replace", py.pack(",", ""))
+        end
+    end
+    return __out15
+end)()
+local __brk_53 = false
+for _, text in ipairs(py.iter_list(cleaned_texts)) do
+    local __cont_53 = false
+    repeat
+        if py.truthy(py.mcall(text, "isdigit", py.pack())) then
+            return py.int(text)
+        end
+    until true
+    if __brk_53 then break end
+end
+local __brk_54 = false
+for _, text in ipairs(py.iter_list(cleaned_texts)) do
+    local __cont_54 = false
+    repeat
+        normalized = py.mcall(text, "translate", py.pack(_MONEY_OCR_TRANSLATION))
+        if py.truthy(py.mcall(normalized, "isdigit", py.pack())) then
+            return py.int(normalized)
+        end
+    until true
+    if __brk_54 then break end
+end
+return nil
+end
+_retry_money_ocr_with_scaled_crop = function(money_bbox, scale)
+local crop, enlarged, height, resampling, result, width
+    do
+        local __args_check = py.pack(money_bbox, scale)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if money_bbox == __a then money_bbox = nil end
+                if scale == __a then scale = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["money_bbox"] ~= nil then money_bbox = __kw_tbl["money_bbox"] end
+            if __kw_tbl["scale"] ~= nil then scale = __kw_tbl["scale"] end
+        end
+    end
+    if scale == nil then scale = 2 end
+if (py.truthy(((Auto.screen_img() == nil))) or py.truthy(((money_bbox == nil)))) then
+    return {}
+end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        crop = py.mcall(Auto.screen_img(), "crop", py.pack(money_bbox))
+        do local __u16 = crop.size
+        width = py.sub(__u16, 0)
+        height = py.sub(__u16, 1)
+        end
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                resampling = __SKIP_TBL__.Resampling.BICUBIC
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if py.exc_match(__err, {"AttributeError"}) then
+                    resampling = __SKIP_TBL__.BICUBIC
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return py.__make_ret(__ret_val)
+            end
+            if __is_brk then py.__make_brk() end
+            if __is_cont then py.__make_cont() end
+        end
+        enlarged = py.mcall(crop, "resize", py.pack(py.tup(py.mul(width, scale), py.mul(height, scale))), { __py_kw = true, resample = resampling })
+        result = Auto.ocr_img(enlarged)
+        return py.__make_ret(py.to_list(py.or_(result.txts, function() return {} end)))
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            do local _ = py.log_level("debug", "OCR 放大裁剪识别失败", nil) end
+            return {}
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+my_remaining_money = (-py.num(1))
+money_bbox = nil
+my_money = nil
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        if py.truthy(in_heal) then
+            money_bbox = Auto.get_bbox("mirror/shop/my_money_heal_bbox.png")
+        else
+            money_bbox = Auto.get_bbox("mirror/shop/my_money_bbox.png")
+        end
+        my_money = Auto.get_text_from_screenshot({ money_bbox }, {  })
+        parsed_money = _extract_money_from_ocr_texts(my_money)
+        if py.truthy(((parsed_money == nil))) then
+            scaled_money = py.call_kw(_retry_money_ocr_with_scaled_crop, { money_bbox }, { __py_kw = true, scale = 2 })
+            if py.truthy(scaled_money) then
+                do local _ = py.log_level("debug", ("OCR 放大重试结果: " .. py.str(scaled_money)), nil) end
+                parsed_money = _extract_money_from_ocr_texts(scaled_money)
+                if py.truthy(((parsed_money ~= nil))) then
+                    my_money = scaled_money
+                end
+            end
+        end
+        if py.truthy(((parsed_money ~= nil))) then
+            my_remaining_money = parsed_money
+        end
+        if (py.truthy(((parsed_money == nil))) or py.truthy((py.lt(my_remaining_money, 0)))) then
+            do local _ = py.log_level("error", "获取剩余金钱失败", nil) end
+        else
+            do local _ = py.log_level("debug", ("剩余金钱：" .. py.str(my_remaining_money)), nil) end
+        end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            local e = tostring(__err)
+            do local _ = py.log_level("error", ("获取剩余金钱失败：" .. py.str(e)), nil) end
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+return my_remaining_money
+end
+if type(Shop.RestartGame) ~= "function" then Shop.RestartGame = "RestartGame" end
+M["Shop"] = Shop
+py.register("in_shop", M)
+rawset(_G.__AALC_MODS, "in_shop", M)
+return M
+end
+
+__mods["shared.search_road"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.search_road"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (search_road)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local InputAttributeError = "InputAttributeError"
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local retry = py.lazy('retry', 'retry')
+local ROAD_COLUMN_GAP, ROAD_ROW_GAP, MirrorMap, get_node_weight, _keyboard_enter_succeeded, search_road_simple_keyboard, search_road_default_distance, search_road_farthest_distance, search_road_from_road_map, _get_ort_session, identify_nodes, identify_road, _position_from_y, divide_the_area_by_y, divide_the_area_by_x
+local all_node_weight, DEFAULT_WEIGHT, Row, Node, RouteGraph
+ROAD_COLUMN_GAP = 520
+ROAD_ROW_GAP = 437
+MirrorMap = {}
+MirrorMap.__name = "MirrorMap"
+MirrorMap.__mt = { __index = MirrorMap, __cls = true, __cls_table = MirrorMap, __cls_name = "MirrorMap" }
+MirrorMap.new = function(...)
+    local self_obj = setmetatable({}, { __index = MirrorMap, __cls = true, __cls_table = MirrorMap, __cls_name = "MirrorMap" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(MirrorMap, { __call = function(cls, ...) return cls.new(...) end })
+MirrorMap.__init__ = function(self, floor, hard_mode)
+    do
+        local __args_check = py.pack(floor, hard_mode)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if floor == __a then floor = nil end
+                if hard_mode == __a then hard_mode = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+        end
+    end
+    if floor == nil then floor = 1 end
+    if hard_mode == nil then hard_mode = false end
+self.floor = floor
+self.floor_map = {}
+self.map = (function() local __d1 = py.dict(); return __d1 end)()
+self.hard_mode = hard_mode
+end
+MirrorMap.get_next_step = function(self)
+local next_step, re_identify
+re_identify = false
+if py.truthy((py.gt(py.len(self.floor_map), 0))) then
+    next_step = py.mcall(self.floor_map, "pop", py.pack(0))
+    if py.truthy(((next_step ~= nil))) then
+        return next_step
+    else
+        re_identify = true
+    end
+else
+    re_identify = true
+end
+if py.truthy(((re_identify == true))) then
+    do local __u2 = search_road_from_road_map(self.hard_mode)
+    self.floor_map = py.sub(__u2, 0)
+    self.floor_nodes = py.sub(__u2, 1)
+    end
+    if (py.truthy(((self.floor_map == true))) and py.truthy(((self.floor_nodes == true)))) then
+        do local __u3 = py.tup({}, {})
+        self.floor_map = py.sub(__u3, 0)
+        self.floor_nodes = py.sub(__u3, 1)
+        end
+        return true
+    end
+    if py.truthy(((self.floor_map == false))) then
+        self.floor_map = {}
+        return false
+    end
+    if (not py.truthy(py.isinstance(self.floor_map, "list"))) then
+        self.floor_map = py.to_list(self.floor_map)
+    end
+    py.setsub(self.map, ("floor" .. py.str(self.floor)), {py.sub(self.floor_map, py.__slice_key(nil, nil)), py.sub(self.floor_nodes, py.__slice_key(nil, nil))})
+end
+if py.truthy((py.gt(py.len(self.floor_map), 0))) then
+    next_step = py.mcall(self.floor_map, "pop", py.pack(0))
+    return next_step
+else
+    return false
+end
+end
+MirrorMap.enter_next_node = function(self, next_step)
+local next_position
+    do
+        local __args_check = py.pack(next_step)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if next_step == __a then next_step = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["next_step"] ~= nil then next_step = __kw_tbl["next_step"] end
+        end
+    end
+if py.truthy(cfg.mirror_keyboard_navigation) then
+    do local _ = py.log_level("debug", ("通过键盘按键寻路: " .. py.str(next_step)), nil) end
+    if py.truthy((py.eq(next_step, "U"))) then
+        do local _ = py.mcall(auto, "key_press", py.pack("up"), nil) end
+    elseif py.truthy((py.eq(next_step, "D"))) then
+        do local _ = py.mcall(auto, "key_press", py.pack("down"), nil) end
+    elseif py.truthy((py.eq(next_step, "M"))) then
+        do local _ = py.mcall(auto, "key_press", py.pack("right"), nil) end
+    end
+    do local _ = Auto.sleep(1) end
+    return _keyboard_enter_succeeded()
+end
+if py.truthy((function() next_position = py.mcall(self, "_get_next_position", py.pack(next_step)); return next_position end)()) then
+    do local _ = Auto.mouse_click({ py.sub(next_position, 0), py.sub(next_position, 1) }, {  }) end
+    do local _ = Auto.sleep(1.25) end
+    if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+        return true
+    end
+end
+if py.truthy(Auto.click_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true })) then
+    do local _ = Auto.sleep(1.25) end
+    if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+        return true
+    end
+end
+return false
+end
+MirrorMap._get_next_position = function(self, direction)
+local _, bus_position, position, scale, three_roads
+    do
+        local __args_check = py.pack(direction)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if direction == __a then direction = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["direction"] ~= nil then direction = __kw_tbl["direction"] end
+        end
+    end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+three_roads = {{py.mul(500, scale), py.mul(50, scale)}, {py.mul(500, scale), py.mul(450, scale)}, {py.mul(500, scale), py.mul((-py.num(400)), scale)}}
+if py.truthy((py.eq(direction, "M"))) then
+    position = 0
+elseif py.truthy((py.eq(direction, "D"))) then
+    position = 1
+elseif py.truthy((py.eq(direction, "U"))) then
+    position = 2
+end
+local __brk_1 = false
+do local __st, __sp = 0, 3; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_1 = false
+        repeat
+            if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+                return {py.add(py.sub(bus_position, 0), py.sub(py.sub(three_roads, position), 0)), py.add(py.sub(bus_position, 1), py.sub(py.sub(three_roads, position), 1))}
+            end
+            do local _ = Auto.sleep(1) end
+        until true
+        if __brk_1 then break end
+    end
+end
+return nil
+end
+MirrorMap.refresh_floor = function(self, floor, reset)
+    do
+        local __args_check = py.pack(floor, reset)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if floor == __a then floor = nil end
+                if reset == __a then reset = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["reset"] ~= nil then reset = __kw_tbl["reset"] end
+        end
+    end
+    if reset == nil then reset = false end
+if (py.truthy((py.eq(self.floor, floor))) and (not py.truthy(reset))) then
+    return
+end
+do local _ = py.log_level("debug", ("镜牢地图楼层缓存更新: " .. py.str(self.floor) .. " -> " .. py.str(floor)), nil) end
+self.floor = floor
+self.floor_map = {}
+end
+get_node_weight = function(x, y)
+local road_node_bbox, scale
+    do
+        local __args_check = py.pack(x, y)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if x == __a then x = nil end
+                if y == __a then y = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["x"] ~= nil then x = __kw_tbl["x"] end
+            if __kw_tbl["y"] ~= nil then y = __kw_tbl["y"] end
+        end
+    end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+road_node_bbox = py.tup(py.minus(x, py.mul(125, scale)), py.minus(y, py.mul(125, scale)), py.add(x, py.mul(125, scale)), py.add(y, py.mul(125, scale)))
+if py.truthy(Auto.find_feature_element("mirror/road_in_mir/shop.png", road_node_bbox, 50)) then
+    return 3
+elseif py.truthy(Auto.find_feature_element("mirror/road_in_mir/event.png", road_node_bbox)) then
+    return 3
+elseif py.truthy(Auto.find_feature_element("mirror/road_in_mir/battle.png", road_node_bbox)) then
+    return 2
+elseif py.truthy(Auto.find_feature_element("mirror/road_in_mir/risky_encounter.png", road_node_bbox)) then
+    return 1
+elseif py.truthy(Auto.find_feature_element("mirror/road_in_mir/focused_encounter.png", road_node_bbox)) then
+    return 0
+end
+return (-py.num(5))
+end
+_keyboard_enter_succeeded = function()
+if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+    return true
+end
+return false
+end
+search_road_simple_keyboard = function()
+local attempt
+if (not py.truthy(cfg.mirror_keyboard_navigation)) then
+    do local _ = py.log_level("warn", "简单键盘寻路需要启用键盘寻路模式", nil) end
+    return false
+end
+do local _ = Auto.mouse_to_blank({  }, {  }) end
+do local _ = Auto.sleep(0.3) end
+local __brk_2 = false
+do local __st, __sp = 0, 2; local __step = 1
+    for attempt = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_2 = false
+        repeat
+            do local _ = py.log_level("debug", ("简单键盘寻路: 第 " .. py.str(py.add(attempt, 1)) .. " 次尝试按↑"), nil) end
+            do local _ = py.mcall(auto, "key_press", py.pack("up"), nil) end
+            do local _ = Auto.sleep(1) end
+            if py.truthy(_keyboard_enter_succeeded()) then
+                return true
+            end
+        until true
+        if __brk_2 then break end
+    end
+end
+do local _ = py.log_level("debug", "简单键盘寻路失败，需回退到常规寻路", nil) end
+return false
+end
+search_road_default_distance = function()
+local all_node_weight, bus_position, dy, max_weight, node_list, node_weight, node_x, node_y, old_weight, road, road_list, scale, start_time, three_roads, weight
+start_time = Auto.now_s()
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+three_roads = {{py.mul(500, scale), py.mul(50, scale)}, {py.mul(500, scale), py.mul(450, scale)}, {py.mul(500, scale), py.mul((-py.num(400)), scale)}}
+do local _ = Auto.mouse_to_blank({  }, {  }) end
+local __brk_3 = false
+while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+    local __cont_3 = false
+    repeat
+        break
+    until true
+    if __brk_3 then break end
+end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    return false
+end
+node_weight = (function() local __d4 = py.dict(); return __d4 end)()
+if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+    local __brk_4 = false
+    for _, road in ipairs(py.iter_list(py.sub(three_roads, py.__slice_key(nil, 2)))) do
+        local __cont_4 = false
+        repeat
+            node_x = py.add(py.sub(bus_position, 0), py.sub(road, 0))
+            node_y = py.add(py.sub(bus_position, 1), py.sub(road, 1))
+            weight = get_node_weight(node_x, node_y)
+            py.setsub(node_weight, py.tup(node_x, node_y), weight)
+        until true
+        if __brk_4 then break end
+    end
+    max_weight = py.max(py.mcall(node_weight, "values", py.pack()))
+    if py.truthy((py.eq(max_weight, 3))) then
+        road_list = py.sorted(node_weight, node_weight.get, true)
+        road = py.sub(road_list, 0)
+        if (py.truthy((py.truthy(py.lt(0, py.sub(road, 0))) and py.truthy(py.lt(py.sub(road, 0), (py.num(py.mul(cfg.set_win_size, 16)) / py.num(9)))))) and py.truthy((py.truthy(py.lt(0, py.sub(road, 1))) and py.truthy(py.lt(py.sub(road, 1), cfg.set_win_size))))) then
+            do local _ = Auto.mouse_click({ py.sub(road, 0), py.sub(road, 1) }, {  }) end
+            do local _ = Auto.sleep(0.75) end
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+                return true
+            end
+        end
+    end
+end
+if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+    local check_times = py.lazy('retry', 'check_times')
+    local __brk_5 = false
+    while py.truthy(true) do
+        local __cont_5 = false
+        repeat
+            if py.truthy(((Auto.get_restore_time() ~= nil))) then
+                start_time = py.max(start_time, Auto.get_restore_time())
+            end
+            if py.truthy(check_times(start_time, nil, false)) then
+                local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+                do local _ = back_init_menu() end
+                return false
+            end
+            if py.truthy((py.truthy(py.lt(py.mul(600, scale), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.mul(700, scale))))) then
+                __brk_5 = true
+                break
+            end
+            dy = py.minus(py.mul(650, scale), py.sub(bus_position, 1))
+            do local _ = Auto.mouse_drag({ py.sub(bus_position, 0), py.sub(bus_position, 1) }, { drag_time = 1.5, dx = 0, dy = dy }) end
+            do local _ = Auto.sleep(1) end
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true })
+            if py.truthy(((bus_position == nil))) then
+                __brk_5 = true
+                break
+            end
+        until true
+        if __brk_5 then break end
+    end
+end
+node_list = {}
+if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+    local __brk_6 = false
+    for _, road in ipairs(py.iter_list(py.sub(three_roads, py.__slice_key(nil, 2)))) do
+        local __cont_6 = false
+        repeat
+            node_x = py.add(py.sub(bus_position, 0), py.sub(road, 0))
+            node_y = py.add(py.sub(bus_position, 1), py.sub(road, 1))
+            do local _ = py.mcall(node_list, "append", py.pack(py.tup(node_x, node_y))) end
+        until true
+        if __brk_6 then break end
+    end
+    old_weight = py.mcall(node_weight, "values", py.pack())
+    all_node_weight = py.dict(py.zip(node_list, old_weight))
+    local __brk_7 = false
+    for _, road in ipairs(py.iter_list(py.sub(three_roads, py.__slice_key(2, nil)))) do
+        local __cont_7 = false
+        repeat
+            node_x = py.add(py.sub(bus_position, 0), py.sub(road, 0))
+            node_y = py.add(py.sub(bus_position, 1), py.sub(road, 1))
+            weight = get_node_weight(node_x, node_y)
+            py.setsub(all_node_weight, py.tup(node_x, node_y), weight)
+        until true
+        if __brk_7 then break end
+    end
+    py.setsub(all_node_weight, py.tup(py.sub(bus_position, 0), py.sub(bus_position, 1)), (-py.num(6)))
+    road_list = py.sorted(all_node_weight, all_node_weight.get, true)
+    local __brk_8 = false
+    for _, road in ipairs(py.iter_list(road_list)) do
+        local __cont_8 = false
+        repeat
+            if (py.truthy((py.truthy(py.lt(0, py.sub(road, 0))) and py.truthy(py.lt(py.sub(road, 0), (py.num(py.mul(cfg.set_win_size, 16)) / py.num(9)))))) and py.truthy((py.truthy(py.lt(0, py.sub(road, 1))) and py.truthy(py.lt(py.sub(road, 1), cfg.set_win_size))))) then
+                do local _ = Auto.mouse_click({ py.sub(road, 0), py.sub(road, 1) }, {  }) end
+                do local _ = Auto.sleep(0.75) end
+                if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+                    return true
+                end
+            end
+        until true
+        if __brk_8 then break end
+    end
+end
+return false
+end
+search_road_farthest_distance = function()
+local bus_position, road, scale, three_roads
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+do local _ = Auto.mouse_click_blank({ times = 1 }) end
+if (not py.truthy(py.mcall(auto, "mouse_scroll", py.pack(), nil))) then
+    error("InputAttributeError" .. ': ' .. tostring("后台输入不支持滚轮操作!"), 0)
+end
+local __brk_9 = false
+while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+    local __cont_9 = false
+    repeat
+        break
+    until true
+    if __brk_9 then break end
+end
+if py.truthy(((__req_mod_retry.retry() == false))) then
+    return false
+end
+three_roads = {{py.mul(250, scale), py.mul((-py.num(200)), scale)}, {py.mul(250, scale), 0}, {py.mul(250, scale), py.mul(225, scale)}}
+if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_maximum_distance.png" }, {  }); return bus_position end)()) then
+    local __brk_10 = false
+    for _, road in ipairs(py.iter_list(three_roads)) do
+        local __cont_10 = false
+        repeat
+            py.setsub(road, 0, py.add(py.sub(road, 0), py.sub(bus_position, 0)))
+            py.setsub(road, 1, py.add(py.sub(road, 1), py.sub(bus_position, 1)))
+            if (py.truthy((py.truthy(py.lt(0, py.sub(road, 0))) and py.truthy(py.lt(py.sub(road, 0), (py.num(py.mul(cfg.set_win_size, 16)) / py.num(9)))))) and py.truthy((py.truthy(py.lt(0, py.sub(road, 1))) and py.truthy(py.lt(py.sub(road, 1), cfg.set_win_size))))) then
+                do local _ = Auto.mouse_click({ py.sub(road, 0), py.sub(road, 1) }, {  }) end
+                do local _ = Auto.sleep(0.75) end
+                if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+                    return true
+                end
+            end
+        until true
+        if __brk_10 then break end
+    end
+    do local _ = Auto.mouse_click({ py.sub(bus_position, 0), py.sub(bus_position, 1) }, {  }) end
+    if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+        return true
+    end
+end
+return false
+end
+search_road_from_road_map = function(hard_mode)
+local _, all_nodes, bus, bus_pos, bus_position, bus_row, change_times, connections, directions, dx, dy, min_weight, nodes_column, path, reset_position, road_class_list, route_graph, row_delta, scale, set_y_position
+local source_position, start_time, target_position, y_area
+    do
+        local __args_check = py.pack(hard_mode)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+        end
+    end
+    if hard_mode == nil then hard_mode = false end
+start_time = Auto.now_s()
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+bus = nil
+if py.truthy(Auto.click_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true })) then
+    do local _ = Auto.sleep(0.75) end
+    if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+        return py.tup(true, true)
+    end
+end
+if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+    local check_times = py.lazy('retry', 'check_times')
+    change_times = 5
+    local __brk_11 = false
+    while py.truthy(true) do
+        local __cont_11 = false
+        repeat
+            if py.truthy(((Auto.get_restore_time() ~= nil))) then
+                start_time = py.max(start_time, Auto.get_restore_time())
+            end
+            if py.truthy(check_times(start_time, nil, false)) then
+                local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+                do local _ = back_init_menu() end
+                return py.tup(false, {})
+            end
+            if (py.truthy((py.truthy(py.lt(py.mul(675, scale), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.mul(700, scale))))) and py.truthy((py.gt(py.mul(150, scale), py.sub(bus_position, 0))))) then
+                bus = bus_position
+                __brk_11 = true
+                break
+            end
+            dx = py.minus(py.mul(80, scale), py.sub(bus_position, 0))
+            dy = py.minus(py.mul(690, scale), py.sub(bus_position, 1))
+            do local _ = Auto.mouse_drag({ py.sub(bus_position, 0), py.sub(bus_position, 1) }, { drag_time = 1.5, dx = dx, dy = dy }) end
+            do local _ = Auto.sleep(0.5) end
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true })
+            if py.truthy(((bus_position == nil))) then
+                __brk_11 = true
+                break
+            end
+            change_times = py.minus(change_times, 1)
+            if py.truthy((py.le(change_times, 0))) then
+                bus = bus_position
+                __brk_11 = true
+                break
+            end
+        until true
+        if __brk_11 then break end
+    end
+end
+bus_pos = py.or_(Auto.find_element({ "mirror/mybus_default_distance.png" }, {  }), function() return bus end)
+all_nodes = identify_nodes(py.sub(bus, 0))
+if (not py.truthy(all_nodes)) then
+    do local _ = py.log_level("warn", "未识别到地图节点，无法规划路线", nil) end
+    return py.tup({}, {})
+end
+y_area = divide_the_area_by_y(all_nodes)
+reset_position = false
+bus_row = Row.MID
+if py.truthy((py.eq(py.len(y_area), 2))) then
+    if py.truthy((py.gt(py.sub(bus_pos, 1), py.add(py.sub(py.sub(py.sub(py.sub(y_area, 0), 0), 1), 1), py.mul(50, scale))))) then
+        reset_position = "Bottom"
+        bus_row = Row.BOTTOM
+    else
+        reset_position = "Top"
+        bus_row = Row.TOP
+    end
+elseif py.truthy((py.eq(py.len(y_area), 1))) then
+    nodes_column = divide_the_area_by_x(all_nodes)
+    connections = identify_road(bus, py.sub(nodes_column, py.__slice_key(nil, 1)), bus_row)
+    if (not py.truthy(connections)) then
+        return py.tup({}, {})
+    end
+    do local __u5 = py.sub(connections, 0)
+    _ = py.sub(__u5, 0)
+    source_position = py.sub(__u5, 1)
+    target_position = py.sub(__u5, 2)
+    end
+    row_delta = py.minus(target_position.value, source_position.value)
+    return py.tup({py.sub((function() local __d6 = py.dict(); py.setsub(__d6, 1, "U"); py.setsub(__d6, 0, "M"); py.setsub(__d6, (-py.num(1)), "D"); return __d6 end)(), row_delta)}, {"unknown"})
+end
+if py.truthy(((reset_position ~= false))) then
+    if py.truthy((py.eq(reset_position, "Bottom"))) then
+        set_y_position = py.mul(1100, scale)
+    else
+        set_y_position = py.mul(250, scale)
+    end
+    if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true }); return bus_position end)()) then
+        local check_times = py.lazy('retry', 'check_times')
+        local __brk_12 = false
+        while py.truthy(true) do
+            local __cont_12 = false
+            repeat
+                if py.truthy(((Auto.get_restore_time() ~= nil))) then
+                    start_time = py.max(start_time, Auto.get_restore_time())
+                end
+                if py.truthy(check_times(start_time, nil, false)) then
+                    local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+                    do local _ = back_init_menu() end
+                    return py.tup(false, {})
+                end
+                if (py.truthy((py.truthy(py.lt(py.minus(set_y_position, py.mul(50, scale)), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.add(set_y_position, py.mul(50, scale)))))) and py.truthy((py.truthy(py.lt(py.mul(500, scale), py.sub(bus_position, 0))) and py.truthy(py.lt(py.sub(bus_position, 0), py.mul(600, scale)))))) then
+                    bus = bus_position
+                    __brk_12 = true
+                    break
+                end
+                dx = py.minus(py.mul(550, scale), py.sub(bus_position, 0))
+                dy = py.minus(set_y_position, py.sub(bus_position, 1))
+                do local _ = Auto.mouse_drag({ py.sub(bus_position, 0), py.sub(bus_position, 1) }, { drag_time = 1.5, dx = dx, dy = dy }) end
+                do local _ = Auto.sleep(0.5) end
+                do local _ = Auto.mouse_to_blank({  }, {  }) end
+                bus_position = Auto.find_element({ "mirror/mybus_default_distance.png" }, { take_screenshot = true })
+                if py.truthy(((bus_position == nil))) then
+                    __brk_12 = true
+                    break
+                end
+            until true
+            if __brk_12 then break end
+        end
+    end
+    all_nodes = identify_nodes(py.sub(bus, 0))
+    if (not py.truthy(all_nodes)) then
+        do local _ = py.log_level("warn", "调整地图位置后未识别到节点", nil) end
+        return py.tup({}, {})
+    end
+end
+nodes_column = divide_the_area_by_x(all_nodes)
+connections = identify_road(bus, nodes_column, bus_row)
+route_graph = RouteGraph.new(nodes_column, bus_row, bus, hard_mode)
+do local _ = py.mcall(route_graph, "init_road", py.pack(connections)) end
+do local __u7 = py.mcall(route_graph, "find_min_weight_route", py.pack())
+min_weight = py.sub(__u7, 0)
+path = py.sub(__u7, 1)
+end
+if py.truthy(path) then
+    do local __u8 = py.mcall(route_graph, "get_path_directions", py.pack(path))
+    directions = py.sub(__u8, 0)
+    road_class_list = py.sub(__u8, 1)
+    end
+    do local _ = py.log_level("debug", ("最小权重: " .. py.str(min_weight)), nil) end
+    do local _ = py.log_level("debug", ("路径方向: " .. py.str(directions)), nil) end
+    do local _ = py.log_level("debug", ("行走路径: " .. py.str(road_class_list)), nil) end
+    return py.tup(directions, road_class_list)
+else
+    do local _ = py.log_level("warn", "未能检测到有效路径", nil) end
+end
+return py.tup({}, {})
+end
+_get_ort_session = function()
+    return nil
+end
+identify_nodes = function(bus_x)
+    return Auto.identify_nodes(bus_x)
+end
+identify_road = function(bus_position, nodes_column, bus_row)
+local column_number, connections, crop, midpoint, row_delta, scale, source, source_columns, source_nodes, source_position, target, target_nodes, target_position, template, x_gap
+    do
+        local __args_check = py.pack(bus_position, nodes_column, bus_row)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if bus_position == __a then bus_position = nil end
+                if nodes_column == __a then nodes_column = nil end
+                if bus_row == __a then bus_row = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["nodes_column"] ~= nil then nodes_column = __kw_tbl["nodes_column"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
+        end
+    end
+if ((not py.truthy(nodes_column)) or py.truthy(((Auto.take_screenshot({  }, {  }) == nil)))) then
+    return {}
+end
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+source_columns = py.pack({{"bus", bus_position}}, unpack(py.iter_list(py.sub(nodes_column, py.__slice_key(nil, (-py.num(1)))))))
+connections = {}
+local __brk_13 = false
+for _, __it9 in ipairs(py.iter_list(py.enumerate(py.zip(source_columns, nodes_column), 1))) do
+    local column_number = py.sub(__it9, 0)
+    local __sub10 = py.sub(__it9, 1)
+    local source_nodes = py.sub(__sub10, 0)
+    local target_nodes = py.sub(__sub10, 1)
+    local __cont_13 = false
+    repeat
+        local __brk_14 = false
+        for _, source in ipairs(py.iter_list(source_nodes)) do
+            local __cont_14 = false
+            repeat
+                source_position = py.ternary(py.truthy((py.eq(column_number, 1))), function() return bus_row end, function() return _position_from_y(py.sub(py.sub(source, 1), 1), bus_position, bus_row) end)
+                local __brk_15 = false
+                for _, target in ipairs(py.iter_list(target_nodes)) do
+                    local __cont_15 = false
+                    repeat
+                        x_gap = py.minus(py.sub(py.sub(target, 1), 0), py.sub(py.sub(source, 1), 0))
+                        if py.truthy((py.gt(math.abs(py.num(py.minus(x_gap, py.mul(ROAD_COLUMN_GAP, scale)))), (py.num(py.mul(ROAD_COLUMN_GAP, scale)) / py.num(4))))) then
+                            break
+                        end
+                        target_position = _position_from_y(py.sub(py.sub(target, 1), 1), bus_position, bus_row)
+                        if (py.truthy(((source_position == nil))) or py.truthy(((target_position == nil)))) then
+                            break
+                        end
+                        row_delta = py.minus(target_position.value, source_position.value)
+                        template = py.mcall((function() local __d11 = py.dict(); py.setsub(__d11, 1, "up"); py.setsub(__d11, 0, "mid"); py.setsub(__d11, (-py.num(1)), "down"); return __d11 end)(), "get", py.pack(row_delta))
+                        if py.truthy(((template == nil))) then
+                            break
+                        end
+                        midpoint = py.tup((py.num(py.add(py.sub(py.sub(source, 1), 0), py.sub(py.sub(target, 1), 0))) / py.num(2)), (py.num(py.add(py.sub(py.sub(source, 1), 1), py.sub(py.sub(target, 1), 1))) / py.num(2)))
+                        crop = py.tup(py.minus(py.sub(midpoint, 0), (py.num(py.mul(ROAD_COLUMN_GAP, scale)) / py.num(2))), py.minus(py.sub(midpoint, 1), (py.num(py.mul(ROAD_ROW_GAP, scale)) / py.num(2))), py.add(py.sub(midpoint, 0), (py.num(py.mul(ROAD_COLUMN_GAP, scale)) / py.num(2))), py.add(py.sub(midpoint, 1), (py.num(py.mul(ROAD_ROW_GAP, scale)) / py.num(2))))
+                        if py.truthy(Auto.find_element({ ("mirror/road_in_mir/" .. py.str(template) .. ".png") }, { my_crop = crop, model = "aggressive" })) then
+                            do local _ = py.mcall(connections, "append", py.pack(py.tup(column_number, source_position, target_position))) end
+                        end
+                    until true
+                    if __brk_15 then break end
+                end
+            until true
+            if __brk_14 then break end
+        end
+    until true
+    if __brk_13 then break end
+end
+return connections
+end
+_position_from_y = function(y, bus_position, bus_row)
+local position_value, y_gap
+    do
+        local __args_check = py.pack(y, bus_position, bus_row)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if y == __a then y = nil end
+                if bus_position == __a then bus_position = nil end
+                if bus_row == __a then bus_row = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["y"] ~= nil then y = __kw_tbl["y"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
+        end
+    end
+y_gap = (py.num(py.mul(ROAD_ROW_GAP, cfg.set_win_size)) / py.num(1440))
+position_value = py.add(bus_row.value, py.round((py.num(py.minus(py.sub(bus_position, 1), y)) / py.num(y_gap)), 0))
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        return py.__make_ret(Row(position_value))
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if py.exc_match(__err, {"ValueError"}) then
+            return nil
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+divide_the_area_by_y = function(data)
+local current_y, groups, item, last_group_last_y, sorted_by_y, tolerance
+    do
+        local __args_check = py.pack(data)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if data == __a then data = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
+        end
+    end
+sorted_by_y = py.sorted(data, (function(item) return py.sub(py.sub(item, 1), 1) end), false)
+tolerance = (py.num((py.num(py.mul(ROAD_ROW_GAP, cfg.set_win_size)) / py.num(1440))) / py.num(4))
+groups = {}
+local __brk_16 = false
+for _, item in ipairs(py.iter_list(sorted_by_y)) do
+    local __cont_16 = false
+    repeat
+        current_y = py.sub(py.sub(item, 1), 1)
+        if (not py.truthy(groups)) then
+            do local _ = py.mcall(groups, "append", py.pack({item})) end
+        else
+            last_group_last_y = py.sub(py.sub(py.sub(py.sub(groups, (-py.num(1))), (-py.num(1))), 1), 1)
+            if py.truthy((py.le(py.minus(current_y, last_group_last_y), tolerance))) then
+                do local _ = py.mcall(py.sub(groups, (-py.num(1))), "append", py.pack(item)) end
+            else
+                do local _ = py.mcall(groups, "append", py.pack({item})) end
+            end
+        end
+    until true
+    if __brk_16 then break end
+end
+return groups
+end
+divide_the_area_by_x = function(data)
+local current_x, group, groups, item, last_group_last_x, sorted_by_x, tolerance
+    do
+        local __args_check = py.pack(data)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if data == __a then data = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
+        end
+    end
+sorted_by_x = py.sorted(data, (function(item) return py.sub(py.sub(item, 1), 0) end), false)
+tolerance = (py.num((py.num(py.mul(ROAD_COLUMN_GAP, cfg.set_win_size)) / py.num(1440))) / py.num(4))
+groups = {}
+local __brk_17 = false
+for _, item in ipairs(py.iter_list(sorted_by_x)) do
+    local __cont_17 = false
+    repeat
+        current_x = py.sub(py.sub(item, 1), 0)
+        if (not py.truthy(groups)) then
+            do local _ = py.mcall(groups, "append", py.pack({item})) end
+        else
+            last_group_last_x = py.sub(py.sub(py.sub(py.sub(groups, (-py.num(1))), (-py.num(1))), 1), 0)
+            if py.truthy((py.le(py.minus(current_x, last_group_last_x), tolerance))) then
+                do local _ = py.mcall(py.sub(groups, (-py.num(1))), "append", py.pack(item)) end
+            else
+                do local _ = py.mcall(groups, "append", py.pack({item})) end
+            end
+        end
+    until true
+    if __brk_17 then break end
+end
+local __brk_18 = false
+for _, group in ipairs(py.iter_list(groups)) do
+    local __cont_18 = false
+    repeat
+        do local _ = py.mcall(group, "sort", py.pack(), { __py_kw = true, key = (function(item) return py.sub(py.sub(item, 1), 1) end) }) end
+    until true
+    if __brk_18 then break end
+end
+do local _ = py.log_level("debug", ("识别到的节点/线段分组后：" .. py.str(groups)), nil) end
+return groups
+end
+all_node_weight = py.dict({["battle"] = 4, ["boss_battle"] = 6, ["event"] = 1, ["focused_encounter"] = 6, ["risky_encounter"] = 7, ["shop"] = 2, ["abnormality_focused_encounter"] = 6})
+DEFAULT_WEIGHT = 999
+Row = py.enum_class("Row", { TOP = 1, MID = 0, BOTTOM = (-py.num(1)) }, { "TOP", "MID", "BOTTOM" })
+Node = {}
+Node.__name = "Node"
+Node.__mt = { __index = Node, __cls = true, __cls_table = Node, __cls_name = "Node" }
+Node.new = function(...)
+    local self_obj = setmetatable({}, { __index = Node, __cls = true, __cls_table = Node, __cls_name = "Node" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(Node, { __call = function(cls, ...) return cls.new(...) end })
+Node.__init__ = function(self, node_class, weight)
+    do
+        local __args_check = py.pack(node_class, weight)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if node_class == __a then node_class = nil end
+                if weight == __a then weight = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["node_class"] ~= nil then node_class = __kw_tbl["node_class"] end
+            if __kw_tbl["weight"] ~= nil then weight = __kw_tbl["weight"] end
+        end
+    end
+    if node_class == nil then node_class = nil end
+    if weight == nil then weight = DEFAULT_WEIGHT end
+self.node_class = node_class
+self.weight = weight
+self.next_nodes = {}
+end
+Node.add_next_node = function(self, next_node)
+    do
+        local __args_check = py.pack(next_node)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if next_node == __a then next_node = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["next_node"] ~= nil then next_node = __kw_tbl["next_node"] end
+        end
+    end
+if py.truthy(((not py.in_(next_node, self.next_nodes)))) then
+    do local _ = py.mcall(self.next_nodes, "append", py.pack(next_node)) end
+end
+end
+Node.__repr__ = function(self)
+return ("Node(" .. py.str(self.node_class) .. ", 权重=" .. py.str(self.weight) .. ", 指向=" .. py.str(self.next_nodes) .. ")")
+end
+RouteGraph = {}
+RouteGraph.__name = "RouteGraph"
+RouteGraph.__mt = { __index = RouteGraph, __cls = true, __cls_table = RouteGraph, __cls_name = "RouteGraph" }
+RouteGraph.new = function(...)
+    local self_obj = setmetatable({}, { __index = RouteGraph, __cls = true, __cls_table = RouteGraph, __cls_name = "RouteGraph" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(RouteGraph, { __call = function(cls, ...) return cls.new(...) end })
+RouteGraph.__init__ = function(self, all_nodes, bus_row, bus_position, hard_mode)
+    do
+        local __args_check = py.pack(all_nodes, bus_row, bus_position, hard_mode)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if all_nodes == __a then all_nodes = nil end
+                if bus_row == __a then bus_row = nil end
+                if bus_position == __a then bus_position = nil end
+                if hard_mode == __a then hard_mode = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["all_nodes"] ~= nil then all_nodes = __kw_tbl["all_nodes"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+        end
+    end
+    if hard_mode == nil then hard_mode = false end
+self.bus_row = bus_row
+self.column_count = 0
+self.columns = (function() local __d12 = py.dict(); return __d12 end)()
+do local _ = py.mcall(self, "_add_new_column", py.pack()) end
+do local _ = py.mcall(self, "_set_node", py.pack(1, bus_row, "bus", 1)) end
+self.hard_mode = hard_mode
+do local _ = py.mcall(self, "_init_node", py.pack(all_nodes, bus_position)) end
+end
+RouteGraph._add_new_column = function(self)
+py.setsub(self.columns, ("column" .. py.str(py.add(self.column_count, 1))), (function() local __d13 = py.dict(); py.setsub(__d13, Row.TOP, Node.new()); py.setsub(__d13, Row.MID, Node.new()); py.setsub(__d13, Row.BOTTOM, Node.new()); return __d13 end)())
+self.column_count = py.add(self.column_count, 1)
+end
+RouteGraph._set_node = function(self, column_number, position, class_name, weight)
+local this_column
+    do
+        local __args_check = py.pack(column_number, position, class_name, weight)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if column_number == __a then column_number = nil end
+                if position == __a then position = nil end
+                if class_name == __a then class_name = nil end
+                if weight == __a then weight = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["column_number"] ~= nil then column_number = __kw_tbl["column_number"] end
+            if __kw_tbl["position"] ~= nil then position = __kw_tbl["position"] end
+            if __kw_tbl["class_name"] ~= nil then class_name = __kw_tbl["class_name"] end
+            if __kw_tbl["weight"] ~= nil then weight = __kw_tbl["weight"] end
+        end
+    end
+this_column = py.sub(self.columns, ("column" .. py.str(column_number)))
+py.sub(this_column, position).node_class = class_name
+py.sub(this_column, position).weight = weight
+end
+RouteGraph._init_node = function(self, all_nodes, bus_position)
+local column_data, exit_flag, j, node_entry, vertical_pos
+    do
+        local __args_check = py.pack(all_nodes, bus_position)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if all_nodes == __a then all_nodes = nil end
+                if bus_position == __a then bus_position = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["all_nodes"] ~= nil then all_nodes = __kw_tbl["all_nodes"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+        end
+    end
+local __brk_19 = false
+for _, column_data in ipairs(py.iter_list(all_nodes)) do
+    local __cont_19 = false
+    repeat
+        do local _ = py.mcall(self, "_add_new_column", py.pack()) end
+        local __brk_20 = false
+        for _, node_entry in ipairs(py.iter_list(column_data)) do
+            local __cont_20 = false
+            repeat
+                vertical_pos = _position_from_y(py.sub(py.sub(node_entry, 1), 1), bus_position, self.bus_row)
+                if py.truthy(((vertical_pos == nil))) then
+                    break
+                end
+                do local _ = py.mcall(self, "_set_node", py.pack(self.column_count, vertical_pos, py.sub(node_entry, 0), py.sub(all_node_weight, py.sub(node_entry, 0)))) end
+            until true
+            if __brk_20 then break end
+        end
+    until true
+    if __brk_19 then break end
+end
+if py.truthy(((self.hard_mode == false))) then
+    exit_flag = false
+    local __brk_21 = false
+    for _, j in ipairs(py.iter_list({Row.TOP, Row.MID, Row.BOTTOM})) do
+        local __cont_21 = false
+        repeat
+            if py.truthy((py.in_((py.sub(py.sub(self.columns, ("column" .. py.str(self.column_count))), j)).node_class, {"shop", "boss_battle"}))) then
+                exit_flag = true
+                __brk_21 = true
+                break
+            end
+        until true
+        if __brk_21 then break end
+    end
+    if py.truthy(((exit_flag == false))) then
+        do local _ = py.mcall(self, "_add_new_column", py.pack()) end
+        do local _ = py.mcall(self, "_set_node", py.pack(self.column_count, Row.MID, "shop", 1)) end
+        local __brk_22 = false
+        for _, j in ipairs(py.iter_list({Row.TOP, Row.MID, Row.BOTTOM})) do
+            local __cont_22 = false
+            repeat
+                do local _ = py.mcall(py.sub(py.sub(self.columns, ("column" .. py.str(py.minus(self.column_count, 1)))), j), "add_next_node", py.pack(py.sub(py.sub(self.columns, ("column" .. py.str(self.column_count))), Row.MID))) end
+            until true
+            if __brk_22 then break end
+        end
+    end
+    exit_flag = false
+    local __brk_23 = false
+    for _, j in ipairs(py.iter_list({Row.TOP, Row.MID, Row.BOTTOM})) do
+        local __cont_23 = false
+        repeat
+            if py.truthy((py.in_((py.sub(py.sub(self.columns, ("column" .. py.str(self.column_count))), j)).node_class, {"boss_battle"}))) then
+                exit_flag = true
+                __brk_23 = true
+                break
+            end
+        until true
+        if __brk_23 then break end
+    end
+    if py.truthy(((exit_flag == false))) then
+        do local _ = py.mcall(self, "_add_new_column", py.pack()) end
+        do local _ = py.mcall(self, "_set_node", py.pack(self.column_count, Row.MID, "boss_battle", 1)) end
+        local __brk_24 = false
+        for _, j in ipairs(py.iter_list({Row.TOP, Row.MID, Row.BOTTOM})) do
+            local __cont_24 = false
+            repeat
+                do local _ = py.mcall(py.sub(py.sub(self.columns, ("column" .. py.str(py.minus(self.column_count, 1)))), j), "add_next_node", py.pack(py.sub(py.sub(self.columns, ("column" .. py.str(self.column_count))), Row.MID))) end
+            until true
+            if __brk_24 then break end
+        end
+    end
+end
+end
+RouteGraph.init_road = function(self, connections)
+local column_number, source, source_position, target, target_position
+    do
+        local __args_check = py.pack(connections)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if connections == __a then connections = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["connections"] ~= nil then connections = __kw_tbl["connections"] end
+        end
+    end
+local __brk_25 = false
+for _, __it14 in ipairs(py.iter_list(connections)) do
+    local column_number = py.sub(__it14, 0)
+    local source_position = py.sub(__it14, 1)
+    local target_position = py.sub(__it14, 2)
+    local __cont_25 = false
+    repeat
+        if (py.truthy(self.hard_mode) and py.truthy((py.gt(column_number, 2)))) then
+            break
+        end
+        source = py.sub(py.sub(self.columns, ("column" .. py.str(column_number))), source_position)
+        target = py.sub(py.sub(self.columns, ("column" .. py.str(py.add(column_number, 1)))), target_position)
+        do local _ = py.mcall(source, "add_next_node", py.pack(target)) end
+    until true
+    if __brk_25 then break end
+end
+end
+RouteGraph.get_node_column_info = function(self, node)
+local column_key, column_nodes, column_number, n, pos
+    do
+        local __args_check = py.pack(node)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if node == __a then node = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["node"] ~= nil then node = __kw_tbl["node"] end
+        end
+    end
+local __brk_26 = false
+for _, __it15 in ipairs(py.iter_list(py.mcall(self.columns, "items", py.pack()))) do
+    local column_key = py.sub(__it15, 0)
+    local column_nodes = py.sub(__it15, 1)
+    local __cont_26 = false
+    repeat
+        local __brk_27 = false
+        for _, __it16 in ipairs(py.iter_list(py.mcall(column_nodes, "items", py.pack()))) do
+            local pos = py.sub(__it16, 0)
+            local n = py.sub(__it16, 1)
+            local __cont_27 = false
+            repeat
+                if py.truthy((py.eq(n, node))) then
+                    column_number = py.int(py.mcall(column_key, "replace", py.pack("column", "")))
+                    return py.tup(column_key, column_number, pos)
+                end
+            until true
+            if __brk_27 then break end
+        end
+    until true
+    if __brk_26 then break end
+end
+return py.tup(nil, nil, nil)
+end
+RouteGraph.find_min_weight_route = function(self)
+local _, column, current_max_column, current_node, current_path, current_total, distances, end_nodes, heap, min_path, min_total, new_path, new_total, next_node, node, pos_node, processed, start_node, target_column, target_column_number
+local target_nodes
+start_node = py.sub(py.sub(self.columns, "column1"), self.bus_row)
+end_nodes = {}
+local __brk_28 = false
+for _, column in ipairs(py.iter_list(py.mcall(self.columns, "values", py.pack()))) do
+    local __cont_28 = false
+    repeat
+        local __brk_29 = false
+        for _, pos_node in ipairs(py.iter_list(py.mcall(column, "values", py.pack()))) do
+            local __cont_29 = false
+            repeat
+                if py.truthy((py.in_(pos_node.node_class, {"boss_battle"}))) then
+                    do local _ = py.mcall(end_nodes, "append", py.pack(pos_node)) end
+                end
+            until true
+            if __brk_29 then break end
+        end
+    until true
+    if __brk_28 then break end
+end
+if (not py.truthy(end_nodes)) then
+    current_max_column = self.column_count
+    target_column_number = py.min(current_max_column, 3)
+    target_column = ("column" .. py.str(target_column_number))
+    if py.truthy(((not py.in_(target_column, self.columns)))) then
+        return py.tup(py.float("inf"), {})
+    end
+    target_nodes = py.to_list(py.mcall(py.sub(self.columns, target_column), "values", py.pack()))
+    if (not py.truthy(target_nodes)) then
+        return py.tup(py.float("inf"), {})
+    end
+    distances = (function()
+local __out17 = py.dict()
+    for _, column in ipairs(py.iter_list(py.mcall(self.columns, "values", py.pack()))) do
+        for _, pos_node in ipairs(py.iter_list(py.mcall(column, "values", py.pack()))) do
+            for _, node in ipairs(py.iter_list({pos_node})) do
+                py.setsub(__out17, node, py.float("inf"))
+            end
+        end
+    end
+    return __out17
+end)()
+    py.setsub(distances, start_node, start_node.weight)
+    heap = {}
+    do local _ = py.heappush(heap, py.tup(start_node.weight, py.id(start_node), start_node, {start_node})) end
+    processed = py.set()
+    min_total = py.float("inf")
+    min_path = {}
+    local __brk_30 = false
+    while py.truthy(heap) do
+        local __cont_30 = false
+        repeat
+            do local __u18 = py.heappop(heap)
+            current_total = py.sub(__u18, 0)
+            _ = py.sub(__u18, 1)
+            current_node = py.sub(__u18, 2)
+            current_path = py.sub(__u18, 3)
+            end
+            if py.truthy((py.in_(current_node, processed))) then
+                break
+            end
+            do local _ = py.mcall(processed, "add", py.pack(current_node)) end
+            if py.truthy((py.in_(current_node, target_nodes))) then
+                if py.truthy((py.lt(current_total, min_total))) then
+                    min_total = current_total
+                    min_path = py.mcall(current_path, "copy", py.pack())
+                end
+            end
+            local __brk_31 = false
+            for _, next_node in ipairs(py.iter_list(current_node.next_nodes)) do
+                local __cont_31 = false
+                repeat
+                    if py.truthy((py.in_(next_node, processed))) then
+                        break
+                    end
+                    new_total = py.add(current_total, next_node.weight)
+                    new_path = py.add(current_path, {next_node})
+                    if py.truthy((py.lt(new_total, py.sub(distances, next_node)))) then
+                        py.setsub(distances, next_node, new_total)
+                        do local _ = py.heappush(heap, py.tup(new_total, py.id(next_node), next_node, new_path)) end
+                    end
+                until true
+                if __brk_31 then break end
+            end
+        until true
+        if __brk_30 then break end
+    end
+    return py.ternary(py.truthy(((not py.eq(min_total, py.float("inf"))))), function() return py.tup(min_total, min_path) end, function() return py.tup(py.float("inf"), {}) end)
+end
+distances = (function()
+local __out19 = py.dict()
+    for _, column in ipairs(py.iter_list(py.mcall(self.columns, "values", py.pack()))) do
+        for _, pos_node in ipairs(py.iter_list(py.mcall(column, "values", py.pack()))) do
+            for _, node in ipairs(py.iter_list({pos_node})) do
+                py.setsub(__out19, node, py.float("inf"))
+            end
+        end
+    end
+    return __out19
+end)()
+py.setsub(distances, start_node, start_node.weight)
+heap = {}
+do local _ = py.heappush(heap, py.tup(start_node.weight, py.id(start_node), start_node, {start_node})) end
+processed = py.set()
+local __brk_32 = false
+while py.truthy(heap) do
+    local __cont_32 = false
+    repeat
+        do local __u20 = py.heappop(heap)
+        current_total = py.sub(__u20, 0)
+        _ = py.sub(__u20, 1)
+        current_node = py.sub(__u20, 2)
+        current_path = py.sub(__u20, 3)
+        end
+        if py.truthy((py.in_(current_node, processed))) then
+            break
+        end
+        do local _ = py.mcall(processed, "add", py.pack(current_node)) end
+        if py.truthy((py.in_(current_node, end_nodes))) then
+            return py.tup(current_total, current_path)
+        end
+        local __brk_33 = false
+        for _, next_node in ipairs(py.iter_list(current_node.next_nodes)) do
+            local __cont_33 = false
+            repeat
+                if py.truthy((py.in_(next_node, processed))) then
+                    break
+                end
+                new_total = py.add(current_total, next_node.weight)
+                new_path = py.add(current_path, {next_node})
+                if py.truthy((py.lt(new_total, py.sub(distances, next_node)))) then
+                    py.setsub(distances, next_node, new_total)
+                    do local _ = py.heappush(heap, py.tup(new_total, py.id(next_node), next_node, new_path)) end
+                end
+            until true
+            if __brk_33 then break end
+        end
+    until true
+    if __brk_32 then break end
+end
+return py.tup(py.float("inf"), {})
+end
+RouteGraph.get_path_directions = function(self, path)
+local _, class_list, current_node, current_pos, directions, i, next_node, next_pos, node
+    do
+        local __args_check = py.pack(path)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if path == __a then path = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["path"] ~= nil then path = __kw_tbl["path"] end
+        end
+    end
+directions = {}
+class_list = (function()
+local __out21 = {}
+    for _, node in ipairs(py.iter_list(path)) do
+        __out21[#__out21 + 1] = node.node_class
+    end
+    return __out21
+end)()
+if py.truthy((py.lt(py.len(path), 2))) then
+    return py.tup(directions, class_list)
+end
+local __brk_34 = false
+do local __st, __sp = 0, py.minus(py.len(path), 1); local __step = 1
+    for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_34 = false
+        repeat
+            current_node = py.sub(path, i)
+            next_node = py.sub(path, py.add(i, 1))
+            do local __u22 = py.mcall(self, "get_node_column_info", py.pack(current_node))
+            _ = py.sub(__u22, 0)
+            _ = py.sub(__u22, 1)
+            current_pos = py.sub(__u22, 2)
+            end
+            do local __u23 = py.mcall(self, "get_node_column_info", py.pack(next_node))
+            _ = py.sub(__u23, 0)
+            _ = py.sub(__u23, 1)
+            next_pos = py.sub(__u23, 2)
+            end
+            if py.truthy((py.gt(next_pos.value, current_pos.value))) then
+                do local _ = py.mcall(directions, "append", py.pack("U")) end
+            elseif py.truthy((py.lt(next_pos.value, current_pos.value))) then
+                do local _ = py.mcall(directions, "append", py.pack("D")) end
+            else
+                do local _ = py.mcall(directions, "append", py.pack("M")) end
+            end
+        until true
+        if __brk_34 then break end
+    end
+end
+return py.tup(directions, class_list)
+end
+M["ROAD_COLUMN_GAP"] = ROAD_COLUMN_GAP
+M["ROAD_ROW_GAP"] = ROAD_ROW_GAP
+M["MirrorMap"] = MirrorMap
+M["get_node_weight"] = get_node_weight
+M["_keyboard_enter_succeeded"] = _keyboard_enter_succeeded
+M["search_road_simple_keyboard"] = search_road_simple_keyboard
+M["search_road_default_distance"] = search_road_default_distance
+M["search_road_farthest_distance"] = search_road_farthest_distance
+M["search_road_from_road_map"] = search_road_from_road_map
+M["_get_ort_session"] = _get_ort_session
+M["identify_nodes"] = identify_nodes
+M["identify_road"] = identify_road
+M["_position_from_y"] = _position_from_y
+M["divide_the_area_by_y"] = divide_the_area_by_y
+M["divide_the_area_by_x"] = divide_the_area_by_x
+M["all_node_weight"] = all_node_weight
+M["DEFAULT_WEIGHT"] = DEFAULT_WEIGHT
+M["Row"] = Row
+M["Node"] = Node
+M["RouteGraph"] = RouteGraph
+py.register("search_road", M)
+rawset(_G.__AALC_MODS, "search_road", M)
+return M
+end
+
+__mods["shared.select_theme_pack"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.select_theme_pack"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (select_theme_pack)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local monotonic = function() return Auto.now_s() end
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+local _drag_select_pack, get_theme_pack_difficulty, switch_theme_pack_difficulty, select_theme_pack
+_drag_select_pack = function(pack, timeout, interval)
+local confirmed_frames, deadline, packs, screenshot, selected
+    do
+        local __args_check = py.pack(pack, timeout, interval)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if pack == __a then pack = nil end
+                if timeout == __a then timeout = nil end
+                if interval == __a then interval = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["pack"] ~= nil then pack = __kw_tbl["pack"] end
+            if __kw_tbl["timeout"] ~= nil then timeout = __kw_tbl["timeout"] end
+            if __kw_tbl["interval"] ~= nil then interval = __kw_tbl["interval"] end
+        end
+    end
+    if timeout == nil then timeout = 6.0 end
+    if interval == nil then interval = 0.5 end
+do local _ = Auto.mouse_drag_down({ py.sub(pack, 0), py.sub(pack, 1) }, {  }) end
+deadline = py.add(monotonic(), timeout)
+confirmed_frames = 0
+local __brk_1 = false
+while py.truthy((py.lt(monotonic(), deadline))) do
+    local __cont_1 = false
+    repeat
+        screenshot = Auto.take_screenshot({  }, { interval = interval })
+        if py.truthy((py.ge(monotonic(), deadline))) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(((screenshot == nil))) then
+            confirmed_frames = 0
+        else
+            packs = Auto.find_element({ "mirror/theme_pack/theme_pack_features.png" }, { find_type = "image_with_multiple_targets" })
+            selected = py.and_(py.and_((not py.truthy(packs)), function() return (not py.truthy(Auto.find_element({ "mirror/theme_pack/feature_theme_pack_assets.png" }, {  }))) end), function() return py.or_(py.or_(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  }), function() return Auto.find_element({ "mirror/road_in_mir/event_effect_button.png" }, { threshold = 0.75 }) end), function() return Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  }) end) end)
+            confirmed_frames = py.ternary(py.truthy(selected), function() return py.add(confirmed_frames, 1) end, function() return 0 end)
+            if py.truthy((py.ge(confirmed_frames, 3))) then
+                return true
+            end
+        end
+        do local _ = Auto.sleep(py.min(interval, py.max(0, py.minus(deadline, monotonic())))) end
+    until true
+    if __brk_1 then break end
+end
+do local _ = py.log_level("info", "未能确认卡包选择成功，重试", nil) end
+return false
+end
+get_theme_pack_difficulty = function()
+if py.truthy(Auto.find_element({ "mirror/theme_pack/normal_assets.png" }, { take_screenshot = true })) then
+    return "normal"
+end
+if py.truthy(Auto.find_element({ "mirror/theme_pack/hard_assets.png" }, {  })) then
+    return "hard"
+end
+end
+switch_theme_pack_difficulty = function(hard_mode)
+local current, switched, target
+    do
+        local __args_check = py.pack(hard_mode)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+        end
+    end
+    if hard_mode == nil then hard_mode = false end
+target = py.ternary(py.truthy(hard_mode), function() return "hard" end, function() return "normal" end)
+current = get_theme_pack_difficulty()
+if py.truthy(((current == nil))) then
+    do local _ = py.log_level("info", "无法确认当前镜牢主题包难度，继续选择主题包", nil) end
+    return
+end
+if py.truthy((py.eq(current, target))) then
+    return
+end
+if (not py.truthy(Auto.click_element({ ("mirror/theme_pack/" .. py.str(current) .. "_assets.png") }, {  }))) then
+    do local _ = py.log_level("info", "无法确认当前镜牢主题包难度，继续选择主题包", nil) end
+    return
+end
+do local _ = Auto.sleep(2) end
+switched = get_theme_pack_difficulty()
+do local _ = py.log_level("info", ("镜牢主题包难度切换" .. py.str(py.ternary(py.truthy((py.eq(switched, target))), function() return "成功" end, function() return "失败" end)) .. ": " .. py.str(current) .. " -> " .. py.str(switched)), nil) end
+end
+select_theme_pack = function(hard_mode, floor, team_num, use_custom_theme_pack_weight)
+local all_theme_pack, bottom_right, crop, loop_count, max_index, max_weight, msg, pack, pack_name, refresh_times, result, scale, theme_pack_list_en, theme_pack_list_zh, theme_pack_name, theme_pack_weight, top_left, unknown_weight, weight_list
+    do
+        local __args_check = py.pack(hard_mode, floor, team_num, use_custom_theme_pack_weight)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
+                if floor == __a then floor = nil end
+                if team_num == __a then team_num = nil end
+                if use_custom_theme_pack_weight == __a then use_custom_theme_pack_weight = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
+            if __kw_tbl["use_custom_theme_pack_weight"] ~= nil then use_custom_theme_pack_weight = __kw_tbl["use_custom_theme_pack_weight"] end
+        end
+    end
+    if hard_mode == nil then hard_mode = false end
+    if floor == nil then floor = nil end
+    if team_num == nil then team_num = nil end
+    if use_custom_theme_pack_weight == nil then use_custom_theme_pack_weight = false end
+loop_count = 30
+Auto.set_model("clam")
+scale = (py.num(cfg.set_win_size) / py.num(1080))
+if py.truthy((py.eq(Auto.get_language(), "zh_cn"))) then
+    theme_pack_list_zh = py.mcall(theme_list, 'get_effective_theme_pack_list', py.pack(hard_mode, "zh_cn", team_num, use_custom_theme_pack_weight), nil)
+    theme_pack_list_en = (function() local __d1 = py.dict(); return __d1 end)()
+elseif py.truthy((py.eq(Auto.get_language(), "en"))) then
+    theme_pack_list_zh = (function() local __d2 = py.dict(); return __d2 end)()
+    theme_pack_list_en = py.mcall(theme_list, 'get_effective_theme_pack_list', py.pack(hard_mode, "en", team_num, use_custom_theme_pack_weight), nil)
+else
+    theme_pack_list_zh = py.mcall(theme_list, 'get_effective_theme_pack_list', py.pack(hard_mode, "zh_cn", team_num, use_custom_theme_pack_weight), nil)
+    theme_pack_list_en = py.mcall(theme_list, 'get_effective_theme_pack_list', py.pack(hard_mode, "en", team_num, use_custom_theme_pack_weight), nil)
+end
+unknown_weight = py.int(py.mcall(theme_pack_list_zh, "get", py.pack("未知", py.mcall(theme_pack_list_en, "get", py.pack("unknown", (-py.num(5)))))))
+refresh_times = 3
+if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, { take_screenshot = true })) then
+    return
+end
+local __brk_2 = false
+while py.truthy(true) do
+    local __cont_2 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                if (py.truthy((py.eq(floor, 5))) and py.truthy(cfg.select_event_pack)) then
+                    if py.truthy((function() all_theme_pack = Auto.find_element({ "mirror/theme_pack/theme_pack_features.png" }, { find_type = "image_with_multiple_targets" }); return all_theme_pack end)()) then
+                        do local _ = py.mcall(all_theme_pack, "sort", py.pack(), { __py_kw = true, key = (function(pos) return py.tup(py.sub(pos, 0), py.sub(pos, 1)) end) }) end
+                        do local _ = py.log_level("debug", ("选择卡包: " .. py.str(py.sub(all_theme_pack, 0))), nil) end
+                        if (not py.truthy(_drag_select_pack(py.sub(all_theme_pack, 0)))) then
+                            __brk_2 = true
+                            return py.__make_brk()
+                        end
+                        msg = "此次主题包选择了最左边的（活动）卡包"
+                        do local _ = py.log_level("info", msg, nil) end
+                        return py.__make_ret(nil)
+                    end
+                end
+                weight_list = {}
+                pack_name = {}
+                if py.truthy((function() all_theme_pack = Auto.find_element({ "mirror/theme_pack/theme_pack_features.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true }); return all_theme_pack end)()) then
+                    if (py.truthy((py.eq(floor, 5))) and py.truthy(cfg.skip_event_pack)) then
+                        do local _ = py.mcall(all_theme_pack, "sort", py.pack(), { __py_kw = true, key = (function(pos) return py.tup(py.sub(pos, 0), py.sub(pos, 1)) end) }) end
+                        do local _ = py.mcall(all_theme_pack, "pop", py.pack(0)) end
+                    end
+                    local __brk_3 = false
+                    for _, pack in ipairs(py.iter_list(all_theme_pack)) do
+                        local __cont_3 = false
+                        repeat
+                            top_left = py.tup(py.max(py.minus(py.sub(pack, 0), py.mul(210, scale)), 0), py.max(py.minus(py.sub(pack, 1), py.mul(60, scale)), 0))
+                            bottom_right = py.tup(py.min(py.add(py.sub(pack, 0), py.mul(60, scale)), (py.num(py.mul(cfg.set_win_size, 16)) / py.num(9))), py.min(py.add(py.sub(pack, 1), py.mul(390, scale)), cfg.set_win_size))
+                            crop = py.tup(py.sub(top_left, 0), py.sub(top_left, 1), py.sub(bottom_right, 0), py.sub(bottom_right, 1))
+                            result = Auto.find_language_text({ theme_pack_list_zh, theme_pack_list_en, crop }, {  })
+                            if py.truthy(py.isinstance(result, "TextMatchResult")) then
+                                theme_pack_weight = result.value
+                                theme_pack_name = result.text
+                            else
+                                theme_pack_weight = unknown_weight
+                                theme_pack_name = "unknown"
+                            end
+                            do local _ = py.mcall(weight_list, "append", py.pack(theme_pack_weight)) end
+                            do local _ = py.mcall(pack_name, "append", py.pack(theme_pack_name)) end
+                        until true
+                        if __brk_3 then break end
+                    end
+                    max_weight = py.max(weight_list)
+                    do local _ = py.log_level("debug", ("当前主题包权重列表：" .. py.str(py.to_list(py.zip(pack_name, weight_list)))), nil) end
+                    if py.truthy((py.ge(max_weight, py.int(theme_list.preferred_thresholds)))) then
+                        max_index = py.mcall(weight_list, "index", py.pack(max_weight))
+                        pack = py.sub(all_theme_pack, max_index)
+                        do local _ = py.log_level("debug", ("选择卡包: " .. py.str(pack)), nil) end
+                        if (not py.truthy(_drag_select_pack(pack))) then
+                            __brk_2 = true
+                            return py.__make_brk()
+                        end
+                        msg = ("此次选择卡包关键词：" .. py.str(py.sub(pack_name, max_index)))
+                        do local _ = py.log_level("info", msg, nil) end
+                        return py.__make_ret(nil)
+                    end
+                end
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if true then
+                    local e = tostring(__err)
+                    do local _ = py.log_level("error", ("识别主题包出错:" .. py.str(e)), nil) end
+                    break
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return __ret_val
+            end
+            if __is_brk then __brk_2 = true; break end
+            if __is_cont then break end
+        end
+        if (py.truthy((py.ge(refresh_times, 0))) and py.truthy(Auto.click_element({ "mirror/theme_pack/refresh_assets.png" }, {  }))) then
+            refresh_times = py.minus(refresh_times, 1)
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if (py.truthy((py.ge(refresh_times, 0))) and py.truthy((py.lt(loop_count, 15)))) then
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+        end
+        if py.truthy((py.le(refresh_times, 0))) then
+            do
+                local __ret_val = nil
+                local __ok, __err = pcall(function()
+                    max_weight = py.max(weight_list)
+                    max_index = py.mcall(weight_list, "index", py.pack(max_weight))
+                    pack = py.sub(all_theme_pack, max_index)
+                    do local _ = py.log_level("debug", ("选择卡包: " .. py.str(pack)), nil) end
+                    if (not py.truthy(_drag_select_pack(pack))) then
+                        __brk_2 = true
+                        return py.__make_brk()
+                    end
+                    do local _ = py.log_level("debug", "无匹配最低阈值的主题包，选择最高权重主题包", nil) end
+                    msg = ("无匹配最低阈值的主题包，选择最高权重主题包\n此次选择卡包关键词：" .. py.str(py.sub(pack_name, max_index)))
+                    do local _ = py.log_level("info", msg, nil) end
+                    return py.__make_ret(nil)
+                end)
+                local __is_ret = false
+                local __is_brk = false
+                local __is_cont = false
+                if type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                end
+                if not __ok and type(__err) == 'table' and __err.__pyflow then
+                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                    end
+                end
+                if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                    if py.is_cancel_err(__err) then error(__err, 0) end
+                    if true then
+                        local e = tostring(__err)
+                        do local _ = py.log_level("error", ("选择主题包出错:" .. py.str(e) .. ",尝试回到初始界面"), nil) end
+                        do local _ = __req_mod_back_init_menu.back_init_menu() end
+                        __brk_2 = true
+                        break
+                    else
+                        error(__err, 0)
+                    end
+                end
+                if __is_ret then
+                        return __ret_val
+                end
+                if __is_brk then __brk_2 = true; break end
+                if __is_cont then break end
+            end
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法选取主题包,尝试回到初始界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            __brk_2 = true
+            break
+        end
+    until true
+    if __brk_2 then break end
+end
+do local _ = py.log_level("error", "无法选取主题包,尝试回到初始界面", nil) end
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+end
+M["_drag_select_pack"] = _drag_select_pack
+M["get_theme_pack_difficulty"] = get_theme_pack_difficulty
+M["switch_theme_pack_difficulty"] = switch_theme_pack_difficulty
+M["select_theme_pack"] = select_theme_pack
+py.register("select_theme_pack", M)
+rawset(_G.__AALC_MODS, "select_theme_pack", M)
+return M
+end
+
+__mods["shared.mirror"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.mirror"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (mirror)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local InputAttributeError = "InputAttributeError"
+local backMainWinError = "backMainWinError"
+local cannotOperateGameError = "cannotOperateGameError"
+local unableToFindTeamError = "unableToFindTeamError"
+local all_systems = py_const.all_systems
+local observe_system = py_const.observe_system
+local start_gift = py_const.start_gift
+local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_battle = require("battle")
+py.register("battle", __req_mod_battle)
+local __req_mod_event_handling = require("event_handling")
+py.register("event_handling", __req_mod_event_handling)
+local __req_mod_get_floor = require("get_floor")
+py.register("get_floor", __req_mod_get_floor)
+local __req_mod_in_shop = require("in_shop")
+py.register("in_shop", __req_mod_in_shop)
+local __req_mod_make_enkephalin_module = require("make_enkephalin_module")
+py.register("make_enkephalin_module", __req_mod_make_enkephalin_module)
+local __req_mod_retry = require("retry")
+py.register("retry", __req_mod_retry)
+local __req_mod_reward_card = require("reward_card")
+py.register("reward_card", __req_mod_reward_card)
+local __req_mod_search_road = require("search_road")
+py.register("search_road", __req_mod_search_road)
+local __req_mod_select_theme_pack = require("select_theme_pack")
+py.register("select_theme_pack", __req_mod_select_theme_pack)
+local __req_mod_team_formation = require("team_formation")
+py.register("team_formation", __req_mod_team_formation)
+local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+local make_enkephalin_module = py.lazy('make_enkephalin_module', 'make_enkephalin_module')
+local retry = py.lazy('retry', 'retry')
+local battle = py.lazy_singleton("battle", "battle")
+local DefenseForSoloState = __req_mod_battle.DefenseForSoloState
+local event_handling = py.lazy_singleton("event_handling", "event_handling")
+local get_floor = py.lazy('get_floor', 'get_floor')
+local Shop = __req_mod_in_shop.Shop
+local get_reward_card = py.lazy('reward_card', 'get_reward_card')
+local MirrorMap = __req_mod_search_road.MirrorMap
+local search_road_default_distance = py.lazy('search_road', 'search_road_default_distance')
+local search_road_farthest_distance = py.lazy('search_road', 'search_road_farthest_distance')
+local search_road_simple_keyboard = py.lazy('search_road', 'search_road_simple_keyboard')
+local select_theme_pack = py.lazy('select_theme_pack', 'select_theme_pack')
+local switch_theme_pack_difficulty = py.lazy('select_theme_pack', 'switch_theme_pack_difficulty')
+local check_team = py.lazy('team_formation', 'check_team')
+local load_team_code_in_game = py.lazy('team_formation', 'load_team_code_in_game')
+local select_battle_team = py.lazy('team_formation', 'select_battle_team')
+local team_formation = py.lazy('team_formation', 'team_formation')
+local to_log_with_time, Mirror
+to_log_with_time = function(msg, elapsed_time)
+local hours, minutes, remainder, seconds, time_string
+    do
+        local __args_check = py.pack(msg, elapsed_time)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if msg == __a then msg = nil end
+                if elapsed_time == __a then elapsed_time = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["msg"] ~= nil then msg = __kw_tbl["msg"] end
+            if __kw_tbl["elapsed_time"] ~= nil then elapsed_time = __kw_tbl["elapsed_time"] end
+        end
+    end
+do local __u1 = py.divmod(elapsed_time, 3600)
+hours = py.sub(__u1, 0)
+remainder = py.sub(__u1, 1)
+end
+do local __u2 = py.divmod(remainder, 60)
+minutes = py.sub(__u2, 0)
+seconds = py.sub(__u2, 1)
+end
+time_string = (py.strfmt("02", py.int(hours)) .. ":" .. py.strfmt("02", py.int(minutes)) .. ":" .. py.strfmt("02", py.int(seconds)))
+do local _ = py.log_level("info", (py.str(msg) .. " 总耗时:" .. py.str(time_string)), nil) end
+end
+Mirror = {}
+Mirror.__name = "Mirror"
+Mirror.__mt = { __index = Mirror, __cls = true, __cls_table = Mirror, __cls_name = "Mirror" }
+Mirror.new = function(...)
+    local self_obj = setmetatable({}, { __index = Mirror, __cls = true, __cls_table = Mirror, __cls_name = "Mirror" })
+    local __r = self_obj:__init__(...)
+    if __r ~= nil then return __r end
+    return self_obj
+end
+setmetatable(Mirror, { __call = function(cls, ...) return cls.new(...) end })
+Mirror.__init__ = function(self, team_setting, team_num)
+    do
+        local __args_check = py.pack(team_setting, team_num)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
+                if team_num == __a then team_num = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
+        end
+    end
+team_setting = py.mcall(team_setting, "model_copy", py.pack(), { __py_kw = true, deep = true })
+self.logger = log
+self.team_order = team_num
+self.sinner_team = team_setting.sinner_order
+self.team_number = team_setting.team_number
+self.shop = __req_mod_in_shop.Shop(team_setting)
+self.system = py.sub(py_const.all_systems, team_setting.team_system)
+self.avoid_skill_3 = team_setting.avoid_skill_3
+self.prioritize_skill_3 = team_setting.prioritize_skill_3
+self.opening_bonus = team_setting.opening_bonus
+self.use_starlight = team_setting.use_starlight
+self.reward_cards = team_setting.reward_cards
+self.reward_cards_select = team_setting.reward_cards_select
+self.opening_items = team_setting.opening_items
+self.opening_items_select = team_setting.opening_items_select
+self.opening_items_system = team_setting.opening_items_system
+self.re_formation_each_floor = team_setting.re_formation_each_floor
+self.normal_to_hard_floor = team_setting.normal_to_hard_floor
+self.second_system = team_setting.second_system
+self.second_system_select = team_setting.second_system_select
+self.second_system_setting = team_setting.second_system_setting
+self.observe_ego_gift = team_setting.observe_ego_gift
+self.observe_ego_gift_selected = team_setting.observe_ego_gift_selected
+self.defense_first_round = team_setting.defense_first_round
+self.defense_for_solo = team_setting.defense_for_solo
+self.defense_for_solo_turns = team_setting.defense_for_solo_turns
+self.defense_for_solo_state = py.ternary(py.truthy(self.defense_for_solo), function() return __req_mod_battle.DefenseForSoloState(self.defense_for_solo_turns) end, function() return nil end)
+self.solo_formation_attempts = 0
+self.start_time = Auto.now_s()
+self.first_battle = true
+self.claim_chain = false
+self.claim_chain_steps = 0
+self.hard_mode = cfg.hard_mirror
+self.hard_reward_eligible = self.hard_mode
+self.use_custom_theme_pack_weight = team_setting.use_custom_theme_pack_weight
+self.find_road_total_time = 0
+self.battle_total_time = 0
+self.shop_total_time = 0
+self.event_total_time = 0
+self.event_times = 0
+self.floor = 0
+self.theme_pack_timing_start_count = 0
+self.current_floor_start_time = nil
+self.current_floor_time_complete = false
+self.floor_detect_failed = false
+self.LOOP_COUNT = 250
+self.mirror_map = py.call_kw(__req_mod_search_road.MirrorMap, {  }, { __py_kw = true, hard_mode = self.hard_mode })
+self.pass_coins = nil
+self.bequest_from_the_previous_game = false
+end
+Mirror._time_call = function(self, fn, ...)
+    local t0 = Auto.now_s()
+    local args = { ... }
+    local kw = nil
+    if #args > 0 and type(args[#args]) == 'table' and args[#args].__py_kw then kw = table.remove(args) end
+    local r = py.call_fn_kw(fn, py.pack(unpack(args)), kw)
+    return py.tup(r, Auto.now_s() - t0)
+end
+Mirror._log_floor_time = function(self, end_time, floor)
+local msg
+    do
+        local __args_check = py.pack(end_time, floor)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if end_time == __a then end_time = nil end
+                if floor == __a then floor = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["end_time"] ~= nil then end_time = __kw_tbl["end_time"] end
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+        end
+    end
+if py.truthy(((self.current_floor_start_time == nil))) then
+    return
+end
+msg = py.ternary(py.truthy((py.gt(floor, 0))), function() return ("第" .. py.str(floor) .. "层") end, function() return "楼层未知" end)
+if (not py.truthy(self.current_floor_time_complete)) then
+    msg = py.add(msg, "，计时不完整")
+end
+do local _ = to_log_with_time(msg, py.minus(end_time, self.current_floor_start_time)) end
+end
+Mirror._fight = function(self)
+local _, elapsed
+self.solo_formation_attempts = 0
+do local __u3 = py.mcall(self, "_time_call", py.pack(py.bind_method(py.get_mod("battle").battle, "fight")), { __py_kw = true, avoid_skill_3 = self.avoid_skill_3, prioritize_skill_3 = self.prioritize_skill_3, defense_first_round = self.defense_first_round, defense_for_solo_state = self.defense_for_solo_state })
+_ = py.sub(__u3, 0)
+elapsed = py.sub(__u3, 1)
+end
+self.battle_total_time = py.add(self.battle_total_time, elapsed)
+end
+Mirror._enter_hard_mode_if_needed = function(self)
+if (py.truthy((py.gt(self.normal_to_hard_floor, 0))) and py.truthy((py.ge(self.floor, self.normal_to_hard_floor)))) then
+    self.hard_mode = true
+    self.mirror_map.hard_mode = true
+    if py.truthy((py.eq(self.floor, 1))) then
+        self.hard_reward_eligible = true
+    end
+end
+end
+Mirror.road_to_mir = function(self)
+local back_button, infinity_bbox, loop_count
+loop_count = 30
+Auto.set_model("clam")
+self.first_battle = true
+local __brk_1 = false
+while py.truthy(true) do
+    local __cont_1 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if py.truthy(py.mcall(self, "claim_pending_rewards", py.pack())) then
+            loop_count = py.minus(loop_count, 1)
+            break
+        end
+        if py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", threshold = 0.9 })) then
+            if py.truthy((function() back_button = Auto.find_element({ "home/back_assets.png" }, { model = "normal" }); return back_button end)()) then
+                do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+            elseif py.truthy((function() back_button = Auto.find_element({ "home/back2_assets.png" }, { model = "normal" }); return back_button end)()) then
+                do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+            end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/claim_reward/clear_assets.png" }, {  })) then
+            self.bequest_from_the_previous_game = true
+            return true
+        end
+        if py.truthy(Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if (py.truthy(Auto.find_element({ "event/skip_assets.png" }, {  })) or py.truthy(Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  }))) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/resume_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/enter_mirror_assets.png" }, { threshold = 0.78 })) then
+            __brk_1 = true
+            break
+        end
+        infinity_bbox = Auto.get_bbox("mirror/road_to_mir/infinity_mirror_bbox.png")
+        infinity_bbox = py.tup(py.minus(py.sub(infinity_bbox, 2), 70), py.sub(infinity_bbox, 1), py.add(py.sub(infinity_bbox, 2), 100), py.sub(infinity_bbox, 3))
+        if (not py.truthy(Auto.find_text_element({ {"off", "ff", "of"}, infinity_bbox }, {  }))) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/infinity_mirror_enter_assets.png" }, { take_screenshot = true }) end
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/enter_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/mirror_dungeons_assets.png" }, {  })) then
+            break
+        end
+        if (py.truthy(Auto.find_element({ "home/inferno_bus_assets.png" }, {  })) and (not py.truthy(Auto.find_element({ "home/mirror_dungeons_assets.png" }, {  })))) then
+            do local _ = Auto.sleep(1) end
+            if (not py.truthy(Auto.find_element({ "home/mirror_dungeons_assets.png" }, {  }))) then
+                do local _ = Auto.click_element({ "home/window_assets.png" }, {  }) end
+                break
+            end
+        end
+        if (py.truthy(Auto.find_element({ "base/renew_confirm_assets.png" }, { model = "clam" })) and py.truthy(Auto.find_element({ "home/drive_assets.png" }, { model = "normal" }))) then
+            do local _ = Auto.click_element({ "base/renew_confirm_assets.png" }, {  }) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/drive_assets.png" }, { model = "normal" })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_to_mir/select_team_stars_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_to_mir/dreaming_star/coins_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/theme_pack/feature_theme_pack_assets.png" }, {  })) then
+            __brk_1 = true
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法进入镜牢,尝试回到初始界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            __brk_1 = true
+            break
+        end
+    until true
+    if __brk_1 then break end
+end
+end
+Mirror.claim_pending_rewards = function(self)
+    if py.truthy(cfg.save_rewards) then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        return false
+    end
+    local in_lobby = py.truthy(Auto.find_language_text({ { "西西弗之镜", "探索状态" }, { "mirror dungeon" } }, {  }))
+    local pending_entry = Auto.find_language_text({ { "待领取奖励", "待领取" }, { "pending reward" } }, {  })
+    if py.truthy(pending_entry) then
+        if self.claim_chain_steps >= 15 then
+            self.claim_chain = false
+            self.claim_chain_steps = 0
+            do local _ = py.log_level("warn", "镜牢大厅：待领取奖励处理超过最大步数，放弃本次链式领取", nil) end
+            return false
+        end
+        self.claim_chain = true
+        self.claim_chain_steps = self.claim_chain_steps + 1
+        do local _ = Auto.mouse_click({ py.sub(pending_entry, 0), py.sub(pending_entry, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：发现待领取奖励，点击领取入口", nil) end
+        return true
+    end
+    if (not py.truthy(self.claim_chain)) then
+        return false
+    end
+    if self.claim_chain_steps >= 15 then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("warn", "镜牢大厅：待领取奖励链超过15步，终止", nil) end
+        return false
+    end
+    self.claim_chain_steps = self.claim_chain_steps + 1
+    local rewards_title = Auto.find_language_text({ { "探索结束奖励", "获得奖励", "每周加成", "等级提升", "通行证" }, { "rewards acquired", "exploration end reward", "battle pass" } }, {  })
+    if py.truthy(rewards_title) then
+        if py.truthy(cfg.no_weekly_bonuses) then
+            local no_bonus = Auto.find_language_text({ { "不领取", "跳过加成", "不消耗" }, { "do not claim", "skip bonus" } }, {  })
+            if py.truthy(no_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(no_bonus, 0), py.sub(no_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        elseif py.truthy(self.hard_mode) and py.truthy(cfg.hard_mirror_single_bonuses) then
+            local single_bonus = Auto.find_language_text({ { "普通加成", "单倍加成", "领取一次" }, { "normal bonus", "single bonus" } }, {  })
+            if py.truthy(single_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(single_bonus, 0), py.sub(single_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        end
+    end
+    local claim_button = py.truthy(rewards_title) and Auto.find_language_text({ "领取", "claim" }, {  }) or false
+    if py.truthy(claim_button) then
+        do local _ = Auto.mouse_click({ py.sub(claim_button, 0), py.sub(claim_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击领取探索结束奖励", nil) end
+        return true
+    end
+    local confirm_button = py.truthy(rewards_title) and Auto.find_language_text({ "确认", "confirm" }, {  }) or false
+    if py.truthy(confirm_button) then
+        do local _ = Auto.mouse_click({ py.sub(confirm_button, 0), py.sub(confirm_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：确认奖励弹窗", nil) end
+        return true
+    end
+    if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, {  })) then
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击奖励确认按钮", nil) end
+        return true
+    end
+    local skip_button = py.truthy(rewards_title) and Auto.find_language_text({ "跳过", "skip" }, {  }) or false
+    if py.truthy(skip_button) then
+        do local _ = Auto.mouse_click({ py.sub(skip_button, 0), py.sub(skip_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：跳过奖励升级提示", nil) end
+        return true
+    end
+    if in_lobby then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("info", "镜牢大厅：待领取奖励已处理完毕", nil) end
+    end
+    return false
+end
+Mirror.run = function(self)
+local _, back_button, back_menu_count, bonuses, claim_rewards_bbox, coins_bbox, coins_pos, complete_mirror_bbox, continue_mirror, elapsed, elapsed_time, end_time, failed, i, main_loop_count, msg, new_floor, now, ocr_result, pos
+local position, preparing, previous_floor, result, run_start_time, sc, scale, team, team_history, team_total_battle_count, team_total_battle_time_hard, team_total_battle_time_normal, theme_pack_active, to_window_position, turn_bbox, turn_ocr_result, calculate_time
+run_start_time = Auto.now_s()
+if (py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) or py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) then
+    do local _ = Auto.sleep(0.5) end
+    do local _ = __req_mod_make_enkephalin_module.make_enkephalin_module() end
+end
+main_loop_count = self.LOOP_COUNT
+back_menu_count = 0
+theme_pack_active = false
+preparing = false
+self.observe_bbox = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/observe_bbox.png")
+local __brk_2 = false
+while py.truthy(true) do
+    local __cont_2 = false
+    repeat
+        if py.truthy((py.ge(main_loop_count, 50))) then
+            Auto.set_model("clam")
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        do local _ = __req_mod_retry.retry() end
+        if (py.truthy(cfg.floor_3_exit) and py.truthy((py.ge(self.floor, 4)))) then
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" }, {  })) then
+                __brk_2 = true
+                break
+            end
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/forfeit_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/setting_assets.png" }, {  })) then
+                break
+            end
+        end
+        if py.truthy(Auto.find_element({ "mirror/claim_reward/battle_statistics_assets.png" }, {  })) then
+            if py.truthy(((Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  }) == false))) then
+                claim_rewards_bbox = Auto.get_bbox("mirror/claim_reward/claim_rewards_assets.png")
+                do local _ = Auto.mouse_click({ (py.num(py.add(py.sub(claim_rewards_bbox, 0), py.sub(claim_rewards_bbox, 2))) / py.num(2)), (py.num(py.add(py.sub(claim_rewards_bbox, 1), py.sub(claim_rewards_bbox, 3))) / py.num(2)) }, {  }) end
+            end
+            __brk_2 = true
+            break
+        end
+        if (py.truthy(Auto.find_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) and py.truthy(Auto.find_element({ "mirror/claim_reward/complete_mirror_100%_assets.png" }, {  }))) then
+            __brk_2 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { threshold = 0.9, model = "clam" })) then
+            __brk_2 = true
+            break
+        end
+        if py.truthy(preparing) then
+            if py.truthy(Auto.find_element({ "mirror/claim_reward/clear_assets.png" }, {  })) then
+                __brk_2 = true
+                break
+            end
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/mirror_failed_confirm_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) then
+                do local _ = Auto.sleep(1) end
+                break
+            end
+        end
+        if py.truthy((function() to_window_position = Auto.find_element({ "mirror/road_in_mir/to_window_assets.png" }, { threshold = 0.75 }); return to_window_position end)()) then
+            do local _ = Auto.mouse_click({ py.minus(py.sub(to_window_position, 0), (py.num(py.mul(200, cfg.set_win_size)) / py.num(1440))), py.sub(to_window_position, 1) }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/theme_pack/feature_theme_pack_assets.png" }, {  })) then
+            new_floor = py.or_((not py.truthy(theme_pack_active)), function() return preparing end)
+            if py.truthy(new_floor) then
+                do local _ = Auto.sleep(2) end
+                previous_floor = self.floor
+                self.floor = __req_mod_get_floor.get_floor(self.floor, "mirror/theme_pack/theme_pack_setting_assets.png")
+                self.floor_detect_failed = (py.eq(self.floor, 0))
+                do local _ = py.mcall(self.mirror_map, "refresh_floor", py.pack(self.floor), { __py_kw = true, reset = true }) end
+                if py.truthy((py.gt(self.floor, 0))) then
+                    do local _ = py.mcall(self, "_enter_hard_mode_if_needed", py.pack()) end
+                    do local _ = __req_mod_select_theme_pack.switch_theme_pack_difficulty(self.hard_mode) end
+                end
+            end
+            do local _ = __req_mod_select_theme_pack.select_theme_pack(self.hard_mode, self.floor, self.team_order, self.use_custom_theme_pack_weight) end
+            if py.truthy(self.re_formation_each_floor) then
+                self.first_battle = true
+            end
+            if py.truthy(new_floor) then
+                now = Auto.now_s()
+                do local _ = py.mcall(self, "_log_floor_time", py.pack(now, previous_floor)) end
+                self.current_floor_start_time = now
+                self.current_floor_time_complete = true
+                self.theme_pack_timing_start_count = py.add(self.theme_pack_timing_start_count, 1)
+                theme_pack_active = true
+                preparing = false
+                main_loop_count = py.add(main_loop_count, 50)
+            end
+            break
+        end
+        if (py.truthy(((self.current_floor_start_time == nil))) and (not py.truthy(preparing))) then
+            self.current_floor_start_time = run_start_time
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/event_effect_button.png" }, { threshold = 0.75 })) then
+            do local _ = Auto.click_element({ "mirror/road_in_mir/select_event_effect_confirm.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            theme_pack_active = false
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            local __brk_3 = false
+            while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                local __cont_3 = false
+                repeat
+                    break
+                until true
+                if __brk_3 then break end
+            end
+            if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  })) then
+                break
+            end
+            if py.truthy(Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, { model = "normal" })) then
+                break
+            end
+            if (py.truthy(Auto.find_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) and py.truthy(Auto.find_element({ "mirror/claim_reward/complete_mirror_100%_assets.png" }, {  }))) then
+                __brk_2 = true
+                break
+            end
+            do local _ = __req_mod_retry.retry() end
+            if (py.truthy((py.eq(self.floor, 0))) and (not py.truthy(self.floor_detect_failed))) then
+                self.floor = __req_mod_get_floor.get_floor(self.floor)
+                self.floor_detect_failed = (py.eq(self.floor, 0))
+                do local _ = py.mcall(self.mirror_map, "refresh_floor", py.pack(self.floor)) end
+            end
+            if (py.truthy(cfg.floor_3_exit) and py.truthy((py.ge(self.floor, 4)))) then
+                break
+            end
+            local __brk_4 = false
+            while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                local __cont_4 = false
+                repeat
+                    break
+                until true
+                if __brk_4 then break end
+            end
+            if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+                do local __u4 = py.mcall(self, "_time_call", py.pack(py.bind_method(self, "search_road")))
+                _ = py.sub(__u4, 0)
+                elapsed = py.sub(__u4, 1)
+                end
+                self.find_road_total_time = py.add(self.find_road_total_time, elapsed)
+            end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_to_mir/select_team_stars_assets.png" }, {  })) then
+            preparing = true
+            self.current_floor_start_time = nil
+            do local _ = py.mcall(self, "select_mirror_team", py.pack()) end
+            break
+        end
+        if py.truthy(py.get_mod("battle").battle:reached_defeat_limit(self.defense_for_solo_state)) then
+            py.get_mod("battle").battle.fail_times = 0
+            do local _ = py.mcall(self, "re_start", py.pack()) end
+            preparing = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  })) then
+            if py.truthy(self.first_battle) then
+                if py.truthy(self.defense_for_solo) then
+                    if py.truthy((py.ge(self.solo_formation_attempts, 3))) then
+                        do local _ = py.log_level("warn", "小指良单通连续编队失败，放弃本次镜牢并重开", nil) end
+                        do local _ = py.mcall(self, "re_start", py.pack()) end
+                        preparing = true
+                        break
+                    end
+                    self.solo_formation_attempts = py.add(self.solo_formation_attempts, 1)
+                end
+                do local _ = __req_mod_team_formation.team_formation(self.sinner_team) end
+                self.first_battle = false
+                break
+            end
+            if py.truthy(Auto.click_element({ "teams/none_sinner_assets.png" }, { model = "clam" })) then
+                self.first_battle = true
+                break
+            end
+            if (((not py.truthy(cfg.fight_to_last_man)) and (not py.truthy(self.defense_for_solo))) and (not ((py.truthy(Auto.find_element({ "teams/12_sinner_live_assets.png" }, { threshold = 0.75 })) or py.truthy(Auto.find_element({ "teams/11_sinner_live_assets.png" }, {  }))) or py.truthy(Auto.find_element({ "teams/10_sinner_live_assets.png" }, {  }))))) then
+                continue_mirror = __req_mod_team_formation.check_team()
+                if (py.truthy(((continue_mirror == false))) and py.truthy(((self.first_battle == false)))) then
+                    do local _ = py.mcall(self, "re_start", py.pack()) end
+                    preparing = true
+                end
+            end
+            if (py.truthy(Auto.click_element({ "battle/chaim_to_battle_assets.png" }, {  })) or py.truthy(Auto.click_element({ "battle/normal_to_battle_assets.png" }, {  }))) then
+                do local _ = py.get_mod("battle").battle.wait_battle_start(py.bind_method(self, "_fight")) end
+                do local _ = __req_mod_retry.retry() end
+                break
+            end
+        end
+        if py.truthy(Auto.find_element({ "battle/select_none_assets.png" }, {  })) then
+            do local _ = Auto.mouse_click_blank({ times = 1 }) end
+            self.first_battle = true
+            break
+        end
+        if (py.truthy(Auto.find_element({ "battle/more_information_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/in_mirror_assets.png" }, {  }))) then
+            do local _ = py.mcall(self, "_fight", py.pack()) end
+            break
+        elseif (py.truthy(py.get_mod("battle").battle.identify_keyword_turn) and py.truthy((py.lt(py.minus(self.LOOP_COUNT, main_loop_count), 5)))) then
+            if (py.truthy(Auto.find_element({ "battle/turn_assets.png" }, {  })) or py.truthy(Auto.find_element({ "battle/in_mirror_assets.png" }, {  }))) then
+                do local _ = py.mcall(self, "_fight", py.pack()) end
+                break
+            end
+        else
+            turn_bbox = Auto.get_bbox("battle/turn_assets.png")
+            turn_ocr_result = Auto.find_text_element({ "turn", turn_bbox }, {  })
+            if py.truthy(((turn_ocr_result ~= false))) then
+                do local _ = py.mcall(self, "_fight", py.pack()) end
+                break
+            end
+        end
+        if (py.truthy(Auto.find_element({ "battle/win_rate_card.png" }, {  })) and py.truthy(Auto.find_element({ "battle/gear_right.png" }, {  }))) then
+            do local _ = py.mcall(self, "_fight", py.pack()) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_to_mir/dreaming_star/coins_assets.png" }, { model = "normal" })) then
+            preparing = true
+            self.current_floor_start_time = nil
+            do local _ = py.mcall(self, "enter_mir_with_star", py.pack()) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_card.png" }, {  })) then
+            do local _ = py.mcall(self, "acquire_ego_gift", py.pack()) end
+            break
+        end
+        if ((py.truthy((py.lt(main_loop_count, 50))) and py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_box_assets.png" }, { model = "clam" }))) and py.truthy(Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_refuse_assets.png" }, { model = "clam" }))) then
+            do local _ = py.mcall(self, "acquire_ego_gift", py.pack(), { __py_kw = true, type = 2 }) end
+            break
+        end
+        if (py.truthy((py.lt(main_loop_count, 30))) and py.truthy(Auto.find_language_text({ "拒绝饰品", "refuse" }, {  }))) then
+            do local _ = py.mcall(self, "acquire_ego_gift", py.pack(), { __py_kw = true, type = 2 }) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/skip_assets.png" }, { times = 6 })) then
+            do local _ = py.mcall(self, "event_handling", py.pack()) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/shop/shop_coins_assets.png" }, {  })) then
+            do local __u5 = py.mcall(self, "_time_call", py.pack(py.bind_method(self, "in_shop")))
+            _ = py.sub(__u5, 0)
+            elapsed = py.sub(__u5, 1)
+            end
+            self.shop_total_time = py.add(self.shop_total_time, elapsed)
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/select_encounter_reward_card_assets.png" }, {  })) then
+            if py.truthy(self.reward_cards) then
+                do local _ = __req_mod_reward_card.get_reward_card(self.reward_cards_select) end
+            else
+                do local _ = __req_mod_reward_card.get_reward_card() end
+            end
+            break
+        end
+        if (py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) or py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) then
+            do local _ = Auto.sleep(0.5) end
+            if (py.truthy(py.mcall(self, "road_to_mir", py.pack())) and py.truthy(self.bequest_from_the_previous_game)) then
+                __brk_2 = true
+                break
+            end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/enter_assets.png" }, {  })) then
+            if (py.truthy(py.mcall(self, "road_to_mir", py.pack())) and py.truthy(self.bequest_from_the_previous_game)) then
+                __brk_2 = true
+                break
+            end
+            break
+        end
+        if (py.truthy(Auto.find_element({ "mirror/road_to_mir/activate_gift_search_on_assets.png" }, {  })) or py.truthy(Auto.find_element({ "mirror/road_to_mir/activate_gift_search_off_assets.png" }, {  }))) then
+            preparing = true
+            self.current_floor_start_time = nil
+            do local _ = py.mcall(self, "select_init_ego_gift", py.pack()) end
+            break
+        end
+        if (py.truthy(Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/bleed.png" }, { my_crop = self.observe_bbox })) or py.truthy(Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/burn.png" }, { my_crop = self.observe_bbox }))) then
+            preparing = true
+            self.current_floor_start_time = nil
+            do local _ = py.mcall(self, "select_observe_ego_gift", py.pack()) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/infinity_mirror_assets.png" }, {  })) then
+            do local _ = Auto.click_element({ "mirror/infinity_mirror_close_assets.png" }, {  }) end
+            break
+        end
+        if py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", threshold = 0.9 })) then
+            if py.truthy((function() back_button = Auto.find_element({ "home/back_assets.png" }, { model = "normal" }); return back_button end)()) then
+                do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+            elseif py.truthy((function() back_button = Auto.find_element({ "home/back2_assets.png" }, { model = "normal" }); return back_button end)()) then
+                do local _ = Auto.mouse_click({ py.sub(back_button, 0), py.sub(back_button, 1) }, {  }) end
+            end
+            break
+        end
+        do local _ = Auto.mouse_click_blank({ times = 1 }) end
+        do local _ = __req_mod_retry.retry() end
+        main_loop_count = py.minus(main_loop_count, 1)
+        if py.truthy((py.eq(py.mod(main_loop_count, 10), 0))) then
+            do local _ = py.log_level("debug", ("镜牢道中识别次数剩余" .. py.str(main_loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 75))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 15))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式，警告，道中识别可能会出错", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 0))) then
+            if py.truthy((py.gt(back_menu_count, 5))) then
+                error("backMainWinError" .. ': ' .. tostring("镜牢道中出错,请手动操作重试"), 0)
+            end
+            do local _ = py.log_level("error", "镜牢道中识别失败次数达到最大值,正在返回主界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            back_menu_count = py.add(back_menu_count, 1)
+            main_loop_count = 250
+        end
+    until true
+    if __brk_2 then break end
+end
+msg = "开始进行镜牢奖励领取"
+do local _ = py.log_level("info", msg, nil) end
+if py.truthy(self.bequest_from_the_previous_game) then
+    do local _ = py.mcall(self, "get_reward_in_road", py.pack()) end
+end
+main_loop_count = 20
+Auto.set_model("clam")
+failed = nil
+local __brk_5 = false
+while (not py.truthy(self.bequest_from_the_previous_game)) do
+    local __cont_5 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            break
+        end
+        if (py.truthy(Auto.find_element({ "base/waiting_assets.png" }, {  })) or py.truthy(Auto.find_element({ "base/waiting_2_assets.png" }, {  }))) then
+            break
+        end
+        if (((not py.truthy(Auto.find_element({ "mirror/claim_reward/complete_mirror_100%_assets.png" }, {  }))) and py.truthy(((failed == nil)))) and py.truthy(((cfg.floor_3_exit == false)))) then
+            failed = true
+        end
+        if (py.truthy(Auto.find_element({ "mirror/claim_reward/complete_mirror_100%_assets.png" }, {  })) or py.truthy(Auto.find_element({ "mirror/claim_reward/clear_assets.png" }, {  }))) then
+            failed = false
+            do local _ = py.log_level("debug", "镜牢完成度100%，能够正常领取奖励", nil) end
+        end
+        if py.truthy(Auto.find_element({ "home/drive_assets.png" }, {  })) then
+            __brk_5 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/battle_finish_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_confirm_assets.png" }, { threshold = 0.75, model = "clam", take_screenshot = true })) then
+            break
+        end
+        if py.truthy(failed) then
+            do local _ = Auto.mouse_click_blank({ times = 1 }) end
+            do local _ = Auto.sleep(0.5) end
+            complete_mirror_bbox = Auto.get_bbox("mirror/claim_reward/complete_mirror_100%_assets.png")
+            if py.truthy(Auto.find_text_element({ "100", complete_mirror_bbox }, {  })) then
+                failed = false
+                break
+            end
+            if py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) then
+                do local _ = Auto.sleep(1) end
+            end
+            if py.truthy(Auto.click_element({ "mirror/claim_reward/claim_forfeit_assets.png" }, { model = "normal", take_screenshot = true })) then
+                break
+            end
+        elseif (py.truthy(self.hard_reward_eligible) and py.truthy(cfg.save_rewards)) then
+            do local _ = Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  }) end
+            do local _ = Auto.sleep(1) end
+            pos = Auto.find_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { take_screenshot = true })
+            if py.truthy(pos) then
+                do local _ = Auto.mouse_click({ py.minus(py.sub(pos, 0), py.mul(300, (py.num(cfg.set_win_size) / py.num(1440)))), py.sub(pos, 1) }, {  }) end
+                do local _ = Auto.sleep(1) end
+            end
+            break
+        elseif py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            if py.truthy(cfg.no_weekly_bonuses) then
+                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                if py.truthy((py.ge(py.len(bonuses), 1))) then
+                    local __brk_6 = false
+                    do local __st, __sp = 0, py.len(bonuses); local __step = 1
+                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                            local __cont_6 = false
+                            repeat
+                                position = py.mcall(bonuses, "pop", py.pack((-py.num(1))))
+                                do local _ = Auto.mouse_click({ py.sub(position, 0), py.sub(position, 1) }, {  }) end
+                            until true
+                            if __brk_6 then break end
+                        end
+                    end
+                end
+            end
+            if py.truthy(cfg.hard_mirror_single_bonuses) then
+                do local _ = py.log_level("debug", "开启了困牢单次领取奖励，如果存在多次奖励，则将单次领取", nil) end
+                do local _ = Auto.sleep(1) end
+                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                bonuses = py.sorted(bonuses, (function(x) return py.sub(x, 0) end), false)
+                if py.truthy((py.gt(py.len(bonuses), 1))) then
+                    local __brk_7 = false
+                    do local __st, __sp = 0, py.minus(py.len(bonuses), 1); local __step = 1
+                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                            local __cont_7 = false
+                            repeat
+                                if py.truthy((py.le(py.len(bonuses), 1))) then
+                                    __brk_7 = true
+                                    break
+                                end
+                                position = py.sub(bonuses, (-py.num(1)))
+                                do local _ = Auto.mouse_click({ py.sub(position, 0), py.sub(position, 1) }, {  }) end
+                                do local _ = Auto.sleep(0.5) end
+                                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                                bonuses = py.sorted(py.or_(bonuses, function() return {} end), (function(x) return py.sub(x, 0) end), false)
+                            until true
+                            if __brk_7 then break end
+                        end
+                    end
+                end
+            end
+            do local _ = Auto.take_screenshot({  }, {  }) end
+            coins_bbox = Auto.get_bbox("mirror/claim_reward/coins_bbox.png")
+            local __brk_8 = false
+            do local __st, __sp = 0, 5; local __step = 1
+                for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_8 = false
+                    repeat
+                        do
+                            local __ret_val = nil
+                            local __ok, __err = pcall(function()
+                                sc = py.mcall(Auto.screen_img(), 'crop', py.pack(coins_bbox))
+                                result = Auto.ocr_img(sc)
+                                ocr_result = (function()
+local __out6 = {}
+    for _, i in ipairs(py.iter_list(py.range(py.len(result.txts)))) do
+        __out6[#__out6 + 1] = py.sub(result.txts, i)
+    end
+    return __out6
+end)()
+                                ocr_result = py.mcall("", "join", py.pack(ocr_result))
+                                ocr_result = py.mcall(ocr_result, "lower", py.pack())
+                                if py.truthy((py.in_("x", ocr_result))) then
+                                    ocr_result = py.mcall(ocr_result, "split", py.pack("x"))
+                                    self.pass_coins = py.int(py.sub(ocr_result, (-py.num(1))))
+                                    __brk_8 = true
+                                    return py.__make_brk()
+                                end
+                            end)
+                            local __is_ret = false
+                            local __is_brk = false
+                            local __is_cont = false
+                            if type(__err) == 'table' and __err.__pyflow then
+                                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                end
+                            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                            end
+                            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                end
+                            end
+                            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                if py.is_cancel_err(__err) then error(__err, 0) end
+                                if true then
+                                    break
+                                else
+                                    error(__err, 0)
+                                end
+                            end
+                            if __is_ret then
+                                    return __ret_val
+                            end
+                            if __is_brk then __brk_8 = true; break end
+                            if __is_cont then break end
+                        end
+                    until true
+                    if __brk_8 then break end
+                end
+            end
+            if py.truthy(((self.pass_coins == nil))) then
+                local __brk_9 = false
+                do local __st, __sp = 0, 5; local __step = 1
+                    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                        local __cont_9 = false
+                        repeat
+                            do
+                                local __ret_val = nil
+                                local __ok, __err = pcall(function()
+                                    scale = (py.num(cfg.set_win_size) / py.num(1440))
+                                    if py.truthy((function() coins_pos = Auto.find_element({ "mirror/claim_reward/coins.png" }, {  }); return coins_pos end)()) then
+                                        coins_bbox = {py.sub(coins_pos, 0), py.minus(py.sub(coins_pos, 1), py.mul(40, scale)), py.add(py.sub(coins_pos, 0), py.mul(100, scale)), py.add(py.sub(coins_pos, 1), py.mul(40, scale))}
+                                        sc = py.mcall(Auto.screen_img(), 'crop', py.pack(coins_bbox))
+                                        result = Auto.ocr_img(sc)
+                                        ocr_result = (function()
+local __out7 = {}
+    for _, i in ipairs(py.iter_list(py.range(py.len(result.txts)))) do
+        __out7[#__out7 + 1] = py.sub(result.txts, i)
+    end
+    return __out7
+end)()
+                                        ocr_result = py.mcall("", "join", py.pack(ocr_result))
+                                        ocr_result = py.mcall(ocr_result, "lower", py.pack())
+                                        if py.truthy((py.in_("x", ocr_result))) then
+                                            ocr_result = py.mcall(ocr_result, "split", py.pack("x"))
+                                            self.pass_coins = py.int(py.sub(ocr_result, (-py.num(1))))
+                                            __brk_9 = true
+                                            return py.__make_brk()
+                                        end
+                                    end
+                                end)
+                                local __is_ret = false
+                                local __is_brk = false
+                                local __is_cont = false
+                                if type(__err) == 'table' and __err.__pyflow then
+                                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                    end
+                                elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+                                end
+                                if not __ok and type(__err) == 'table' and __err.__pyflow then
+                                    if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                                    elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                                    elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                                    end
+                                end
+                                if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                    if py.is_cancel_err(__err) then error(__err, 0) end
+                                    if true then
+                                        break
+                                    else
+                                        error(__err, 0)
+                                    end
+                                end
+                                if __is_ret then
+                                        return __ret_val
+                                end
+                                if __is_brk then __brk_9 = true; break end
+                                if __is_cont then break end
+                            end
+                        until true
+                        if __brk_9 then break end
+                    end
+                end
+            end
+            if py.truthy(self.pass_coins) then
+                msg = ("本次镜牢领取" .. py.str(self.pass_coins) .. "个通行证经验")
+                do local _ = py.log_level("info", msg, nil) end
+            else
+                msg = "无法识别通行证经验数量，可能是UI发生变化"
+                do local _ = py.log_level("warn", msg, nil) end
+            end
+            if py.truthy(Auto.click_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { take_screenshot = true })) then
+                do local _ = Auto.sleep(1) end
+            end
+            do local _ = __req_mod_retry.retry() end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { threshold = 0.75 })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/close_anniversary_event_assets.png" }, {  })) then
+            break
+        end
+        do local _ = __req_mod_retry.retry() end
+        main_loop_count = py.minus(main_loop_count, 1)
+        if py.truthy((py.eq(py.mod(main_loop_count, 3), 0))) then
+            do local _ = py.log_level("debug", ("镜牢奖励识别次数剩余" .. py.str(main_loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 10))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 5))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 0))) then
+            error("cannotOperateGameError" .. ': ' .. tostring("镜牢奖励领取出错,请手动操作重试"), 0)
+        end
+    until true
+    if __brk_5 then break end
+end
+if py.truthy(failed) then
+    return false
+end
+end_time = Auto.now_s()
+elapsed_time = py.minus(end_time, run_start_time)
+if py.truthy((py.eq(self.theme_pack_timing_start_count, 5))) then
+    team = py.mcall(cfg.teams, "get", py.pack((py.str(self.team_order))))
+    if py.truthy(team) then
+        team_history = py.dict({["total_mirror_time_hard"] = team.total_mirror_time_hard, ["mirror_hard_count"] = team.mirror_hard_count, ["total_mirror_time_normal"] = team.total_mirror_time_normal, ["mirror_normal_count"] = team.mirror_normal_count})
+    else
+        team_history = (function() local __d8 = py.dict(); return __d8 end)()
+    end
+    calculate_time = function(time_list, elapsed_time, count)
+    local last_five, last_ten, total_avr, total_five, total_ten, total_time
+        do
+            local __args_check = py.pack(time_list, elapsed_time, count)
+            local __kw_tbl = nil
+            for __i = 1, __args_check.n do
+                local __a = __args_check[__i]
+                if type(__a) == 'table' and __a.__py_kw then
+                    __kw_tbl = __a
+                    if time_list == __a then time_list = nil end
+                    if elapsed_time == __a then elapsed_time = nil end
+                    if count == __a then count = nil end
+                end
+            end
+            if __kw_tbl ~= nil then
+                if __kw_tbl["time_list"] ~= nil then time_list = __kw_tbl["time_list"] end
+                if __kw_tbl["elapsed_time"] ~= nil then elapsed_time = __kw_tbl["elapsed_time"] end
+                if __kw_tbl["count"] ~= nil then count = __kw_tbl["count"] end
+            end
+        end
+    total_avr = py.ternary(py.truthy((py.gt(py.len(time_list), 0))), function() return py.sub(time_list, 0) end, function() return 0 end)
+    last_five = py.ternary(py.truthy((py.gt(py.len(time_list), 1))), function() return py.sub(time_list, 1) end, function() return 0 end)
+    last_ten = py.ternary(py.truthy((py.gt(py.len(time_list), 2))), function() return py.sub(time_list, 2) end, function() return 0 end)
+    total_time = py.add(py.mul(total_avr, count), elapsed_time)
+    total_five = py.add(py.mul(last_five, py.min(count, 4)), elapsed_time)
+    total_ten = py.add(py.mul(last_ten, py.min(count, 9)), elapsed_time)
+    total_avr = (py.num(total_time) / py.num(py.add(count, 1)))
+    last_five = (py.num(total_five) / py.num(py.min(py.add(count, 1), 5)))
+    last_ten = (py.num(total_ten) / py.num(py.min(py.add(count, 1), 10)))
+    return {total_avr, last_five, last_ten}
+    end
+    if py.truthy(self.hard_reward_eligible) then
+        team_total_battle_time_hard = py.mcall(team_history, "get", py.pack("total_mirror_time_hard", {0.0, 0.0, 0.0}))
+        team_total_battle_count = py.mcall(team_history, "get", py.pack("mirror_hard_count", 0))
+        py.setsub(team_history, "total_mirror_time_hard", calculate_time(team_total_battle_time_hard, elapsed_time, team_total_battle_count))
+        team_total_battle_count = py.add(team_total_battle_count, 1)
+        py.setsub(team_history, "mirror_hard_count", team_total_battle_count)
+    else
+        team_total_battle_time_normal = py.mcall(team_history, "get", py.pack("total_mirror_time_normal", {0.0, 0.0, 0.0}))
+        team_total_battle_count = py.mcall(team_history, "get", py.pack("mirror_normal_count", 0))
+        py.setsub(team_history, "total_mirror_time_normal", calculate_time(team_total_battle_time_normal, elapsed_time, team_total_battle_count))
+        team_total_battle_count = py.add(team_total_battle_count, 1)
+        py.setsub(team_history, "mirror_normal_count", team_total_battle_count)
+    end
+    if py.truthy(team) then
+        team.total_mirror_time_hard = py.mcall(team_history, "get", py.pack("total_mirror_time_hard", {0.0, 0.0, 0.0}))
+        team.mirror_hard_count = py.mcall(team_history, "get", py.pack("mirror_hard_count", 0))
+        team.total_mirror_time_normal = py.mcall(team_history, "get", py.pack("total_mirror_time_normal", {0.0, 0.0, 0.0}))
+        team.mirror_normal_count = py.mcall(team_history, "get", py.pack("mirror_normal_count", 0))
+    else
+        do local _ = py.log_level("warn", ("无法找到编队" .. py.str(self.team_number) .. "的历史记录，无法更新数据"), nil) end
+    end
+    do local _ = py.log_level("debug", team_history, nil) end
+end
+if py.truthy(((self.current_floor_start_time == nil))) then
+    self.current_floor_start_time = run_start_time
+end
+do local _ = py.mcall(self, "_log_floor_time", py.pack(end_time, self.floor)) end
+msg = "此次镜牢在战斗"
+do local _ = to_log_with_time(msg, self.battle_total_time) end
+msg = ("此次镜牢走的事件次数" .. py.str(self.event_times))
+do local _ = py.log_level("info", msg, nil) end
+msg = "此次镜牢在事件"
+do local _ = to_log_with_time(msg, self.event_total_time) end
+msg = "此次镜牢中在商店"
+do local _ = to_log_with_time(msg, self.shop_total_time) end
+msg = "此次镜牢中在寻路"
+do local _ = to_log_with_time(msg, self.find_road_total_time) end
+do local _ = py.log_level("debug", ("战斗时间:" .. py.str(self.battle_total_time) .. " 事件时间:" .. py.str(self.event_total_time) .. " 商店时间:" .. py.str(self.shop_total_time) .. " 寻路时间:" .. py.str(self.find_road_total_time) .. " 总时间:" .. py.str(elapsed_time)), nil) end
+msg = ("此次镜牢使用" .. py.str(self.system) .. "体系队伍")
+do local _ = to_log_with_time(msg, elapsed_time) end
+return true
+end
+Mirror.enter_mir_with_star = function(self)
+local bonus_num, coins, first_starlight, i, level_count, level_plus_count, level_plusplus_count, loop_count, scale, starlights_X, starlights_Y
+coins = Auto.find_element({ "mirror/road_to_mir/dreaming_star/coins_assets.png" }, { model = "normal" })
+scale = (py.num(cfg.set_win_size) / py.num(1440))
+first_starlight = {py.minus(py.sub(coins, 0), py.mul(1800, scale)), py.add(py.sub(coins, 1), py.mul(300, scale))}
+starlights_X = (function()
+local __out9 = {}
+    for _, i in ipairs(py.iter_list(py.range(10))) do
+        __out9[#__out9 + 1] = py.add(py.sub(first_starlight, 0), py.mul(py.mul(py.mod(i, 5), 400), scale))
+    end
+    return __out9
+end)()
+starlights_Y = (function()
+local __out10 = {}
+    for _, i in ipairs(py.iter_list(py.range(10))) do
+        __out10[#__out10 + 1] = py.add(py.sub(first_starlight, 1), py.mul(py.mul(py.fdiv(i, 5), 480), scale))
+    end
+    return __out10
+end)()
+loop_count = 30
+Auto.set_model("clam")
+local __brk_10 = false
+while py.truthy(true) do
+    local __cont_10 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_to_mir/bleed_gift_assets.png" }, {  })) then
+            __brk_10 = true
+            break
+        end
+        if (py.truthy(self.use_starlight) and py.truthy(Auto.click_element({ "mirror/road_to_mir/dreaming_star/no_convert_star_to_cost_assets.png" }, {  }))) then
+            break
+        end
+        if ((not py.truthy(self.use_starlight)) and py.truthy(Auto.click_element({ "mirror/road_to_mir/dreaming_star/convert_star_to_cost_assets.png" }, {  }))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/dreaming_star/select_star_confirm_assets.png" }, { model = "normal" })) then
+            __brk_10 = true
+            break
+        end
+        bonus_num = py.len(self.opening_bonus)
+        level_count = py.mcall(self.opening_bonus, "count", py.pack(1))
+        level_plus_count = py.mcall(self.opening_bonus, "count", py.pack(2))
+        level_plusplus_count = py.mcall(self.opening_bonus, "count", py.pack(3))
+        if py.truthy((py.eq(level_count, bonus_num))) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/select_all_stars_assets.png" }, {  }) end
+        elseif py.truthy((py.eq(level_plus_count, bonus_num))) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/select_all_stars_assets.png" }, {  }) end
+            do local _ = Auto.click_element({ "mirror/road_to_mir/dreaming_star/level_one_bonus_assets.png" }, {  }) end
+        elseif py.truthy((py.eq(level_plusplus_count, bonus_num))) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/select_all_stars_assets.png" }, {  }) end
+            do local _ = Auto.click_element({ "mirror/road_to_mir/dreaming_star/level_two_bonus_assets.png" }, {  }) end
+        else
+            local __brk_11 = false
+            do local __st, __sp = 0, bonus_num; local __step = 1
+                for i = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_11 = false
+                    repeat
+                        if py.truthy((py.ge(py.sub(self.opening_bonus, i), 1))) then
+                            do local _ = Auto.mouse_action_with_pos({ py.tup(py.sub(starlights_X, i), py.sub(starlights_Y, i)) }, {  }) end
+                        end
+                        if py.truthy((py.eq(py.sub(self.opening_bonus, i), 2))) then
+                            do local _ = Auto.mouse_action_with_pos({ py.tup(py.minus(py.sub(starlights_X, i), py.mul(80, scale)), py.add(py.sub(starlights_Y, i), py.mul(320, scale))) }, {  }) end
+                        elseif py.truthy((py.eq(py.sub(self.opening_bonus, i), 3))) then
+                            do local _ = Auto.mouse_action_with_pos({ py.tup(py.add(py.sub(starlights_X, i), py.mul(80, scale)), py.add(py.sub(starlights_Y, i), py.mul(320, scale))) }, {  }) end
+                        end
+                    until true
+                    if __brk_11 then break end
+                end
+            end
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.eq(py.mod(loop_count, 5), 0))) then
+            do local _ = py.log_level("debug", ("进入镜牢识别次数剩余" .. py.str(loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            error("cannotOperateGameError" .. ': ' .. tostring("无法进入镜牢，不能进行下一步,请手动操作重试"), 0)
+        end
+    until true
+    if __brk_10 then break end
+end
+end
+Mirror._click_init_gift_row = function(self, gift_id)
+local confirm_pos, row_dy, s
+    do
+        local __args_check = py.pack(gift_id)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if gift_id == __a then gift_id = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["gift_id"] ~= nil then gift_id = __kw_tbl["gift_id"] end
+        end
+    end
+confirm_pos = Auto.find_element({ "mirror/road_to_mir/select_init_ego_gifts_confirm_assets.png" }, {  })
+if (not py.truthy(confirm_pos)) then
+    return false
+end
+row_dy = (function() local __d11 = py.dict(); py.setsub(__d11, 1, (-py.num(490))); py.setsub(__d11, 2, (-py.num(330))); py.setsub(__d11, 3, (-py.num(170))); return __d11 end)()
+if py.truthy(((not py.in_(gift_id, row_dy)))) then
+    return false
+end
+s = (py.num(cfg.set_win_size) / py.num(1080))
+do local _ = Auto.mouse_click({ py.minus(py.sub(confirm_pos, 0), py.mul(340, s)), py.add(py.sub(confirm_pos, 1), py.mul(py.sub(row_dy, gift_id), s)) }, {  }) end
+do local _ = Auto.sleep(cfg.mouse_action_interval) end
+return true
+end
+Mirror.select_init_ego_gift = function(self)
+local gift_id, loop_count, scroll, select_system, slash_button, start_gift_order, target, team_system
+scroll = false
+select_system = false
+loop_count = 30
+Auto.set_model("clam")
+team_system = self.system
+if py.truthy(self.opening_items) then
+    team_system = py.sub(py_const.all_systems, self.opening_items_system)
+end
+start_gift_order = py.ternary(py.truthy(self.opening_items), function() return py.sub(py_const.start_gift, self.opening_items_select) end, function() return {1, 2, 3} end)
+do local _ = py.log_level("debug", "开始选择初始EGO", nil) end
+local __brk_12 = false
+while py.truthy(true) do
+    local __cont_12 = false
+    repeat
+        loop_count = py.minus(loop_count, 1)
+        if (py.truthy((py.lt(loop_count, 10))) and py.truthy(((not py.eq(Auto.get_model(), "aggressive"))))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        elseif (py.truthy((py.lt(loop_count, 20))) and py.truthy((py.eq(Auto.get_model(), "clam")))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.eq(py.mod(loop_count, 5), 0))) then
+            do local _ = py.log_level("debug", ("选择藏品识别次数剩余" .. py.str(loop_count) .. "次"), nil) end
+        end
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            break
+        end
+        if ((not py.truthy(self.observe_ego_gift)) or py.truthy((py.eq(py.len(self.observe_ego_gift_selected), 0)))) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/activate_gift_search_on_assets.png" }, {  }) end
+        end
+        if ((py.truthy(Auto.find_element({ "mirror/theme_pack/feature_theme_pack_assets.png" }, {  })) or py.truthy(Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/bleed.png" }, { my_crop = self.observe_bbox }))) or py.truthy(Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/burn.png" }, { my_crop = self.observe_bbox }))) then
+            __brk_12 = true
+            break
+        end
+        if (((py.truthy((py.eq(team_system, "slash"))) or py.truthy((py.eq(team_system, "pierce")))) or py.truthy((py.eq(team_system, "blunt")))) and (not py.truthy(scroll))) then
+            local __brk_13 = false
+            while py.truthy((function() slash_button = Auto.find_element({ "mirror/road_to_mir/slash_gift_1.png" }, {  }); return slash_button end)()) do
+                local __cont_13 = false
+                repeat
+                    do local _ = Auto.mouse_drag({ py.sub(slash_button, 0), py.sub(slash_button, 1) }, { drag_time = 0.2, dx = 0, dy = (-py.num(400)) }) end
+                    do local _ = Auto.sleep(0.5) end
+                    if py.truthy(Auto.find_element({ "mirror/road_to_mir/blunt_gift_1_assets.png" }, { take_screenshot = true })) then
+                        scroll = true
+                        __brk_13 = true
+                        break
+                    end
+                until true
+                if __brk_13 then break end
+            end
+        end
+        if (py.truthy(Auto.click_element({ ("mirror/road_to_mir/" .. py.str(team_system) .. "_gift_assets.png") }, {  })) and (not py.truthy(select_system))) then
+            select_system = true
+            break
+        end
+        local __brk_14 = false
+        for _, gift_id in ipairs(py.iter_list(start_gift_order)) do
+            local __cont_14 = false
+            repeat
+                target = ("mirror/road_to_mir/select_init_gift/" .. py.str(team_system) .. "_ego_gift_" .. py.str(gift_id) .. ".png")
+                if py.truthy(Auto.click_element({ target }, {  })) then
+                    break
+                end
+                if py.truthy(Auto.click_element({ target }, { threshold = 0.7 })) then
+                    break
+                end
+                do local _ = py.mcall(self, "_click_init_gift_row", py.pack(gift_id)) end
+            until true
+            if __brk_14 then break end
+        end
+        if (py.truthy(self.observe_ego_gift) and py.truthy(self.observe_ego_gift_selected)) then
+            do local _ = Auto.click_element({ "mirror/road_to_mir/activate_gift_search_off_assets.png" }, {  }) end
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/select_init_ego_gifts_confirm_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法进入镜牢,尝试回到初始界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            __brk_12 = true
+            break
+        end
+    until true
+    if __brk_12 then break end
+end
+end
+Mirror.select_observe_ego_gift = function(self)
+local _, bbox, file_system, first_point, gift_box, gift_col, gift_id, gift_information, gift_level, gift_row, gm, k, level_point, my_scale, ocr_result, p, point, second_point, system_distance, system_index
+local v, _select_gift
+_select_gift = function(level_p)
+local first_gift, height, result, s, select_gift_point, step
+    do
+        local __args_check = py.pack(level_p)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if level_p == __a then level_p = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["level_p"] ~= nil then level_p = __kw_tbl["level_p"] end
+        end
+    end
+first_gift = py.tup(py.sub(level_p, 0), py.add(py.sub(level_p, 1), py.mul(80, my_scale)))
+select_gift_point = py.tup(py.add(py.sub(first_gift, 0), py.mul(py.mul(py.minus(gift_col, 1), 165), my_scale)), py.add(py.sub(first_gift, 1), py.mul(py.mul(py.minus(gift_row, 1), 160), my_scale)))
+if py.truthy((py.lt(py.sub(select_gift_point, 1), py.sub(gift_box, (-py.num(1)))))) then
+    do local _ = Auto.mouse_click({ py.sub(select_gift_point, 0), py.sub(select_gift_point, 1) }, {  }) end
+else
+    step = py.mul(300, my_scale)
+    height = step
+    if py.truthy((py.gt(py.minus(py.sub(select_gift_point, 1), py.sub(gift_box, (-py.num(1)))), step))) then
+        height = py.minus(py.sub(select_gift_point, 1), py.sub(gift_box, (-py.num(1))))
+        result = py.add(py.mul({step}, py.int(py.fdiv(height, step))), py.ternary(py.truthy((py.gt(py.int(py.mod(height, step)), 0))), function() return {py.int(py.mod(height, step))} end, function() return {} end))
+    else
+        result = {step}
+    end
+    local __brk_15 = false
+    for _, s in ipairs(py.iter_list(result)) do
+        local __cont_15 = false
+        repeat
+            do local _ = Auto.mouse_drag({ py.minus(py.sub(gift_box, (-py.num(2))), py.mul(100, my_scale)), py.minus(py.sub(gift_box, (-py.num(1))), py.mul(100, my_scale)) }, { dy = (-py.num(s)), drag_time = 1.5 }) end
+            do local _ = Auto.sleep(1.5) end
+        until true
+        if __brk_15 then break end
+    end
+    do local _ = Auto.mouse_click({ py.sub(select_gift_point, 0), py.minus(py.sub(select_gift_point, 1), height) }, {  }) end
+end
+end
+do local _ = py.log_level("debug", "开始选择观测EGO饰品", nil) end
+Auto.set_model("clam")
+my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+first_point = nil
+second_point = nil
+local __brk_16 = false
+do local __st, __sp = 0, 3; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_16 = false
+        repeat
+            if (py.truthy(first_point) and py.truthy(second_point)) then
+                __brk_16 = true
+                break
+            end
+            if (not py.truthy(second_point)) then
+                if py.truthy((function() point = Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/bleed.png" }, { my_crop = self.observe_bbox, take_screenshot = true }); return point end)()) then
+                    second_point = point
+                    do local _ = Auto.mouse_click({ py.sub(point, 0), py.sub(point, 1) }, {  }) end
+                    do local _ = Auto.sleep(0.5) end
+                end
+            end
+            if (not py.truthy(first_point)) then
+                if py.truthy((function() point = Auto.find_element({ "mirror/road_to_mir/observe_ego_gift/burn.png" }, { my_crop = self.observe_bbox, take_screenshot = true }); return point end)()) then
+                    first_point = point
+                    do local _ = Auto.mouse_click({ py.sub(point, 0), py.sub(point, 1) }, {  }) end
+                    do local _ = Auto.sleep(0.5) end
+                end
+            end
+        until true
+        if __brk_16 then break end
+    end
+end
+if ((not py.truthy(first_point)) or (not py.truthy(second_point))) then
+    return
+end
+system_distance = py.minus(py.sub(second_point, 0), py.sub(first_point, 0))
+gift_box = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/gift_box_bbox.png")
+local __brk_17 = false
+for _, gift_id in ipairs(py.iter_list(self.observe_ego_gift_selected)) do
+    local __cont_17 = false
+    repeat
+        gm = py.re_match("^([a-z]+)_", gift_id)
+        if (not py.truthy(gm)) then
+            do local _ = py.log_level("warn", ("无法解析饰品体系：" .. py.str(gift_id) .. "，跳过"), nil) end
+            break
+        end
+        file_system = py.mcall(gm, "group", py.pack(1))
+        gift_information = py.sub(py.mcall(gift_id, "split", py.pack("_")), py.__slice_key(1, nil))
+        gift_level = py.int(py.sub(gift_information, 0))
+        gift_row = py.int(py.sub(gift_information, 1))
+        gift_col = py.int(py.sub(gift_information, 2))
+        if py.truthy((py.eq(file_system, "general"))) then
+            system_index = 10
+        else
+            system_index = py.sub((function()
+local __out12 = {}
+    for _, __ci13 in ipairs(py.iter_list(py.mcall(py_const.observe_system, "items", py.pack()))) do
+        local k = py.sub(__ci13, 0)
+        local v = py.sub(__ci13, 1)
+        if py.truthy((py.eq(v, file_system))) then
+            __out12[#__out12 + 1] = k
+        end
+    end
+    return __out12
+end)(), 0)
+        end
+        do local _ = Auto.mouse_click({ py.sub(first_point, 0), py.sub(first_point, 1) }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = Auto.mouse_click({ py.sub(second_point, 0), py.sub(second_point, 1) }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        do local _ = Auto.mouse_click({ py.add(py.sub(first_point, 0), py.mul(system_distance, system_index)), py.sub(first_point, 1) }, {  }) end
+        do local _ = Auto.sleep(0.5) end
+        if py.truthy((function() level_point = Auto.find_element({ ("mirror/road_to_mir/observe_ego_gift/Level_" .. py.str(py.mul("I", gift_level)) .. ".png") }, { threshold = 0.85, take_screenshot = true }); return level_point end)()) then
+            do local _ = _select_gift(level_point) end
+        else
+            level_point = nil
+            local __brk_18 = false
+            do local __st, __sp = 0, 5; local __step = 1
+                for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                    local __cont_18 = false
+                    repeat
+                        do local _ = Auto.mouse_drag({ py.minus(py.sub(gift_box, (-py.num(2))), py.mul(100, my_scale)), py.minus(py.sub(gift_box, (-py.num(1))), py.mul(100, my_scale)) }, { dy = (py.num((-py.num(py.minus(py.sub(gift_box, (-py.num(1))), py.sub(gift_box, 1))))) / py.num(2)), drag_time = 1.5 }) end
+                        if py.truthy((function() p = Auto.find_element({ ("mirror/road_to_mir/observe_ego_gift/Level_" .. py.str(py.mul("I", gift_level)) .. ".png") }, { threshold = 0.85, take_screenshot = true }); return p end)()) then
+                            level_point = p
+                            __brk_18 = true
+                            break
+                        end
+                    until true
+                    if __brk_18 then break end
+                end
+            end
+            if py.truthy(((level_point == nil))) then
+                break
+            end
+            do local _ = _select_gift(level_point) end
+            do local _ = Auto.sleep(0.5) end
+        end
+    until true
+    if __brk_17 then break end
+end
+local __brk_19 = false
+do local __st, __sp = 0, 5; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_19 = false
+        repeat
+            bbox = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/select_gift_bbox.png")
+            ocr_result = Auto.find_language_text({ "选择", "select", bbox }, {  })
+            if py.truthy(ocr_result) then
+                do local _ = Auto.mouse_click({ (py.num(py.add(py.sub(bbox, 0), py.sub(bbox, 2))) / py.num(2)), (py.num(py.add(py.sub(bbox, 1), py.sub(bbox, 3))) / py.num(2)) }, {  }) end
+                do local _ = Auto.sleep(1) end
+                if py.truthy(Auto.click_element({ "mirror/shop/leave_shop_confirm_assets.png" }, { take_screenshot = true })) then
+                    __brk_19 = true
+                    break
+                end
+            end
+        until true
+        if __brk_19 then break end
+    end
+end
+local __brk_20 = false
+do local __st, __sp = 0, 5; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_20 = false
+        repeat
+            do local _ = Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, { take_screenshot = true }) end
+        until true
+        if __brk_20 then break end
+    end
+end
+local __brk_21 = false
+do local __st, __sp = 0, 3; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_21 = false
+        repeat
+            bbox = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/reject_gift_bbox.png")
+            ocr_result = Auto.find_language_text({ "拒绝", "reject", bbox }, {  })
+            if py.truthy(ocr_result) then
+                do local _ = Auto.mouse_click({ (py.num(py.add(py.sub(bbox, 0), py.sub(bbox, 2))) / py.num(2)), (py.num(py.add(py.sub(bbox, 1), py.sub(bbox, 3))) / py.num(2)) }, {  }) end
+                do local _ = Auto.sleep(1) end
+                if py.truthy(Auto.click_element({ "mirror/shop/leave_shop_confirm_assets.png" }, { take_screenshot = true })) then
+                    return
+                end
+            end
+        until true
+        if __brk_21 then break end
+    end
+end
+end
+Mirror.select_mirror_team = function(self)
+local chance_to_select_team, loop_count, team_setting
+chance_to_select_team = 5
+local __brk_22 = false
+while (not py.truthy(__req_mod_team_formation.select_battle_team(self.team_number))) do
+    local __cont_22 = false
+    repeat
+        chance_to_select_team = py.minus(chance_to_select_team, 1)
+        if py.truthy((py.lt(chance_to_select_team, 0))) then
+            do local _ = py.log_level("error", "无法寻得队伍", nil) end
+            error("unableToFindTeamError" .. ': ' .. tostring("无法寻得队伍，请检查队伍名称是否为默认名称"), 0)
+        end
+    until true
+    if __brk_22 then break end
+end
+team_setting = py.mcall(cfg.teams, "get", py.pack(py.str(self.team_order)))
+if ((py.truthy(team_setting) and py.truthy(team_setting.use_team_code)) and py.truthy(team_setting.team_code)) then
+    if (not py.truthy(__req_mod_team_formation.load_team_code_in_game(team_setting.team_code))) then
+        do local _ = py.log_level("warn", "编队码加载失败，继续使用当前队伍配置", nil) end
+    end
+end
+loop_count = 30
+Auto.set_model("clam")
+local __brk_23 = false
+while py.truthy(((Auto.find_element({ "mirror/road_to_mir/dreaming_star/coins_assets.png" }, {  }) == nil))) do
+    local __cont_23 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.eq(py.mod(loop_count, 5), 0))) then
+            do local _ = py.log_level("debug", ("选择队伍识别次数剩余" .. py.str(loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 5))) then
+            if py.truthy(Auto.find_language_text({ "平均", "current" }, {  })) then
+                do local _ = Auto.click_element({ "mirror/road_to_mir/enter_mirror_confirm.png" }, {  }) end
+            end
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法进入镜牢,尝试回到初始界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            __brk_23 = true
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/level_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_to_mir/select_team_confirm_assets.png" }, {  })) then
+            do local _ = Auto.sleep(0.5) end
+            loop_count = py.minus(loop_count, 1)
+            break
+        end
+    until true
+    if __brk_23 then break end
+end
+do local _ = Auto.sleep(3) end
+end
+Mirror.search_road = function(self)
+local _, next_node, start_time
+if py.truthy(cfg.mirror_keyboard_simple_pathfinding) then
+    if py.truthy(__req_mod_search_road.search_road_simple_keyboard()) then
+        return true
+    end
+    do local _ = py.log_level("debug", "简单键盘寻路失败，回退到常规寻路", nil) end
+end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        if py.truthy((function() next_node = py.mcall(self.mirror_map, "get_next_step", py.pack()); return next_node end)()) then
+            if py.truthy(((next_node == true))) then
+                return py.__make_ret(true)
+            end
+            if py.truthy(py.mcall(self.mirror_map, "enter_next_node", py.pack(next_node))) then
+                return py.__make_ret(true)
+            end
+        end
+        do local _ = py.log_level("debug", "未能构建路线图，尝试使用最近节点法重新寻路", nil) end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            local e = tostring(__err)
+            do local _ = py.log_level("debug", ("使用onnx模型寻路出错:" .. py.str(e)), nil) end
+        else
+            error(__err, 0)
+        end
+    end
+    do local _ = Auto.mouse_to_blank({  }, {  }) end
+    if __is_ret then
+            return __ret_val
+    end
+end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        local __brk_24 = false
+        do local __st, __sp = 0, 3; local __step = 1
+            for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_24 = false
+                repeat
+                    local __brk_25 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_25 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_25 then break end
+                    end
+                    if py.truthy(__req_mod_search_road.search_road_default_distance()) then
+                        do local _ = Auto.sleep(1) end
+                        return py.__make_ret(true)
+                    end
+                    if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, {  })) then
+                        return py.__make_ret(true)
+                    end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        return py.__make_ret(false)
+                    end
+                until true
+                if __brk_24 then break end
+            end
+        end
+        local __brk_26 = false
+        do local __st, __sp = 0, 3; local __step = 1
+            for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                local __cont_26 = false
+                repeat
+                    if py.truthy(cfg.background_click) then
+                        break
+                    end
+                    local __brk_27 = false
+                    while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
+                        local __cont_27 = false
+                        repeat
+                            break
+                        until true
+                        if __brk_27 then break end
+                    end
+                    if py.truthy(__req_mod_search_road.search_road_farthest_distance()) then
+                        do local _ = Auto.sleep(1) end
+                        return py.__make_ret(true)
+                    end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        return py.__make_ret(false)
+                    end
+                until true
+                if __brk_26 then break end
+            end
+        end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if py.exc_match(__err, {"InputAttributeError"}) then
+            local e = tostring(__err)
+            do local _ = py.log_level("error", ("寻路出错:" .. py.str(e) .. ", 尝试重进镜牢"), nil) end
+        elseif true then
+            local e = tostring(__err)
+            do local _ = py.log_level("error", ("寻路出错:" .. py.str(e)), nil) end
+            return false
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, { take_screenshot = true })) then
+    return true
+end
+start_time = Auto.now_s()
+do local _ = py.log_level("info", "寻路出错, 尝试重进镜牢", nil) end
+local __brk_28 = false
+while py.truthy(true) do
+    local __cont_28 = false
+    repeat
+        local check_times = py.lazy('retry', 'check_times')
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(((Auto.get_restore_time() ~= nil))) then
+            start_time = py.max(start_time, Auto.get_restore_time())
+        end
+        if py.truthy(check_times(start_time)) then
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            return false
+        end
+        do local _ = Auto.mouse_to_blank({  }, {  }) end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/enter_assets.png" }, {  })) then
+            return true
+        end
+        if (py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) or py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) then
+            do local _ = Auto.sleep(0.5) end
+            __brk_28 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" }, {  })) then
+            __brk_28 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/to_window_assets.png" }, { threshold = 0.75 })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/setting_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+    until true
+    if __brk_28 then break end
+end
+end
+Mirror.re_start = function(self)
+local msg
+local __brk_29 = false
+while py.truthy(true) do
+    local __cont_29 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" }, {  })) then
+            __brk_29 = true
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/forfeit_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "battle/give_up_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/setting_assets.png" }, {  })) then
+            break
+        end
+        do local _ = py.mcall(auto, "key_press", py.pack("esc"), nil) end
+        do local _ = Auto.sleep(1) end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+    until true
+    if __brk_29 then break end
+end
+msg = ("满 身 疮 痍 ！ 重 开 ！此次战败耗时" .. py.str(py.minus(Auto.now_s(), self.start_time)))
+do local _ = py.log_level("info", msg, nil) end
+self.first_battle = true
+self.start_time = Auto.now_s()
+self.solo_formation_attempts = 0
+if py.truthy(self.defense_for_solo) then
+    self.defense_for_solo_state = __req_mod_battle.DefenseForSoloState(self.defense_for_solo_turns)
+end
+self.floor = 0
+self.theme_pack_timing_start_count = 0
+self.current_floor_start_time = nil
+self.current_floor_time_complete = false
+self.floor_detect_failed = false
+end
+Mirror.event_handling = function(self)
+local coordinate, coordinates, event_chance, event_elapsed_time, event_end_time, event_start_time, finishes_bbox, key_word_position, loop_count, positions_list, unknown_pos
+event_start_time = Auto.now_s()
+loop_count = 30
+Auto.set_model("clam")
+event_chance = 15
+local __brk_30 = false
+while py.truthy(true) do
+    local __cont_30 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(((__req_mod_retry.retry() == false))) then
+            return false
+        end
+        if py.truthy(Auto.find_element({ "battle/turn_assets.png" }, {  })) then
+            __brk_30 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "teams/identify_assets.png" }, {  })) then
+            __brk_30 = true
+            break
+        end
+        if py.truthy(Auto.find_element({ "mirror/road_in_mir/legend_assets.png" }, {  })) then
+            __brk_30 = true
+            break
+        end
+        if py.truthy((py.eq(event_chance, 0))) then
+            if py.truthy((function() key_word_position = Auto.find_language_text({ "判定", "check" }, {  }); return key_word_position end)()) then
+                do local _ = Auto.mouse_action_with_pos({ key_word_position }, { offset = false }) end
+                event_chance = py.add(event_chance, 5)
+            end
+        end
+        if py.truthy((py.truthy(py.le(5, event_chance)) and py.truthy(py.lt(event_chance, 10)))) then
+            do local _ = Auto.click_element({ "event/select_first_option_assets.png" }, {  }) end
+            event_chance = py.minus(event_chance, 1)
+        elseif py.truthy((py.truthy(py.gt(5, event_chance)) and py.truthy(py.gt(event_chance, 0)))) then
+            if py.truthy((function() coordinates = Auto.find_element({ "event/select_first_option_assets.png" }, { find_type = "image_with_multiple_targets", threshold = 0.75 }); return coordinates end)()) then
+                local __brk_31 = false
+                for _, coordinate in ipairs(py.iter_list(coordinates)) do
+                    local __cont_31 = false
+                    repeat
+                        do local _ = Auto.mouse_click({ py.sub(coordinate, 0), py.sub(coordinate, 1) }, {  }) end
+                    until true
+                    if __brk_31 then break end
+                end
+                do local _ = __req_mod_retry.retry() end
+            end
+            event_chance = py.minus(event_chance, 1)
+        end
+        if py.truthy((py.lt(event_chance, 0))) then
+            finishes_bbox = Auto.get_bbox("event/continue_assets.png")
+            if py.truthy(Auto.find_text_element({ {"continue", "proceed", "commence", "choices", "confirm", "行判", "始战", "继续"}, finishes_bbox }, {  })) then
+                do local _ = Auto.mouse_click({ py.fdiv(py.add(py.sub(finishes_bbox, 0), py.sub(finishes_bbox, 2)), 2), py.fdiv(py.add(py.sub(finishes_bbox, 1), py.sub(finishes_bbox, 3)), 2) }, {  }) end
+                __brk_30 = true
+                break
+            elseif py.truthy((function() coordinates = Auto.find_element({ "event/select_first_option_assets.png" }, { find_type = "image_with_multiple_targets", threshold = 0.75 }); return coordinates end)()) then
+                local __brk_32 = false
+                for _, coordinate in ipairs(py.iter_list(coordinates)) do
+                    local __cont_32 = false
+                    repeat
+                        do local _ = Auto.mouse_click({ py.sub(coordinate, 0), py.sub(coordinate, 1) }, {  }) end
+                    until true
+                    if __brk_32 then break end
+                end
+                do local _ = __req_mod_retry.retry() end
+            end
+        end
+        if py.truthy((function() unknown_pos = Auto.find_element({ "event/unknown_event.png" }, {  }); return unknown_pos end)()) then
+            if py.truthy(self.defense_for_solo) then
+                do local _ = py.mcall(event_handling, "click_option_avoiding_unknown", py.pack()) end
+            else
+                do local _ = Auto.mouse_click({ py.sub(unknown_pos, 0), py.sub(unknown_pos, 1) }, {  }) end
+            end
+            event_chance = py.minus(event_chance, 1)
+            break
+        end
+        if py.truthy((function() positions_list = Auto.find_element({ "event/select_to_gain_ego.png" }, { find_type = "image_with_multiple_targets", threshold = 0.75 }); return positions_list end)()) then
+            positions_list = py.sorted(positions_list, (function(x) return py.tup(py.sub(x, 1), py.sub(x, 0)) end), false)
+            do local _ = Auto.mouse_click({ py.sub(py.sub(positions_list, 0), 0), py.sub(py.sub(positions_list, 0), 1) }, {  }) end
+            event_chance = py.minus(event_chance, 1)
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/advantage_check.png" }, {  })) then
+            event_chance = py.minus(event_chance, 1)
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/gain_a_ego_depending_on_result.png" }, {  })) then
+            event_chance = py.minus(event_chance, 1)
+            break
+        end
+        if (py.truthy(Auto.find_element({ "event/choices_assets.png" }, {  })) and py.truthy(Auto.find_element({ "event/select_first_option_assets.png" }, {  }))) then
+            do local _ = Auto.click_element({ "event/select_first_option_assets.png" }, {  }) end
+            event_chance = py.minus(event_chance, 1)
+        end
+        if (py.truthy(Auto.find_element({ "event/perform_the_check_feature_assets.png" }, { threshold = 0.75 })) and py.truthy(py.mcall(event_handling, "decision_event_handling", py.pack()))) then
+            break
+        end
+        if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/proceed_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/commence_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/commence_battle_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "event/skip_assets.png" }, { times = 6 })) then
+            break
+        end
+        loop_count = py.minus(loop_count, 1)
+        if py.truthy((py.eq(py.mod(loop_count, 3), 0))) then
+            do local _ = py.log_level("debug", ("事件处理识别次数剩余" .. py.str(loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(loop_count, 20))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 10))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(loop_count, 0))) then
+            do local _ = py.log_level("error", "无法解决事件,尝试回到初始界面", nil) end
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            __brk_30 = true
+            break
+        end
+    until true
+    if __brk_30 then break end
+end
+event_end_time = Auto.now_s()
+event_elapsed_time = py.minus(event_end_time, event_start_time)
+self.event_total_time = py.add(self.event_total_time, event_elapsed_time)
+self.event_times = py.add(self.event_times, 1)
+end
+Mirror.acquire_ego_gift = function(self, type)
+local acquire_card, bbox, button, gift, gift_candidate, gift_candidates, is_owned, my_list, my_scale, ocr_result, owned_gifts, pos, select_bbox, system_nums
+    do
+        local __args_check = py.pack(type)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if type == __a then type = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["type"] ~= nil then type = __kw_tbl["type"] end
+        end
+    end
+    if type == nil then type = 1 end
+my_scale = (py.num(cfg.set_win_size) / py.num(1440))
+Auto.set_model("clam")
+do local _ = Auto.mouse_to_blank({  }, {  }) end
+if py.truthy((py.eq(type, 2))) then
+    pos = Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_refuse_assets.png" }, {  })
+    do local _ = Auto.mouse_click({ py.minus(py.sub(pos, 0), py.mul(500, my_scale)), py.minus(py.sub(pos, 1), py.mul(500, my_scale)) }, {  }) end
+    do local _ = Auto.sleep(cfg.mouse_action_interval) end
+    do local _ = Auto.mouse_click({ py.sub(pos, 0), py.minus(py.sub(pos, 1), py.mul(500, my_scale)) }, {  }) end
+    do local _ = Auto.sleep(cfg.mouse_action_interval) end
+    do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+    do local _ = Auto.sleep(2) end
+    if py.truthy(((__req_mod_retry.retry() == false))) then
+        return false
+    end
+    return
+end
+local __brk_33 = false
+while py.truthy(true) do
+    local __cont_33 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/road_in_mir/ego_gift_get_confirm_assets.png" }, {  })) then
+            __brk_33 = true
+            break
+        end
+        do
+            local __ret_val = nil
+            local __ok, __err = pcall(function()
+                if py.truthy(Auto.find_element({ "mirror/road_in_mir/refuse_gift_confirm_assets.png" }, {  })) then
+                    do local _ = Auto.mouse_click_blank({ times = 1 }) end
+                    do local _ = Auto.sleep(1) end
+                    return py.__make_cont()
+                end
+                acquire_card = Auto.find_element({ "mirror/road_in_mir/acquire_ego_gift_card.png" }, { find_type = "image_with_multiple_targets" })
+                my_list = {}
+                if py.truthy((py.eq(py.len(acquire_card), 2))) then
+                    gift_candidates = {}
+                    local __brk_34 = false
+                    for _, button in ipairs(py.iter_list(acquire_card)) do
+                        local __cont_34 = false
+                        repeat
+                            bbox = py.tup(py.minus(py.sub(button, 0), py.mul(50, my_scale)), py.minus(py.sub(button, 1), py.mul(300, my_scale)), py.add(py.sub(button, 0), py.mul(450, my_scale)), py.add(py.sub(button, 1), py.mul(350, my_scale)))
+                            if (not py.truthy(cfg.not_skip_whitegossypium)) then
+                                ocr_result = Auto.find_language_text({ "白棉花", {"white", "gossypium"}, bbox }, {  })
+                                if py.truthy(py.isinstance(ocr_result, "list")) then
+                                    if py.truthy((py.ge(py.len(ocr_result), 2))) then
+                                        break
+                                    end
+                                end
+                            end
+                            is_owned = py.truthy(Auto.find_language_text({ "已持有", "Owned", bbox }, {  }))
+                            do local _ = py.mcall(gift_candidates, "append", py.pack(py.tup(is_owned, button))) end
+                        until true
+                        if __brk_34 then break end
+                    end
+                    if py.truthy(gift_candidates) then
+                        do local _ = py.mcall(gift_candidates, "sort", py.pack(), { __py_kw = true, key = (function(gift) return py.sub(gift, 0) end) }) end
+                        button = py.sub(py.sub(gift_candidates, 0), 1)
+                        do local _ = Auto.mouse_click({ py.sub(button, 0), py.sub(button, 1) }, {  }) end
+                        do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+                        do local _ = Auto.sleep(2) end
+                        if py.truthy(((__req_mod_retry.retry() == false))) then
+                            return py.__make_ret(false)
+                        end
+                        return py.__make_ret(nil)
+                    end
+                elseif py.truthy((py.eq(py.len(acquire_card), 1))) then
+                    local __brk_35 = false
+                    for _, button in ipairs(py.iter_list(acquire_card)) do
+                        local __cont_35 = false
+                        repeat
+                            bbox = py.tup(py.minus(py.sub(button, 0), py.mul(50, my_scale)), py.minus(py.sub(button, 1), py.mul(300, my_scale)), py.add(py.sub(button, 0), py.mul(450, my_scale)), py.add(py.sub(button, 1), py.mul(350, my_scale)))
+                            if (not py.truthy(cfg.not_skip_whitegossypium)) then
+                                ocr_result = Auto.find_language_text({ "白棉花", {"white", "gossypium"}, bbox }, {  })
+                                if py.truthy(py.isinstance(ocr_result, "list")) then
+                                    if py.truthy((py.ge(py.len(ocr_result), 2))) then
+                                        do local _ = Auto.sleep(1) end
+                                        do local _ = Auto.click_element({ "mirror/road_in_mir/refuse_gift_assets.png" }, { take_screenshot = true }) end
+                                        do local _ = Auto.sleep(1) end
+                                        do local _ = Auto.click_element({ "mirror/road_in_mir/refuse_gift_confirm_assets.png" }, { take_screenshot = true }) end
+                                        do local _ = Auto.sleep(2) end
+                                        if py.truthy(((__req_mod_retry.retry() == false))) then
+                                            return py.__make_ret(false)
+                                        end
+                                        return py.__make_ret(nil)
+                                    end
+                                end
+                            end
+                            do local _ = Auto.mouse_click({ py.sub(button, 0), py.sub(button, 1) }, {  }) end
+                            do local _ = Auto.sleep(1) end
+                            do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+                            do local _ = Auto.sleep(2) end
+                            if py.truthy(((__req_mod_retry.retry() == false))) then
+                                return py.__make_ret(false)
+                            end
+                            return py.__make_ret(nil)
+                        until true
+                        if __brk_35 then break end
+                    end
+                else
+                    system_nums = 0
+                    local __brk_36 = false
+                    for _, button in ipairs(py.iter_list(acquire_card)) do
+                        local __cont_36 = false
+                        repeat
+                            bbox = py.tup(py.minus(py.sub(button, 0), py.mul(50, my_scale)), py.minus(py.sub(button, 1), py.mul(300, my_scale)), py.add(py.sub(button, 0), py.mul(450, my_scale)), py.add(py.sub(button, 1), py.mul(350, my_scale)))
+                            if (not py.truthy(cfg.not_skip_whitegossypium)) then
+                                ocr_result = Auto.find_language_text({ "白棉花", {"white", "gossypium"}, bbox }, {  })
+                                if py.truthy(ocr_result) then
+                                    break
+                                end
+                            end
+                            is_owned = py.truthy(Auto.find_language_text({ "已持有", "Owned", bbox }, {  }))
+                            gift_candidate = py.tup(is_owned, button)
+                            if py.truthy(Auto.find_element({ ("mirror/road_in_mir/acquire_ego_gift/" .. py.str(self.system) .. ".png") }, { my_crop = bbox, threshold = 0.85 })) then
+                                do local _ = py.mcall(my_list, "insert", py.pack(0, gift_candidate)) end
+                                system_nums = py.add(system_nums, 1)
+                            else
+                                if (py.truthy(self.second_system) and (py.truthy((py.eq(self.second_system_setting, 0))) or (py.truthy((py.eq(self.second_system_setting, 1))) and py.truthy(self.shop.fuse_IV)))) then
+                                    if py.truthy(Auto.find_element({ ("mirror/road_in_mir/acquire_ego_gift/" .. py.str(py.sub(py_const.all_systems, self.second_system_select)) .. ".png") }, { my_crop = bbox, threshold = 0.85 })) then
+                                        do local _ = py.mcall(my_list, "insert", py.pack(system_nums, gift_candidate)) end
+                                        break
+                                    end
+                                end
+                                do local _ = py.mcall(my_list, "append", py.pack(gift_candidate)) end
+                            end
+                        until true
+                        if __brk_36 then break end
+                    end
+                    do local _ = py.mcall(my_list, "sort", py.pack(), { __py_kw = true, key = (function(gift) return py.sub(gift, 0) end) }) end
+                    owned_gifts = py.sum((function()
+local __out14 = {}
+    for _, gift in ipairs(py.iter_list(my_list)) do
+        __out14[#__out14 + 1] = py.sub(gift, 0)
+    end
+    return __out14
+end)())
+                    my_list = (function()
+local __out15 = {}
+    for _, gift in ipairs(py.iter_list(my_list)) do
+        __out15[#__out15 + 1] = py.sub(gift, 1)
+    end
+    return __out15
+end)()
+                    if py.truthy(owned_gifts) then
+                        do local _ = py.log_level("debug", ("检测到" .. py.str(owned_gifts) .. "个已持有EGO饰品，已降低选择优先级"), nil) end
+                    end
+                end
+                select_bbox = Auto.get_bbox("mirror/road_in_mir/ego_gift_get_bbox.png")
+                if py.truthy(select_bbox) then
+                    select_bbox = py.tup(py.max(py.minus(py.sub(select_bbox, 0), 100), 0), py.max(py.minus(py.sub(select_bbox, 1), 100), 0), py.min(py.add(py.sub(select_bbox, 2), 100), (py.num(py.mul(cfg.set_win_size, 16)) / py.num(9))), py.min(py.add(py.sub(select_bbox, 3), 100), cfg.set_win_size))
+                end
+                if py.truthy(Auto.find_text_element({ {"0/1", "01", "1/1", "11", "1/2", "12", "/1"} }, { my_crop = select_bbox })) then
+                    local __brk_37 = false
+                    for _, gift in ipairs(py.iter_list(py.sub(my_list, py.__slice_key(nil, 1)))) do
+                        local __cont_37 = false
+                        repeat
+                            do local _ = Auto.mouse_click({ py.sub(gift, 0), py.sub(gift, 1) }, {  }) end
+                            do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                        until true
+                        if __brk_37 then break end
+                    end
+                    do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+                    do local _ = Auto.sleep(2) end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        return py.__make_ret(false)
+                    end
+                    return py.__make_ret(nil)
+                elseif py.truthy(Auto.find_text_element({ {"0/2", "02", "2/2", "22", "/2"} }, { my_crop = select_bbox })) then
+                    local __brk_38 = false
+                    for _, gift in ipairs(py.iter_list(py.sub(my_list, py.__slice_key(nil, 2)))) do
+                        local __cont_38 = false
+                        repeat
+                            do local _ = Auto.mouse_click({ py.sub(gift, 0), py.sub(gift, 1) }, {  }) end
+                            do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                        until true
+                        if __brk_38 then break end
+                    end
+                    do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+                    do local _ = Auto.sleep(2) end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        return py.__make_ret(false)
+                    end
+                    return py.__make_ret(nil)
+                else
+                    local __brk_39 = false
+                    for _, gift in ipairs(py.iter_list(my_list)) do
+                        local __cont_39 = false
+                        repeat
+                            do local _ = Auto.mouse_click({ py.sub(gift, 0), py.sub(gift, 1) }, {  }) end
+                            do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                        until true
+                        if __brk_39 then break end
+                    end
+                    do local _ = Auto.click_element({ "mirror/road_in_mir/acquire_ego_gift_select_assets.png" }, { model = "normal" }) end
+                    do local _ = Auto.sleep(2) end
+                    if py.truthy(((__req_mod_retry.retry() == false))) then
+                        return py.__make_ret(false)
+                    end
+                    return py.__make_ret(nil)
+                end
+            end)
+            local __is_ret = false
+            local __is_brk = false
+            local __is_cont = false
+            if type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+            end
+            if not __ok and type(__err) == 'table' and __err.__pyflow then
+                if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+                elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+                elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+                end
+            end
+            if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
+                if true then
+                    local e = tostring(__err)
+                    do local _ = py.log_level("error", e, nil) end
+                    break
+                else
+                    error(__err, 0)
+                end
+            end
+            if __is_ret then
+                    return __ret_val
+            end
+            if __is_brk then __brk_33 = true; break end
+            if __is_cont then break end
+        end
+    until true
+    if __brk_33 then break end
+end
+end
+Mirror.get_reward_in_road = function(self)
+local _, bonuses, main_loop_count, pos, position
+main_loop_count = 20
+Auto.set_model("clam")
+local __brk_40 = false
+while py.truthy(true) do
+    local __cont_40 = false
+    repeat
+        if py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) then
+            do local _ = Auto.mouse_to_blank({  }, {  }) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, {  })) then
+            return true
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_confirm_assets.png" }, { threshold = 0.75, model = "clam" })) then
+            break
+        end
+        if (py.truthy(self.hard_reward_eligible) and py.truthy(cfg.save_rewards)) then
+            do local _ = Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  }) end
+            do local _ = Auto.sleep(1) end
+            pos = Auto.find_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { take_screenshot = true })
+            if py.truthy(pos) then
+                do local _ = Auto.mouse_click({ py.minus(py.sub(pos, 0), py.mul(300, (py.num(cfg.set_win_size) / py.num(1440)))), py.sub(pos, 1) }, {  }) end
+                do local _ = Auto.sleep(1) end
+            end
+            break
+        elseif py.truthy(Auto.click_element({ "mirror/claim_reward/claim_rewards_assets.png" }, {  })) then
+            do local _ = Auto.sleep(1) end
+            if py.truthy(cfg.no_weekly_bonuses) then
+                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                if py.truthy((py.ge(py.len(bonuses), 1))) then
+                    local __brk_41 = false
+                    do local __st, __sp = 0, py.len(bonuses); local __step = 1
+                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                            local __cont_41 = false
+                            repeat
+                                position = py.mcall(bonuses, "pop", py.pack((-py.num(1))))
+                                do local _ = Auto.mouse_click({ py.sub(position, 0), py.sub(position, 1) }, {  }) end
+                            until true
+                            if __brk_41 then break end
+                        end
+                    end
+                end
+            end
+            if py.truthy(cfg.hard_mirror_single_bonuses) then
+                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                bonuses = py.sorted(bonuses, (function(x) return py.sub(x, 0) end), false)
+                if py.truthy((py.gt(py.len(bonuses), 1))) then
+                    local __brk_42 = false
+                    do local __st, __sp = 0, py.minus(py.len(bonuses), 1); local __step = 1
+                        for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+                            local __cont_42 = false
+                            repeat
+                                if py.truthy((py.le(py.len(bonuses), 1))) then
+                                    __brk_42 = true
+                                    break
+                                end
+                                position = py.sub(bonuses, (-py.num(1)))
+                                do local _ = Auto.mouse_click({ py.sub(position, 0), py.sub(position, 1) }, {  }) end
+                                do local _ = Auto.sleep(cfg.mouse_action_interval) end
+                                bonuses = Auto.find_element({ "mirror/claim_reward/weekly_bonuses.png" }, { find_type = "image_with_multiple_targets", take_screenshot = true })
+                                bonuses = py.sorted(py.or_(bonuses, function() return {} end), (function(x) return py.sub(x, 0) end), false)
+                            until true
+                            if __brk_42 then break end
+                        end
+                    end
+                end
+            end
+            if py.truthy(Auto.click_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { take_screenshot = true })) then
+                do local _ = Auto.sleep(1) end
+            end
+            break
+        end
+        if py.truthy(Auto.click_element({ "mirror/claim_reward/use_enkephalin_assets.png" }, { threshold = 0.75 })) then
+            do local _ = Auto.sleep(1) end
+            break
+        end
+        if py.truthy(Auto.click_element({ "home/close_anniversary_event_assets.png" }, {  })) then
+            break
+        end
+        do local _ = __req_mod_retry.retry() end
+        main_loop_count = py.minus(main_loop_count, 1)
+        if py.truthy((py.eq(py.mod(main_loop_count, 3), 0))) then
+            do local _ = py.log_level("debug", ("镜牢奖励识别次数剩余" .. py.str(main_loop_count) .. "次"), nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 10))) then
+            Auto.set_model("normal")
+            do local _ = Auto.mouse_to_blank({  }, { move_back = false }) end
+            do local _ = py.log_level("debug", "识别模式切换到正常模式", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 5))) then
+            Auto.set_model("aggressive")
+            do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
+        end
+        if py.truthy((py.lt(main_loop_count, 0))) then
+            error("cannotOperateGameError" .. ': ' .. tostring("镜牢奖励领取出错,请手动操作重试"), 0)
+        end
+    until true
+    if __brk_40 then break end
+end
+end
+Mirror.in_shop = function(self)
+do local _ = py.mcall(self.shop, "in_shop", py.pack(self.floor)) end
+end
+M["to_log_with_time"] = to_log_with_time
+M["Mirror"] = Mirror
+py.register("mirror", M)
+rawset(_G.__AALC_MODS, "mirror", M)
+return M
+end
+
+__mods["shared.script_task_scheme"] = function(__load)
+  local require = function(spec)
+    local key = __reqmap["shared.script_task_scheme"][spec]
+    if not key then error("disallowed/unknown require: " .. tostring(spec), 2) end
+    return __load(key)
+  end
+-- AUTO-GENERATED by tools/aalc_bridge/convert.py from AALC (script_task_scheme)
+-- Pure Lua 5.1 / LuaJIT; no goto; task cross-calls via py.get_mod.
+local py = require("py_runtime")
+local _amod = require("aalc_auto")
+local Auto = _amod.Auto or Auto
+local auto = _amod
+local log = _amod.log_obj or log
+local path_manager = _amod.path_manager
+local json = _amod.json
+local function sleep(s) Auto.sleep(s) end
+local M = {}
+M.Auto = Auto
+local cfg = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.cfg then return cd.cfg end
+    local g = rawget(_G, "cfg")
+    if type(g) == "table" then return g end
+    return {}
+end)()
+M.cfg = cfg
+M.path_manager = path_manager
+M.log = log
+if type(cfg.config) ~= "table" then cfg.config = cfg end
+local __SKIP_FN__ = function() return nil end
+local __SKIP_TBL__
+__SKIP_TBL__ = setmetatable({}, { __index = function() return __SKIP_TBL__ end, __call = function() return nil end })
+if type(cfg.get_value) ~= "function" then
+    cfg.get_value = function(a, b, c)
+        if a == cfg then return py.cfg_get(cfg, b, c) else return py.cfg_get(cfg, a, b) end
+    end
+end
+if type(cfg.set_value) ~= "function" then
+    cfg.set_value = function(a, b, c)
+        if a == cfg then py.cfg_set(cfg, b, c) else py.cfg_set(cfg, a, b) end
+    end
+end
+if type(cfg.normalize_and_sync_team_state) ~= "function" then cfg.normalize_and_sync_team_state = function() return true end end
+if type(cfg.rotate_team_queue) ~= "function" then
+    cfg.rotate_team_queue = function(a)
+        local q = cfg.teams_active_queue
+        if type(q) == "table" and #q > 1 then local f = table.remove(q, 1); q[#q + 1] = f end
+        return true
+    end
+end
+local theme_list = (function()
+    local ok, cd = pcall(require, "cfg_defaults")
+    if ok and type(cd) == "table" and cd.theme_list then return cd.theme_list end
+    return { preferred_thresholds = 0, get_effective_theme_pack_list = function() return {} end }
+end)()
+local py_const = require("mirror_const")
+py.register("mirror_const", py_const)
+py.register("aalc_auto", _amod)
+local retry_monitor = { start = function() Auto.retry_monitor_start() end, stop = function() Auto.retry_monitor_stop() end }
+local get_task_hooks = function() return { on_enkephalin_stall = function(msg) log.error(msg); error("cannotOperateGameError: " .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end
+local calculate_the_teams = py.calculate_the_teams
+local check_hard_mirror_time = py.check_hard_mirror_time
+local get_day_of_week = py.get_day_of_week
+local sleep = function(sec) Auto.sleep(sec) end
+local time = function() return Auto.now_s() end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
+local __req_mod_battle = require("battle")
+py.register("battle", __req_mod_battle)
+local __req_mod_get_prize = require("get_prize")
+py.register("get_prize", __req_mod_get_prize)
+local __req_mod_luxcavation = require("luxcavation")
+py.register("luxcavation", __req_mod_luxcavation)
+local __req_mod_make_enkephalin_module = require("make_enkephalin_module")
+py.register("make_enkephalin_module", __req_mod_make_enkephalin_module)
+local __req_mod_mirror = require("mirror")
+py.register("mirror", __req_mod_mirror)
+local __req_mod_team_formation = require("team_formation")
+py.register("team_formation", __req_mod_team_formation)
+local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
+local lunacy_to_enkephalin = py.lazy('make_enkephalin_module', 'lunacy_to_enkephalin')
+local make_enkephalin_module = py.lazy('make_enkephalin_module', 'make_enkephalin_module')
+local battle = py.lazy_singleton("battle", "battle")
+local get_mail_prize = py.lazy('get_prize', 'get_mail_prize')
+local get_pass_prize = py.lazy('get_prize', 'get_pass_prize')
+local EXP_luxcavation = py.lazy('luxcavation', 'EXP_luxcavation')
+local thread_luxcavation = py.lazy('luxcavation', 'thread_luxcavation')
+local Mirror = __req_mod_mirror.Mirror
+local select_battle_team = py.lazy('team_formation', 'select_battle_team')
+local onetime_EXP_process, onetime_thread_process, onetime_mir_process, to_get_reward, init_game, _warn_if_game_monitor_hdr_enabled, Resonate_with_Ahab, _get_game_rendering_scale, _batch_combat, _single_combat_run, Daily_task_wrapper, Buy_enkephalin, Mirror_task, script_task
+onetime_EXP_process = function(combat_count)
+local team
+    do
+        local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+        end
+    end
+    if combat_count == nil then combat_count = 1 end
+if py.truthy(cfg.targeted_teaming_EXP) then
+    team = py.cfg_mcall(cfg, 'get_value', py.pack(("EXP_day_" .. py.str(py.calculate_the_teams()))), nil)
+else
+    team = cfg.daily_teams
+end
+do local _ = __req_mod_luxcavation.EXP_luxcavation(combat_count) end
+do local _ = __req_mod_team_formation.select_battle_team(team) end
+if py.truthy(((py.get_mod("battle").battle.to_battle() == false))) then
+    return false
+end
+do local _ = py.get_mod("battle").battle:fight({ __py_kw = true, combat_count = combat_count }) end
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+do local _ = __req_mod_make_enkephalin_module.make_enkephalin_module() end
+end
+onetime_thread_process = function(combat_count)
+local team
+    do
+        local __args_check = py.pack(combat_count)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if combat_count == __a then combat_count = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["combat_count"] ~= nil then combat_count = __kw_tbl["combat_count"] end
+        end
+    end
+    if combat_count == nil then combat_count = 1 end
+if py.truthy(cfg.targeted_teaming_thread) then
+    team = py.cfg_mcall(cfg, 'get_value', py.pack(("thread_day_" .. py.str(py.get_day_of_week()))), nil)
+else
+    team = cfg.daily_teams
+end
+do local _ = __req_mod_luxcavation.thread_luxcavation(combat_count) end
+do local _ = __req_mod_team_formation.select_battle_team(team) end
+if py.truthy(((py.get_mod("battle").battle.to_battle() == false))) then
+    return false
+end
+do local _ = py.get_mod("battle").battle:fight({ __py_kw = true, combat_count = combat_count }) end
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+do local _ = __req_mod_make_enkephalin_module.make_enkephalin_module() end
+end
+onetime_mir_process = function(team_setting, team_num)
+local mirror_adventure
+    do
+        local __args_check = py.pack(team_setting, team_num)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
+                if team_num == __a then team_num = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
+        end
+    end
+if (py.truthy(cfg.auto_hard_mirror) and py.truthy(py.check_hard_mirror_time())) then
+    do local _ = py.log_level("info", "检测到新的困牢周期，实时切换困难镜牢，设置困牢次数为3", nil) end
+    do local _ = py.cfg_mcall(cfg, 'set_value', py.pack("last_auto_change", py.mcall(py.datetime.now(), "timestamp", py.pack())), nil) end
+    do local _ = py.cfg_mcall(cfg, 'set_value', py.pack("hard_mirror", true), nil) end
+    do local _ = py.cfg_mcall(cfg, 'set_value', py.pack("hard_mirror_chance", 3), nil) end
+end
+do
+    local __ret_val = nil
+    local __ok, __err = pcall(function()
+        mirror_adventure = __req_mod_mirror.Mirror(team_setting, team_num)
+        if py.truthy(py.mcall(mirror_adventure, "run", py.pack())) then
+            mirror_adventure = nil
+            mirror_adventure = nil
+            do local _ = __req_mod_back_init_menu.back_init_menu() end
+            do local _ = __req_mod_make_enkephalin_module.make_enkephalin_module() end
+            return py.__make_ret(true)
+        else
+            return py.__make_ret(false)
+        end
+    end)
+    local __is_ret = false
+    local __is_brk = false
+    local __is_cont = false
+    if type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+    end
+    if not __ok and type(__err) == 'table' and __err.__pyflow then
+        if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+        elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+        elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+        end
+    end
+    if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
+        if true then
+            local e = tostring(__err)
+            do local _ = log.error(("镜牢行动出错: " .. py.str(e))) end
+            return false
+        else
+            error(__err, 0)
+        end
+    end
+    if __is_ret then
+            return __ret_val
+    end
+end
+end
+to_get_reward = function()
+if (not ((py.truthy(cfg.claim_mission_rewards) or py.truthy(cfg.claim_battle_pass_rewards)) or py.truthy(cfg.claim_mail_rewards))) then
+    return
+end
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+if (py.truthy(cfg.claim_mission_rewards) or py.truthy(cfg.claim_battle_pass_rewards)) then
+    if (not py.truthy(__req_mod_get_prize.get_pass_prize(cfg.claim_mission_rewards, cfg.claim_battle_pass_rewards))) then
+        return
+    end
+    do local _ = __req_mod_back_init_menu.back_init_menu() end
+end
+if py.truthy(cfg.claim_mail_rewards) then
+    do local _ = __req_mod_get_prize.get_mail_prize() end
+    do local _ = __req_mod_back_init_menu.back_init_menu() end
+end
+end
+init_game = function()
+    log.debug("初始化游戏")
+    Auto.init_input()
+    if not Auto.check_game_running() then
+        local target = (cfg and type(cfg.game_path) == "string" and cfg.game_path ~= "") and cfg.game_path or "steam://rungameid/1973530"
+        log.info("检测到游戏未运行，正在启动: " .. target)
+        Auto.launch(target)
+        local deadline = Auto.now_s() + 90
+        local started = false
+        while Auto.now_s() < deadline do
+            Auto.sleep(2)
+            if Auto.check_game_running() then started = true; break end
+        end
+        if not started then
+            log.error("启动游戏超时（90s 内未检测到 LimbusCompany 窗口）")
+            return false
+        end
+    end
+    Auto.take_screenshot({})
+    return true
+end
+_warn_if_game_monitor_hdr_enabled = function(hooks)
+    return nil
+end
+Resonate_with_Ahab = function()
+    return nil
+end
+_get_game_rendering_scale = function()
+    return nil
+end
+_batch_combat = function(process_fn, times, max_times)
+local _, last, once, total
+    do
+        local __args_check = py.pack(process_fn, times, max_times)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if process_fn == __a then process_fn = nil end
+                if times == __a then times = nil end
+                if max_times == __a then max_times = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["process_fn"] ~= nil then process_fn = __kw_tbl["process_fn"] end
+            if __kw_tbl["times"] ~= nil then times = __kw_tbl["times"] end
+            if __kw_tbl["max_times"] ~= nil then max_times = __kw_tbl["max_times"] end
+        end
+    end
+if py.truthy((py.le(times, 0))) then
+    return
+end
+if py.truthy((py.gt(times, max_times))) then
+    once = max_times
+    total = py.fdiv(times, max_times)
+    last = py.mod(times, max_times)
+else
+    once = times
+    total = 0
+    last = times
+end
+local __brk_1 = false
+do local __st, __sp = 0, total; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_1 = false
+        repeat
+            do local _ = process_fn(once) end
+        until true
+        if __brk_1 then break end
+    end
+end
+if py.truthy((py.gt(last, 0))) then
+    do local _ = process_fn(last) end
+end
+end
+_single_combat_run = function(exp_times, thread_times)
+local _
+    do
+        local __args_check = py.pack(exp_times, thread_times)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if exp_times == __a then exp_times = nil end
+                if thread_times == __a then thread_times = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["exp_times"] ~= nil then exp_times = __kw_tbl["exp_times"] end
+            if __kw_tbl["thread_times"] ~= nil then thread_times = __kw_tbl["thread_times"] end
+        end
+    end
+local __brk_2 = false
+do local __st, __sp = 0, exp_times; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_2 = false
+        repeat
+            do local _ = onetime_EXP_process() end
+        until true
+        if __brk_2 then break end
+    end
+end
+local __brk_3 = false
+do local __st, __sp = 0, thread_times; local __step = 1
+    for _ = __st, (__step > 0 and (__sp - 1) or (__sp + 1)), __step do
+        local __cont_3 = false
+        repeat
+            do local _ = onetime_thread_process() end
+        until true
+        if __brk_3 then break end
+    end
+end
+end
+Daily_task_wrapper = function(get_reward)
+local wrapper
+    do
+        local __args_check = py.pack(get_reward)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if get_reward == __a then get_reward = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["get_reward"] ~= nil then get_reward = __kw_tbl["get_reward"] end
+        end
+    end
+    if get_reward == nil then get_reward = nil end
+wrapper = function()
+local exp_times, max_times, thread_times
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+do local _ = __req_mod_make_enkephalin_module.make_enkephalin_module() end
+exp_times = cfg.set_EXP_count
+if (py.truthy(get_reward) and py.truthy((py.eq(get_reward, "EXP")))) then
+    exp_times = py.minus(exp_times, 1)
+end
+thread_times = cfg.set_thread_count
+if (py.truthy(get_reward) and py.truthy((py.eq(get_reward, "thread")))) then
+    thread_times = py.minus(thread_times, 1)
+end
+if (py.truthy(cfg.use_continuous_combat) and py.truthy((py.gt(cfg.use_continuous_combat_select, 0)))) then
+    max_times = cfg.use_continuous_combat_select
+    do local _ = _batch_combat(onetime_EXP_process, exp_times, max_times) end
+    do local _ = _batch_combat(onetime_thread_process, thread_times, max_times) end
+else
+    do local _ = _single_combat_run(exp_times, thread_times) end
+end
+end
+return wrapper
+end
+Buy_enkephalin = function()
+local times
+times = cfg.set_lunacy_to_enkephalin
+do local _ = __req_mod_back_init_menu.back_init_menu() end
+do local _ = __req_mod_make_enkephalin_module.lunacy_to_enkephalin(times) end
+end
+Mirror_task = function(hooks)
+local active_hooks, chance, finish_times, hard, i, index, mir_times, mirror_result, msg, t, team_num, team_setting, teams_be_select, useful
+    do
+        local __args_check = py.pack(hooks)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if hooks == __a then hooks = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hooks"] ~= nil then hooks = __kw_tbl["hooks"] end
+        end
+    end
+    if hooks == nil then hooks = nil end
+active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
+mir_times = cfg.set_mirror_count
+if py.truthy(cfg.infinite_dungeons) then
+    mir_times = 9999
+end
+if (py.truthy(cfg.save_rewards) and py.truthy(cfg.hard_mirror)) then
+    mir_times = 1
+    do local _ = py.log_level("info", "启用了保存困牢奖励，将只执行一次困牢，并且不结算", nil) end
+end
+finish_times = 0
+if py.truthy(((active_hooks.on_mirror_progress ~= nil))) then
+    do local _ = py.mcall(active_hooks, "on_mirror_progress", py.pack(0, mir_times)) end
+end
+do local _ = py.cfg_mcall(cfg, 'normalize_and_sync_team_state', py.pack(), { __py_kw = true, persist = false }) end
+local __brk_4 = false
+while py.truthy((py.gt(mir_times, 0))) do
+    local __cont_4 = false
+    repeat
+        useful = false
+        hard = py.truthy(cfg.hard_mirror)
+        teams_be_select = py.cfg_mcall(cfg, 'get_value', py.pack("teams_be_select"), nil)
+        local __brk_5 = false
+        for _, index in ipairs(py.iter_list((function()
+local __out1 = {}
+    for _, __ci2 in ipairs(py.iter_list(py.enumerate(teams_be_select, 0))) do
+        local i = py.sub(__ci2, 0)
+        local t = py.sub(__ci2, 1)
+        if py.truthy(((t == true))) then
+            __out1[#__out1 + 1] = i
+        end
+    end
+    return __out1
+end)())) do
+            local __cont_5 = false
+            repeat
+                team_setting = py.sub(cfg.teams, (py.str(py.add(index, 1))))
+                if py.truthy(((team_setting.fixed_team_use == false))) then
+                    useful = true
+                    __brk_5 = true
+                    break
+                end
+                if (py.truthy((py.eq(team_setting.fixed_team_use_select, 1))) and py.truthy(((hard == false)))) then
+                    useful = true
+                    __brk_5 = true
+                    break
+                end
+                if (py.truthy((py.eq(team_setting.fixed_team_use_select, 0))) and py.truthy(((hard == true)))) then
+                    useful = true
+                    __brk_5 = true
+                    break
+                end
+            until true
+            if __brk_5 then break end
+        end
+        if py.truthy(((useful == false))) then
+            __brk_4 = true
+            break
+        end
+        if (not py.truthy(cfg.teams_active_queue)) then
+            __brk_4 = true
+            break
+        end
+        team_num = py.sub(cfg.teams_active_queue, 0)
+        team_setting = py.sub(cfg.teams, (py.str(team_num)))
+        if py.truthy(team_setting.fixed_team_use) then
+            if ((py.truthy((py.eq(team_setting.fixed_team_use_select, 0))) and (not py.truthy(cfg.hard_mirror))) or (py.truthy((py.eq(team_setting.fixed_team_use_select, 1))) and py.truthy(cfg.hard_mirror))) then
+                do local _ = py.cfg_mcall(cfg, 'rotate_team_queue', py.pack(), nil) end
+                break
+            end
+        end
+        mirror_result = onetime_mir_process(team_setting, team_num)
+        if py.truthy(mirror_result) then
+            do local _ = py.cfg_mcall(cfg, 'rotate_team_queue', py.pack(), nil) end
+            mir_times = py.minus(mir_times, 1)
+            if (py.truthy(cfg.hard_mirror) and py.truthy(cfg.auto_hard_mirror)) then
+                chance = py.minus(cfg.hard_mirror_chance, 1)
+                do local _ = py.cfg_mcall(cfg, 'set_value', py.pack("hard_mirror_chance", chance), nil) end
+                if py.truthy((py.eq(chance, 0))) then
+                    do local _ = py.cfg_mcall(cfg, 'set_value', py.pack("hard_mirror", false), nil) end
+                end
+            end
+            finish_times = py.add(finish_times, 1)
+            if py.truthy(((active_hooks.on_mirror_progress ~= nil))) then
+                do local _ = py.mcall(active_hooks, "on_mirror_progress", py.pack(finish_times, mir_times)) end
+            end
+            msg = ("已完成 " .. py.str(finish_times) .. " 次镜牢")
+            do local _ = py.log_level("info", msg, nil) end
+            if (py.truthy((py.eq(finish_times, 1))) and py.truthy(cfg.re_claim_rewards)) then
+                do local _ = to_get_reward() end
+            end
+        end
+    until true
+    if __brk_4 then break end
+end
+if py.truthy(((active_hooks.on_mirror_finished ~= nil))) then
+    do local _ = py.mcall(active_hooks, "on_mirror_finished", py.pack()) end
+end
+if (py.truthy(cfg.re_claim_rewards) and py.truthy((py.gt(finish_times, 1)))) then
+    do local _ = to_get_reward() end
+end
+end
+script_task = function(hooks)
+local actions, active_hooks, dt_end, dt_start, duration, get_reward, hours, minutes, power_action, run_time, secends, seconds, should_exit_aalc, start_time, task, task_list
+    do
+        local __args_check = py.pack(hooks)
+        local __kw_tbl = nil
+        for __i = 1, __args_check.n do
+            local __a = __args_check[__i]
+            if type(__a) == 'table' and __a.__py_kw then
+                __kw_tbl = __a
+                if hooks == __a then hooks = nil end
+            end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hooks"] ~= nil then hooks = __kw_tbl["hooks"] end
+        end
+    end
+    if hooks == nil then hooks = nil end
+active_hooks = py.or_(hooks, function() return { on_enkephalin_stall = function(msg) log.error(msg); error('cannotOperateGameError: ' .. tostring(msg), 0) end, on_hdr_warning = nil, on_mirror_progress = nil, on_mirror_finished = nil, on_task_completed = nil } end)
+start_time = time()
+do local _ = init_game() end
+do local _ = _warn_if_game_monitor_hdr_enabled(active_hooks) end
+if py.truthy(cfg.skip_enkephalin) then
+    do local _ = py.log_level("info", "设置了跳过合成脑啡肽，将不会自动合成\nSet to skip make enkephalin, it will not to do", nil) end
+end
+if (not py.truthy(cfg.simulator)) then
+    if py.truthy((py.eq(_get_game_rendering_scale(), 2))) then
+        do local _ = py.log_level("warn", "当前游戏渲染比例为低, 可能会导致识别错误, 建议设置为中或更高", nil) end
+    end
+    if py.truthy((py.eq(cfg.set_win_size, 720))) then
+        do local _ = py.log_level("warn", "当前游戏分辨率为1280*720, 可能会导致识别错误或卡死, 建议设置为更高分辨率", nil) end
+    end
+end
+do local _ = path_manager.initialize_paths() end
+do local _ = Auto.clear_img_cache() end
+do local _ = py.log_level("debug", ("初始化图片路径: " .. py.str(path_manager.pic_path)), nil) end
+do local _ = py.mcall(retry_monitor, "start", py.pack()) end
+if py.truthy(cfg.resonate_with_Ahab) then
+    do local _ = Resonate_with_Ahab() end
+end
+get_reward = nil
+if py.truthy(Auto.click_element({ "battle/turn_assets.png" }, { take_screenshot = true })) then
+    get_reward = py.get_mod("battle").battle:fight()
+end
+task_list = {}
+if py.truthy(cfg.daily_task) then
+    do local _ = py.mcall(task_list, "append", py.pack(Daily_task_wrapper(get_reward))) end
+end
+if py.truthy(cfg.get_reward) then
+    do local _ = py.mcall(task_list, "append", py.pack(to_get_reward)) end
+end
+if py.truthy(cfg.buy_enkephalin) then
+    do local _ = py.mcall(task_list, "append", py.pack(Buy_enkephalin)) end
+end
+if py.truthy(cfg.mirror) then
+    do local _ = py.mcall(task_list, "append", py.pack((function() return Mirror_task(active_hooks) end))) end
+end
+local __brk_6 = false
+for _, task in ipairs(py.iter_list(task_list)) do
+    local __cont_6 = false
+    repeat
+        do local _ = task() end
+    until true
+    if __brk_6 then break end
+end
+if (py.truthy(cfg.set_reduce_miscontact) and (not py.truthy(cfg.simulator))) then
+    do local _ = nil end
+end
+do local _ = py.log_level("info", "脚本任务已经完成", nil) end
+dt_start = py.datetime.fromtimestamp(start_time)
+dt_end = py.datetime.fromtimestamp(time())
+duration = py.minus(dt_end, dt_start)
+secends = py.mcall(duration, "total_seconds", py.pack())
+do local __u3 = py.divmod(secends, 60)
+minutes = py.sub(__u3, 0)
+seconds = py.sub(__u3, 1)
+end
+do local __u4 = py.divmod(minutes, 60)
+hours = py.sub(__u4, 0)
+minutes = py.sub(__u4, 1)
+end
+run_time = (py.strfmt("02", py.int(hours)) .. ":" .. py.strfmt("02", py.int(minutes)) .. ":" .. py.strfmt("02", py.int(seconds)))
+if py.truthy(((active_hooks.on_task_completed ~= nil))) then
+    do local _ = py.mcall(active_hooks, "on_task_completed", py.pack(run_time)) end
+end
+if py.truthy(cfg.resonate_with_Ahab) then
+    do local _ = Resonate_with_Ahab() end
+end
+should_exit_aalc = false
+if py.truthy((py.eq(py.mcall(py.platform_mod, "system", py.pack()), "Windows"))) then
+    do local _ = py.mcall(retry_monitor, "stop", py.pack()) end
+    do local __u5 = py.tup({}, "none")
+    actions = py.sub(__u5, 0)
+    power_action = py.sub(__u5, 1)
+    end
+    do
+        local __ret_val = nil
+        local __ok, __err = pcall(function()
+            should_exit_aalc = false
+        end)
+        local __is_ret = false
+        local __is_brk = false
+        local __is_cont = false
+        if type(__err) == 'table' and __err.__pyflow then
+            if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+            elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+            elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+            end
+        elseif __ok and type(__ret_val) == 'table' and __ret_val.__pyret then
+        end
+        if not __ok and type(__err) == 'table' and __err.__pyflow then
+            if __err.kind == 'ret' then __is_ret = true; __ret_val = __err.v; __ok = true
+            elseif __err.kind == 'brk' then __is_brk = true; __ok = true
+            elseif __err.kind == 'cont' then __is_cont = true; __ok = true
+            end
+        end
+        if not __ok and not __is_ret and not __is_brk and not __is_cont then
+            if py.is_cancel_err(__err) then error(__err, 0) end
+            if true then
+                do local _ = log.error("脚本结束后的操作失败") end
+            else
+                error(__err, 0)
+            end
+        end
+        if __is_ret then
+                return __ret_val
+        end
+    end
+end
+if py.truthy(cfg.simulator) then
+    if py.truthy((py.eq(cfg.simulator_type, 0))) then
+        local MumuControl = __SKIP_FN__
+        do local _ = nil end
+    end
+end
+if py.truthy(should_exit_aalc) then
+    return 0
+end
+return nil
+end
+M["onetime_EXP_process"] = onetime_EXP_process
+M["onetime_thread_process"] = onetime_thread_process
+M["onetime_mir_process"] = onetime_mir_process
+M["to_get_reward"] = to_get_reward
+M["init_game"] = init_game
+M["_warn_if_game_monitor_hdr_enabled"] = _warn_if_game_monitor_hdr_enabled
+M["Resonate_with_Ahab"] = Resonate_with_Ahab
+M["_get_game_rendering_scale"] = _get_game_rendering_scale
+M["_batch_combat"] = _batch_combat
+M["_single_combat_run"] = _single_combat_run
+M["Daily_task_wrapper"] = Daily_task_wrapper
+M["Buy_enkephalin"] = Buy_enkephalin
+M["Mirror_task"] = Mirror_task
+M["script_task"] = script_task
+py.register("script_task_scheme", M)
+rawset(_G.__AALC_MODS, "script_task_scheme", M)
+return M
+end
+
 __mods["shared.neo_task_runner"] = function(__load)
   local require = function(spec)
     local key = __reqmap["shared.neo_task_runner"][spec]
@@ -4394,17 +16543,24 @@ local function rpc(payload)
 end
 
 local function is_cancelled()
-    local ok, res = pcall(rpc, { op = "cancelled" })
-    if ok and type(res) == "table" and res.cancelled then
-        return true
+    if not (Auto and Auto._rpc) then return false end
+    local ok, rc, s = pcall(Auto._rpc, "cancelled", "{}")
+    if ok then
+        if type(rc) == "table" then return rc.cancelled == true end
+        if type(s) == "string" and s:find('"cancelled":true', 1, true) then return true end
     end
     return false
 end
 
 local function now_ms()
-    local ok, res = pcall(rpc, { op = "now_ms" })
-    if ok and type(res) == "table" and type(res.ms) == "number" then
-        return res.ms
+    if not (Auto and Auto._rpc) then return 0 end
+    local ok, rc, s = pcall(Auto._rpc, "now_ms", "{}")
+    if ok then
+        if type(rc) == "table" and type(rc.ms) == "number" then return rc.ms end
+        if type(s) == "string" and #s > 0 then
+            local ok_d, d = pcall(json.decode, s)
+            if ok_d and type(d) == "table" and type(d.ms) == "number" then return d.ms end
+        end
     end
     return 0
 end
@@ -4433,14 +16589,26 @@ local function merge_opts_into_cfg(opts)
     end
     for k, v in pairs(opts) do
         if type(k) == "string" and k ~= "_cfg" then
+            local existing = rawget(cfg, k)
+            local coerced = v
+            if type(existing) == "boolean" and type(v) == "string" then
+                if v == "true" or v == "True" or v == "1" then
+                    coerced = true
+                elseif v == "false" or v == "False" or v == "0" then
+                    coerced = false
+                end
+            elseif type(existing) == "number" and type(v) == "string" then
+                local nv = tonumber(v)
+                if nv ~= nil then coerced = nv end
+            end
             pcall(function()
                 if type(rawget(cfg, "set_value")) == "function" and rawget(cfg, "_store") ~= nil then
-                    cfg:set_value(k, v)
+                    cfg:set_value(k, coerced)
                 else
-                    rawset(cfg, k, v)
+                    rawset(cfg, k, coerced)
                 end
             end)
-            rawset(cfg, k, v)
+            rawset(cfg, k, coerced)
         end
     end
 end
@@ -4506,6 +16674,7 @@ function M.make(spec)
     local state = 0 -- 0 running, 1 done, 2 failed, 3 cancelled
     local started_ms = 0
     local timeout_sec = tonumber(spec.timeout_sec) or 0
+    local restore_sleep = nil
 
     local function runner(opts)
         merge_opts_into_cfg(opts)
@@ -4529,7 +16698,9 @@ function M.make(spec)
         local restore = function()
             if Auto and saved_auto_sleep then Auto.sleep = saved_auto_sleep end
             M._active_sleep = nil
+            restore_sleep = nil
         end
+        restore_sleep = restore
 
         local ok, err
         if type(spec.pre) == "function" then
@@ -4547,8 +16718,13 @@ function M.make(spec)
                 restore()
                 error(args[1], 0)
             end
+            local call_args = args
+            if #args == 1 and type(args[1]) == "table" and args[1].__py_kw == nil then
+                call_args = args[1]
+            end
+            local unpack_fn = (type(table) == "table" and table.unpack) or unpack
             ok, err = pcall(function()
-                return entry(table.unpack(args))
+                return entry(unpack_fn(call_args, 1, call_args.n or #call_args))
             end)
         else
             ok, err = pcall(entry)
@@ -4589,7 +16765,7 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         -- start() contract: 0 = launched; step() reports done/failed/cancelled.
@@ -4599,11 +16775,13 @@ function M.make(spec)
     local function step()
         if finished or not co then return state end
         if is_cancelled() then
+            if restore_sleep then restore_sleep() end
             state = 3
             finished = true
             return state
         end
         if timeout_sec > 0 and (now_ms() - started_ms) > timeout_sec * 1000 then
+            if restore_sleep then restore_sleep() end
             if Auto and Auto.log then pcall(Auto.log, "error", "task timeout") end
             state = 2
             finished = true
@@ -4611,6 +16789,7 @@ function M.make(spec)
         end
         local ok, err = coroutine.resume(co)
         if not ok then
+            if restore_sleep then restore_sleep() end
             local msg = tostring(err)
             if msg:find("__neo_cancelled__", 1, true) or is_cancelled() then
                 state = 3
@@ -4620,13 +16799,15 @@ function M.make(spec)
             end
             finished = true
         elseif coroutine.status(co) == "dead" then
-            state = 1
+            if restore_sleep then restore_sleep() end
+            if is_cancelled() then state = 3 else state = 1 end
             finished = true
         end
         return state
     end
 
     local function stop()
+        if restore_sleep then restore_sleep() end
         finished = true
         state = 3
         co = nil
@@ -4646,6 +16827,8 @@ __mods["restart_game.init"] = function(__load)
     return __load(key)
   end
 local mod = require("retry")
+local _sts = require("script_task_scheme")
+local _bim = require("back_init_menu")
 local runner = require("neo_task_runner")
 
 local function build_args(opts)
@@ -4655,7 +16838,20 @@ end
 
 return runner.make({
     module = mod,
-    entry = "restart_game, retry.restart_game",
+    entry = function()
+        -- kill_game is idempotent (taskkill on a missing process is harmless);
+        -- always run it so a stale capture cannot make us skip the kill and
+        -- launch a second Steam instance.
+        local ok, err = pcall(mod.kill_game)
+        if not ok then
+            require("aalc_auto").log_obj.warning("重启游戏：关闭游戏失败 " .. tostring(err))
+        end
+        mod.restart_game()
+        if _sts and _sts.Auto then
+            return _sts.Auto.check_game_running()
+        end
+        return true
+    end,
     build_args = build_args,
 })
 end

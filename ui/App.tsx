@@ -1,518 +1,331 @@
-import { effect, mount, signal, Text, View, nativeComponent, type NativeComponentRef, type Signal } from "nsh";
-import { Application, Window } from "nsh/desktop";
-import { Button, Input } from "nsh/base";
+import { createMotion, effect, mount, signal, Text, View, windowSize, type JSX } from "nsh";
+import { Button, Progress, ResizablePanel, ResizablePanelGroup } from "nsh/base";
+import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
+import {
+  AfterCompletionDialog,
+  CredsDialog,
+  ExitDialog,
+  LogDetailsDialog,
+} from "./src/components/Dialogs";
+import { HomeOverview } from "./src/components/HomeOverview";
+import { MonitorPane } from "./src/components/MonitorPane";
+import { SettingsPage } from "./src/components/SettingsPage";
+import { StatsPage } from "./src/components/StatsPage";
+import { TaskSidebar } from "./src/components/TaskSidebar";
+import { TaskHeader, TaskWorkbench } from "./src/components/TaskWorkbench";
+import { TeamsPage } from "./src/components/TeamsPage";
+import { ThemePacksPage } from "./src/components/ThemePacksPage";
+import { TitleBarBar } from "./src/components/TitleBarBar";
+import { ToastHost } from "./src/components/ui";
+import {
+  activePage,
+  childStage,
+  compactTab,
+  exitRequested,
+  formatElapsed,
+  logs,
+  monitorWidth,
+  pendingQuit,
+  runMetrics,
+  selectedTaskId,
+  selectTask,
+  sidebarCollapsed,
+  sidebarWidth,
+  stopTask,
+  taskStatus,
+} from "./src/store";
 
-type PreviewState = {
-  state: string;
-  detail?: string | null;
-  reason?: number | null;
-  session?: number | null;
-  notes?: string;
-  width?: number;
-  height?: number;
-  signInName?: string;
-  hasSavedCred?: boolean;
-  savedUser?: string | null;
-};
+const WIDE_SPLIT_WIDTH = 960;
 
-type PreviewViewState = { view: "shown" | "parked" | "offscreen" };
-type CredState = { hasSavedCred?: boolean; savedUser?: string | null };
-
-// `neo-limbus.preview` (native/neo-limbus-native/src/preview.rs) starts the
-// separate `neo-limbus-viewer.exe` window, which hosts the RDP ActiveX
-// control in child-session mode (1920x1080), and captures its window with
-// Windows Graphics Capture for this stage. NSH itself never hosts RDP.
-const Preview = nativeComponent<{}, { state: PreviewState; view: PreviewViewState; creds: CredState }>("neo-limbus.preview", {
-  props: [],
-  events: ["state", "view", "creds"],
-});
-
-const STAGE_LABEL: Record<string, string> = {
-  idle: "远程窗口未打开",
-  starting: "正在打开远程窗口…",
-  connecting: "连接中…",
-  logging_in: "登录子会话…",
-  connected: "子会话已连接",
-  disconnected: "远程窗口已关闭",
-  closed: "远程窗口已退出（游戏继续）",
-  logged_off: "子会话已注销",
-  logoff_failed: "注销失败",
-  error: "错误",
-};
-
-const STAGE_COLOR: Record<string, string> = {
-  idle: "#94a3b8",
-  starting: "#fbbf24",
-  connecting: "#fbbf24",
-  logging_in: "#fbbf24",
-  connected: "#34d399",
-  disconnected: "#94a3b8",
-  closed: "#94a3b8",
-  logged_off: "#94a3b8",
-  logoff_failed: "#f87171",
-  error: "#f87171",
-};
-
-const BTN_PRIMARY = {
-  height: 30,
-  paddingLeft: 12,
-  paddingRight: 12,
-  borderRadius: 6,
-  backgroundColor: "#2563eb",
-  alignItems: "center",
-  justifyContent: "center",
-} as const;
-
-const BTN_SECONDARY = {
-  height: 30,
-  paddingLeft: 12,
-  paddingRight: 12,
-  borderRadius: 6,
-  backgroundColor: "#334155",
-  alignItems: "center",
-  justifyContent: "center",
-} as const;
-
-const BTN_DANGER = {
-  height: 30,
-  paddingLeft: 12,
-  paddingRight: 12,
-  borderRadius: 6,
-  backgroundColor: "#b91c1c",
-  alignItems: "center",
-  justifyContent: "center",
-} as const;
-
-const BTN_TEXT = { color: "#f8fafc", fontSize: 13 } as const;
-
-type AppProps = { exitRequested: Signal<boolean> };
-
-function App(props: AppProps) {
-  let previewRef: NativeComponentRef | null = null;
-
-  const stage = signal("idle");
-  const detail = signal("");
-  const notes = signal("");
-  const sessionId = signal<number | null>(null);
-  const signInName = signal("");
-  const hasSavedCred = signal(false);
-  const savedUser = signal("");
-  const rememberCred = signal(true);
-  const manual = signal(true);
-  const showCreds = signal(false);
-  const username = signal("");
-  const password = signal("");
-  const synced = signal(false);
-  const viewMode = signal<"none" | "shown" | "parked">("none");
-  const suppressViewFocus = signal(false);
-  const pendingQuit = signal(false);
-  const exitError = signal("");
-
-  const send = (name: string, args?: unknown) => {
-    previewRef?.command(name, args ?? {});
+function TaskStatusBar() {
+  const runBarExpanded = signal(false);
+  const latestLog = () => {
+    const list = logs();
+    return list.length > 0 ? list[list.length - 1] : null;
   };
+  const recentLogs = () => logs().slice(-4);
+  const m = () => runMetrics();
+  const st = () => taskStatus();
 
-  const defaultUser = () => username() || savedUser() || signInName() || "";
-
-  const applySavedCred = (saved: boolean, user?: string | null) => {
-    hasSavedCred.set(saved);
-    const nextUser = user ?? "";
-    savedUser.set(nextUser);
-    if (nextUser && !username()) username.set(nextUser);
-  };
-
-  const onCreds = (e: CredState) => {
-    applySavedCred(Boolean(e.hasSavedCred), e.savedUser);
-  };
-
-  const onState = (e: PreviewState) => {
-    stage.set(e.state);
-    detail.set(e.detail ?? "");
-    notes.set(e.notes ?? "");
-    sessionId.set(e.session ?? null);
-    if (e.hasSavedCred !== undefined) {
-      applySavedCred(Boolean(e.hasSavedCred), e.savedUser);
-    }
-    const name = e.signInName ?? "";
-    if (name) {
-      signInName.set(name);
-      if (!username()) username.set(name);
-    }
-    if (e.state === "logoff_failed") {
-      pendingQuit.set(false);
-      exitError.set(e.detail ?? "注销子会话失败");
-      showCreds.set(false);
-      return;
-    }
-    if (e.state === "logged_off") {
-      exitError.set("");
-      showCreds.set(false);
-      viewMode.set("none");
-      return;
-    }
-    if (e.state === "starting" || e.state === "connected" || e.state === "connecting" || e.state === "logging_in") {
-      showCreds.set(false);
-      exitError.set("");
-      if (e.state === "connected" && e.hasSavedCred && e.savedUser && e.savedUser === username()) {
-        password.set("");
-      }
-    } else if (e.state === "error") {
-      // A rejected credential / failed automatic sign-in: keep the in-app
-      // form open so the password can be corrected; the native preflight
-      // refuses to retry on its own (10 wrong attempts lock the account).
-      password.set("");
-      showCreds.set(true);
-    } else if (e.state === "closed" || e.state === "disconnected" || e.state === "idle") {
-      showCreds.set(false);
-      if (e.state !== "disconnected") viewMode.set("none");
-    }
-  };
-
-  // After "keep running" the app minimizes; an arriving `view=parked` event
-  // must not bring the minimized window back. The next `shown` clears it.
-  const onView = (e: PreviewViewState) => {
-    if (e.view === "parked") {
-      viewMode.set("parked");
-      if (!suppressViewFocus()) Window.get("main")?.focus();
-    } else if (e.view === "offscreen") {
-      viewMode.set("parked");
-    } else if (e.view === "shown") {
-      viewMode.set("shown");
-      suppressViewFocus.set(false);
-    }
-  };
-
-  effect(() => {
-    if (pendingQuit() && stage() === "logged_off") {
-      Application.quit();
-    }
-  });
-
-  const openCreds = () => {
-    if (!username()) {
-      const preferred = savedUser() || signInName();
-      if (preferred) username.set(preferred);
-    }
-    showCreds.set(true);
-  };
-
-  const onOpen = () => {
-    if (viewMode() === "parked") {
-      send("restore");
-      return;
-    }
-    if (viewMode() === "shown") {
-      if (stage() === "connected" || stage() === "connecting" || stage() === "logging_in" || stage() === "starting") {
-        send("focus");
-        return;
-      }
-    }
-    if (password()) {
-      send("connect", { user: defaultUser(), password: password(), remember: rememberCred() });
-    } else {
-      // Reuse saved Credential Manager entry (or try automatic CredSSP first
-      // when nothing is saved; the viewer reports an error and the form opens).
-      send("connect", {});
-    }
-  };
-
-  const submitCreds = () => {
-    if (!defaultUser()) openCreds();
-    const user = defaultUser();
-    if (!user) return;
-    username.set(user);
-    send("connect", { user, password: password(), remember: rememberCred() });
-  };
-
-  const clearSavedCred = () => {
-    send("clearSavedCred", {});
-  };
-
-  const toggleManual = () => {
-    const next = !manual();
-    manual.set(next);
-    send("viewOnly", { on: !next });
-    if (next) send("focus");
-  };
-
-  const parkViewer = () => {
-    send("park");
-    exitError.set("");
-  };
-
-  const quitViewer = () => {
-    send("close");
-    showCreds.set(false);
-    detail.set("");
-  };
-
-  const keepRunning = () => {
-    props.exitRequested.set(false);
-    exitError.set("");
-    showCreds.set(false);
-    suppressViewFocus.set(true);
-    send("park", { offscreen: true });
-    Window.get("main")?.minimize();
-  };
-
-  const stopAndLogoff = () => {
-    if (pendingQuit()) return;
-    exitError.set("");
-    pendingQuit.set(true);
-    send("logoff");
+  const openMonitor = () => {
+    const runningId = st().taskId;
+    if (runningId) selectTask(runningId, true);
+    else activePage.set("task");
+    compactTab.set("monitor");
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#0f172a", padding: 12, gap: 8 }}>
-      <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", rowGap: 6 }}>
-          <Text style={{ color: "#f1f5f9", fontSize: 17, fontWeight: "700" }}>Neo Limbus</Text>
-          <Text style={{ color: "#64748b", fontSize: 12 }}>边狱巴士小助手</Text>
-          <Text style={{ color: STAGE_COLOR[stage()] ?? "#94a3b8", fontSize: 13 }}>
-            {STAGE_LABEL[stage()] ?? stage()}
-          </Text>
-          <If when={viewMode() === "parked" && stage() === "connected"}>
-            <Text style={{ color: "#fbbf24", fontSize: 12 }}>窗口已隐藏</Text>
-          </If>
-          <View style={{ flex: 1 }} />
-          <Button
-            onPress={toggleManual}
-            style={{
-              height: 30,
-              paddingLeft: 12,
-              paddingRight: 12,
-              borderRadius: 6,
-              backgroundColor: manual() ? "#2563eb" : "#334155",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text style={BTN_TEXT}>{manual() ? "手动操作: 开" : "仅观看"}</Text>
-          </Button>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", rowGap: 6, justifyContent: "flex-end" }}>
-          <Button onPress={onOpen} style={BTN_PRIMARY}>
-            <Text style={BTN_TEXT}>打开远程窗口</Text>
-          </Button>
-          <Button onPress={openCreds} style={BTN_SECONDARY}>
-            <Text style={BTN_TEXT}>凭据连接…</Text>
-          </Button>
-          <Button onPress={parkViewer} style={BTN_SECONDARY}>
-            <Text style={BTN_TEXT}>隐藏远程窗口</Text>
-          </Button>
-          <Button onPress={quitViewer} style={BTN_SECONDARY}>
-            <Text style={BTN_TEXT}>退出远程窗口</Text>
-          </Button>
-          <Button onPress={() => send("logoff")} style={BTN_SECONDARY}>
-            <Text style={BTN_TEXT}>注销子会话</Text>
-          </Button>
-        </View>
-      </View>
-
-      <View style={{ flex: 1, backgroundColor: "#020617", borderRadius: 8, overflow: "hidden" }}>
-        <Preview
-          ref={(node) => {
-            previewRef = node;
-            if (node && !synced()) {
-              synced.set(true);
-              node.command("sync", {});
-            }
-          }}
-          onState={onState}
-          onView={onView}
-          onCreds={onCreds}
-          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+    <View
+      testID="task-status-bar"
+      class="border-t border-black/[0.06] dark:border-white/[0.08] bg-white/75 dark:bg-white/[0.045] shrink-0 overflow-hidden"
+    >
+      <If when={st().progress !== null}>
+        <Progress
+          value={st().progress ?? 0}
+          class="w-full"
+          trackClass="h-[2px] w-full bg-black/[0.05] dark:bg-white/[0.08]"
+          indicatorClass="h-full bg-primary transition-all duration-300 ease-out"
         />
-        <If when={stage() !== "connected"}>
-          <View
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              alignItems: "center",
-              justifyContent: "center",
-              pointerEvents: "none",
-            }}
-          >
-            <Text style={{ color: "#64748b", fontSize: 14 }}>
-              {stage() === "idle"
-                ? "打开远程窗口后，这里每 2 秒显示一帧子会话画面"
-                : stage() === "error" || stage() === "logoff_failed"
-                  ? detail() || "打开远程窗口失败"
-                  : STAGE_LABEL[stage()] ?? stage()}
-            </Text>
-            <Text style={{ color: "#475569", fontSize: 11 }}>
-              {stage() === "closed"
-                ? "游戏仍在子会话中运行；点「打开远程窗口」重新连接预览"
-                : "远程窗口是独立窗口；NSH 只显示低频预览，键鼠操作在远程窗口里进行"}
-            </Text>
-          </View>
-        </If>
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Text style={{ color: "#94a3b8", fontSize: 12 }}>
-          {`子会话 ${DESKTOP_SIZE()} · 预览 WGC ≈2 秒/帧 · session=${sessionId() ?? "-"} · 凭据: ${
-            hasSavedCred() ? `已保存(${savedUser() || "-"})` : "未保存"
-          } · 窗口: ${
-            viewMode() === "parked" ? "已隐藏（游戏继续）" : viewMode() === "shown" ? "显示中" : "未打开"
-          } · 输入: ${manual() ? "手动操作（在远程窗口里点击/键盘）" : "仅观看（view-only，拦截输入）"}`}
-        </Text>
-        <View style={{ flex: 1 }} />
-        <Text style={{ color: "#64748b", fontSize: 11 }}>
-          {`detail=${detail() || "-"}  notes=${notes() || "-"}`}
-        </Text>
-      </View>
-
-      <If when={showCreds()}>
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(2, 6, 23, 0.86)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <View style={{ width: 480, maxWidth: "92%", padding: 20, gap: 10, backgroundColor: "#f8fafc", borderRadius: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600", color: "#0f172a" }}>子会话登录凭据</Text>
-            <Text style={{ fontSize: 12, color: "#475569" }}>
-              {"默认使用当前 Windows 用户（微软账户为 MicrosoftAccount\\邮箱，不是 Windows Hello PIN）。开启「记住密码」后，仅在连接成功后加密保存到 Windows 凭据管理器（Neo Limbus/child-session/localhost）；连续输错 10 次会锁定账户 10 分钟。"}
-            </Text>
-            <Input
-              value={username()}
-              placeholder={"用户名，如 MicrosoftAccount\\you@outlook.com 或 计算机名\\aalc"}
-              onChange={(e) => username.set(e.value)}
-              class="h-[32px] px-2 rounded-[6px] border border-black/10 text-[13px]"
-            />
-            <Input
-              value={password()}
-              masked
-              autoFocus
-              autoComplete="current-password"
-              placeholder={hasSavedCred() && username() === savedUser() ? "留空则复用已保存密码，或输入新密码" : "账户密码（不是 PIN）"}
-              onChange={(e) => password.set(e.value)}
-              onSubmit={submitCreds}
-              class="h-[32px] px-2 rounded-[6px] border border-black/10 text-[13px]"
-            />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", rowGap: 6 }}>
-              <Button
-                onPress={() => rememberCred.set(!rememberCred())}
-                style={{
-                  height: 28,
-                  paddingLeft: 10,
-                  paddingRight: 10,
-                  borderRadius: 6,
-                  backgroundColor: rememberCred() ? "#2563eb" : "#cbd5e1",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={{ color: rememberCred() ? "#f8fafc" : "#0f172a", fontSize: 12 }}>
-                  {rememberCred() ? "记住密码（凭据管理器）：开" : "记住密码（仅本次）：关"}
-                </Text>
-              </Button>
-              <If when={hasSavedCred()}>
-                <Button
-                  onPress={clearSavedCred}
-                  style={{
-                    height: 28,
-                    paddingLeft: 10,
-                    paddingRight: 10,
-                    borderRadius: 6,
-                    backgroundColor: "#b91c1c",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ color: "#f8fafc", fontSize: 12 }}>清除已保存凭据</Text>
-                </Button>
-              </If>
-            </View>
-            <If when={hasSavedCred()}>
-              <Text style={{ fontSize: 11, color: "#0f766e" }}>
-                {`当前已保存：${savedUser()}`}
-              </Text>
-            </If>
-            <Text style={{ fontSize: 11, color: "#64748b" }}>
-              {detail() ? `上次失败：${detail()}` : "回车或点「连接子会话」提交"}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
-              <Button onPress={() => showCreds.set(false)} style={BTN_SECONDARY}>
-                <Text style={BTN_TEXT}>取消</Text>
-              </Button>
-              <Button onPress={submitCreds} style={BTN_PRIMARY}>
-                <Text style={BTN_TEXT}>连接子会话</Text>
-              </Button>
-            </View>
-          </View>
-        </View>
       </If>
 
-      <If when={props.exitRequested()}>
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: "rgba(2, 6, 23, 0.9)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+      <View class="min-h-[34px] px-3.5 py-1 flex-row items-center justify-between gap-2">
+        <Button
+          testID="task-status-bar-toggle"
+          accessibilityLabel={runBarExpanded() ? "收起运行进度" : "展开运行进度"}
+          onPress={() => runBarExpanded.update((v) => !v)}
+          class="flex-1 min-w-0 flex-row items-center gap-1.5 hover:opacity-85 transition-opacity"
         >
-          <View style={{ width: 480, maxWidth: "92%", padding: 20, gap: 12, backgroundColor: "#f8fafc", borderRadius: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600", color: "#0f172a" }}>退出 Neo Limbus？</Text>
-            <Text style={{ fontSize: 12, color: "#475569" }}>
-              {"游戏若仍在子会话里运行：保持挂机会把 NSH 最小化到任务栏，远程窗口隐藏但 RDP 连接不断开；停止并注销会结束游戏和子会话（需要管理员权限；没有子会话时直接退出）。"}
+          <View class="size-1.5 rounded-full bg-[#16A34A] shrink-0" />
+          <Text
+            class="text-[12px] leading-[16px] font-semibold text-foreground shrink-0"
+            style={{ numberOfLines: 1 }}
+          >
+            {st().taskName || "任务执行中"}
+          </Text>
+          <Text
+            class="text-[12px] leading-[16px] font-semibold text-primary shrink-0"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {`第 ${m().floor}/${m().maxFloor} 层`}
+          </Text>
+          <Text
+            class="text-[12px] leading-[16px] text-muted-foreground shrink-0"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {formatElapsed(m().elapsedSec)}
+          </Text>
+          <If when={!runBarExpanded() && Boolean(latestLog()?.message)}>
+            <Text class="text-[12px] leading-[16px] text-muted-foreground shrink-0">·</Text>
+            <Text
+              class="text-[12px] leading-[16px] text-muted-foreground flex-1 min-w-0"
+              style={{ numberOfLines: 1 }}
+            >
+              {latestLog()?.message ?? ""}
             </Text>
-            <If when={exitError() !== ""}>
-              <Text style={{ fontSize: 12, color: "#b91c1c" }}>{exitError()}</Text>
-            </If>
-            <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end", flexWrap: "wrap", rowGap: 8 }}>
-              <Button onPress={() => { props.exitRequested.set(false); exitError.set(""); }} style={BTN_SECONDARY}>
-                <Text style={BTN_TEXT}>取消</Text>
-              </Button>
-              <Button onPress={stopAndLogoff} style={BTN_DANGER}>
-                <Text style={BTN_TEXT}>
-                  {pendingQuit() ? "正在注销…" : "停止并注销子会话"}
+          </If>
+          <Text class="text-[11px] leading-[14px] text-muted-foreground shrink-0 pl-0.5">
+            {runBarExpanded() ? "▾" : "▴"}
+          </Text>
+        </Button>
+
+        <View class="flex-row items-center gap-2 shrink-0">
+          <Button
+            testID="runbar-stop-btn"
+            accessibilityLabel="停止当前任务"
+            onPress={() => stopTask()}
+            class="h-[22px] px-2 rounded-[5px] border border-[#DC2626]/30 bg-[#FEF2F2] hover:bg-[#FEE2E2] dark:bg-[#DC2626]/15 dark:hover:bg-[#DC2626]/25 items-center justify-center transition-colors"
+          >
+            <Text class="text-[11px] leading-[14px] font-medium text-[#DC2626]">停止</Text>
+          </Button>
+          <Button
+            testID="runbar-monitor-btn"
+            accessibilityLabel="打开运行监控"
+            onPress={openMonitor}
+            class="h-[22px] px-1 items-center justify-center hover:opacity-80 transition-opacity"
+          >
+            <Text class="text-[12px] leading-[16px] font-medium text-primary">运行监控 ›</Text>
+          </Button>
+        </View>
+      </View>
+
+      <If when={runBarExpanded()}>
+        <View class="border-t border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2 gap-1 bg-white/45 dark:bg-white/[0.02]">
+          <Text class="text-[12px] leading-[16px] text-foreground">
+            {`当前阶段：${st().stage || "执行中"}（${Math.round(st().progress ?? 0)}%）`}
+          </Text>
+          <Each of={recentLogs()} key={(l) => l.id}>
+            {(entry) => (
+              <View class="flex-row items-center gap-2">
+                <Text
+                  class="text-[11px] leading-[15px] text-muted-foreground shrink-0 w-[52px]"
+                  style={{ fontVariant: ["tabular-nums"] }}
+                >
+                  {entry().time}
                 </Text>
-              </Button>
-              <Button onPress={keepRunning} style={BTN_PRIMARY}>
-                <Text style={BTN_TEXT}>保持挂机（最小化）</Text>
-              </Button>
-            </View>
-          </View>
+                <Text class="text-[11px] leading-[15px] text-muted-foreground flex-1 min-w-0" style={{ numberOfLines: 1 }}>
+                  {entry().message}
+                </Text>
+              </View>
+            )}
+          </Each>
         </View>
       </If>
     </View>
   );
 }
 
-function DESKTOP_SIZE() {
-  return "1920×1080";
+function TabScene(props: { from: "left" | "right"; children?: JSX.Element }) {
+  const motion = createMotion({
+    enter: props.from === "right" ? "fadeInRight" : "fadeInLeft",
+    duration: 160,
+  });
+  return (
+    <View style={motion.style} class="flex-1 min-h-0 flex-col">
+      {props.children}
+    </View>
+  );
+}
+
+function WorkbenchShell() {
+  const width = () => windowSize().width || 740;
+  const compactSidebar = () => width() < 660;
+  const wideSplit = () => width() >= WIDE_SPLIT_WIDTH;
+  const showSidebar = () => !compactSidebar() && !sidebarCollapsed();
+  const isPreviewTask = () => selectedTaskId() === "preview";
+
+  const showGlobalRunBar = () => {
+    if (!taskStatus().running) return false;
+    if (activePage() === "task") {
+      if (isPreviewTask()) return false;
+      if (wideSplit() || compactTab() === "monitor") return false;
+    }
+    return true;
+  };
+
+  effect(() => {
+    if (pendingQuit() && childStage() === "logged_off") {
+      Application.quit();
+    }
+  });
+
+  return (
+    <View class={`flex-1 flex-col ${desktopAvailable ? "bg-transparent" : "bg-background"}`}>
+      <TitleBarBar compactSidebar={compactSidebar} />
+
+      {/* Win11 Mica Alt shell: left sidebar directly on Mica Alt, right panel floats with rounded-tl */}
+      <View class={`flex-1 min-h-0 flex-row ${showSidebar() ? "pl-1.5 gap-1.5" : ""}`}>
+        <If when={showSidebar()}>
+          <View style={{ width: sidebarWidth() }} class="h-full shrink-0">
+            <TaskSidebar />
+          </View>
+        </If>
+
+        <View
+          class={`flex-1 min-w-0 h-full bg-white/50 dark:bg-white/[0.035] border-t border-black/[0.06] dark:border-white/[0.08] overflow-hidden flex-col ${
+            showSidebar() ? "rounded-tl-[10px] border-l" : ""
+          }`}
+        >
+          <If when={activePage() === "home"}>
+            <HomeOverview />
+          </If>
+          <If when={activePage() === "teams"}>
+            <TeamsPage />
+          </If>
+          <If when={activePage() === "theme-packs"}>
+            <ThemePacksPage />
+          </If>
+          <If when={activePage() === "stats"}>
+            <StatsPage />
+          </If>
+          <If when={activePage() === "settings"}>
+            <SettingsPage />
+          </If>
+          <If when={activePage() === "task"}>
+            <If
+              when={isPreviewTask()}
+              else={
+                <If
+                  when={wideSplit()}
+                  else={
+                    /* Default two-column mode (< 960px): TaskHeader with [任务配置 | 运行监控] Tabs */
+                    <View class="flex-1 min-h-0 flex-col">
+                      <TaskHeader
+                        showTabs={() => true}
+                        activeTab={compactTab}
+                        onSelectTab={(t) => compactTab.set(t)}
+                      />
+                      <View class="flex-1 min-h-0 overflow-hidden">
+                        <If
+                          when={compactTab() === "config"}
+                          else={
+                            <TabScene from="right">
+                              <MonitorPane />
+                            </TabScene>
+                          }
+                        >
+                          <TabScene from="left">
+                            <TaskWorkbench hideHeader={() => true} />
+                          </TabScene>
+                        </If>
+                      </View>
+                    </View>
+                  }
+                >
+                  {/* Wide three-column mode (>= 960px): Resizable TaskWorkbench + MonitorPane */}
+                  <ResizablePanelGroup
+                    axis="horizontal"
+                    handleClass="w-[5px] bg-transparent group-hover:bg-primary/25 transition-colors"
+                    onResize={(e) => {
+                      if (e.sizes.length >= 2) monitorWidth.set(e.sizes[1]);
+                    }}
+                  >
+                    <ResizablePanel minSize={380}>
+                      <TaskWorkbench />
+                    </ResizablePanel>
+                    <ResizablePanel
+                      size={monitorWidth()}
+                      minSize={260}
+                      maxSize={460}
+                      class="border-l border-border/70"
+                    >
+                      <MonitorPane compact={() => true} />
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                </If>
+              }
+            >
+              <MonitorPane isPreviewTask={() => true} />
+            </If>
+          </If>
+
+          <If when={showGlobalRunBar()}>
+            <TaskStatusBar />
+          </If>
+        </View>
+      </View>
+
+      <CredsDialog />
+      <ExitDialog />
+      <AfterCompletionDialog />
+      <LogDetailsDialog />
+      <ToastHost />
+    </View>
+  );
 }
 
 function Root() {
-  const exitRequested = signal(false);
+  const windowProgress = () => {
+    const p = taskStatus().progress;
+    if (!taskStatus().running) return null;
+    if (p === null) return { state: "indeterminate" as const };
+    return { value: Math.max(0, Math.min(1, p / 100)), state: "normal" as const };
+  };
+
+  if (desktopAvailable) {
+    return (
+      <Window
+        id="main"
+        title="Neo Limbus"
+        titleBar={{ style: "hidden", height: 36 }}
+        backdrop="sidebar"
+        defaultSize={{ width: 740, height: 615 }}
+        defaultPosition="center"
+        minSize={{ width: 520, height: 460 }}
+        closeOnPress={false}
+        progress={windowProgress()}
+        onClosePress={() => {
+          Window.get("main")?.focus();
+          exitRequested.set(true);
+        }}
+      >
+        <WorkbenchShell />
+      </Window>
+    );
+  }
   return (
-    <Window
-      id="main"
-      defaultSize={{ width: 1280, height: 800 }}
-      closeOnPress={false}
-      onClosePress={() => {
-        Window.get("main")?.focus();
-        exitRequested.set(true);
-      }}
-    >
-      <App exitRequested={exitRequested} />
-    </Window>
+    <View class="flex-1 bg-background">
+      <WorkbenchShell />
+    </View>
   );
 }
 

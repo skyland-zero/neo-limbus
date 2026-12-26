@@ -62,6 +62,8 @@ local __req_mod_back_init_menu = require("back_init_menu")
 py.register("back_init_menu", __req_mod_back_init_menu)
 local __req_mod_battle = require("battle")
 py.register("battle", __req_mod_battle)
+local __req_mod_event_handling = require("event_handling")
+py.register("event_handling", __req_mod_event_handling)
 local __req_mod_get_floor = require("get_floor")
 py.register("get_floor", __req_mod_get_floor)
 local __req_mod_in_shop = require("in_shop")
@@ -102,12 +104,18 @@ to_log_with_time = function(msg, elapsed_time)
 local hours, minutes, remainder, seconds, time_string
     do
         local __args_check = py.pack(msg, elapsed_time)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["msg"] ~= nil then msg = __a["msg"] end
-                if __a["elapsed_time"] ~= nil then elapsed_time = __a["elapsed_time"] end
+                __kw_tbl = __a
+                if msg == __a then msg = nil end
+                if elapsed_time == __a then elapsed_time = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["msg"] ~= nil then msg = __kw_tbl["msg"] end
+            if __kw_tbl["elapsed_time"] ~= nil then elapsed_time = __kw_tbl["elapsed_time"] end
         end
     end
 do local __u1 = py.divmod(elapsed_time, 3600)
@@ -134,12 +142,18 @@ setmetatable(Mirror, { __call = function(cls, ...) return cls.new(...) end })
 Mirror.__init__ = function(self, team_setting, team_num)
     do
         local __args_check = py.pack(team_setting, team_num)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["team_setting"] ~= nil then team_setting = __a["team_setting"] end
-                if __a["team_num"] ~= nil then team_num = __a["team_num"] end
+                __kw_tbl = __a
+                if team_setting == __a then team_setting = nil end
+                if team_num == __a then team_num = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["team_setting"] ~= nil then team_setting = __kw_tbl["team_setting"] end
+            if __kw_tbl["team_num"] ~= nil then team_num = __kw_tbl["team_num"] end
         end
     end
 team_setting = py.mcall(team_setting, "model_copy", py.pack(), { __py_kw = true, deep = true })
@@ -172,6 +186,8 @@ self.defense_for_solo_state = py.ternary(py.truthy(self.defense_for_solo), funct
 self.solo_formation_attempts = 0
 self.start_time = Auto.now_s()
 self.first_battle = true
+self.claim_chain = false
+self.claim_chain_steps = 0
 self.hard_mode = cfg.hard_mirror
 self.hard_reward_eligible = self.hard_mode
 self.use_custom_theme_pack_weight = team_setting.use_custom_theme_pack_weight
@@ -196,18 +212,24 @@ Mirror._time_call = function(self, fn, ...)
     local kw = nil
     if #args > 0 and type(args[#args]) == 'table' and args[#args].__py_kw then kw = table.remove(args) end
     local r = py.call_fn_kw(fn, py.pack(unpack(args)), kw)
-    return r, Auto.now_s() - t0
+    return py.tup(r, Auto.now_s() - t0)
 end
 Mirror._log_floor_time = function(self, end_time, floor)
 local msg
     do
         local __args_check = py.pack(end_time, floor)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["end_time"] ~= nil then end_time = __a["end_time"] end
-                if __a["floor"] ~= nil then floor = __a["floor"] end
+                __kw_tbl = __a
+                if end_time == __a then end_time = nil end
+                if floor == __a then floor = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["end_time"] ~= nil then end_time = __kw_tbl["end_time"] end
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
         end
     end
 if py.truthy(((self.current_floor_start_time == nil))) then
@@ -252,6 +274,10 @@ while py.truthy(true) do
         do local _ = Auto.mouse_to_blank({  }, {  }) end
         if py.truthy(((__req_mod_retry.retry() == false))) then
             return false
+        end
+        if py.truthy(py.mcall(self, "claim_pending_rewards", py.pack())) then
+            loop_count = py.minus(loop_count, 1)
+            break
         end
         if py.truthy(Auto.find_element({ "home/first_prompt_assets.png" }, { model = "clam", threshold = 0.9 })) then
             if py.truthy((function() back_button = Auto.find_element({ "home/back_assets.png" }, { model = "normal" }); return back_button end)()) then
@@ -342,9 +368,92 @@ while py.truthy(true) do
     if __brk_1 then break end
 end
 end
+Mirror.claim_pending_rewards = function(self)
+    if py.truthy(cfg.save_rewards) then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        return false
+    end
+    local in_lobby = py.truthy(Auto.find_language_text({ { "西西弗之镜", "探索状态" }, { "mirror dungeon" } }, {  }))
+    local pending_entry = Auto.find_language_text({ { "待领取奖励", "待领取" }, { "pending reward" } }, {  })
+    if py.truthy(pending_entry) then
+        if self.claim_chain_steps >= 15 then
+            self.claim_chain = false
+            self.claim_chain_steps = 0
+            do local _ = py.log_level("warn", "镜牢大厅：待领取奖励处理超过最大步数，放弃本次链式领取", nil) end
+            return false
+        end
+        self.claim_chain = true
+        self.claim_chain_steps = self.claim_chain_steps + 1
+        do local _ = Auto.mouse_click({ py.sub(pending_entry, 0), py.sub(pending_entry, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：发现待领取奖励，点击领取入口", nil) end
+        return true
+    end
+    if (not py.truthy(self.claim_chain)) then
+        return false
+    end
+    if self.claim_chain_steps >= 15 then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("warn", "镜牢大厅：待领取奖励链超过15步，终止", nil) end
+        return false
+    end
+    self.claim_chain_steps = self.claim_chain_steps + 1
+    local rewards_title = Auto.find_language_text({ { "探索结束奖励", "获得奖励", "每周加成", "等级提升", "通行证" }, { "rewards acquired", "exploration end reward", "battle pass" } }, {  })
+    if py.truthy(rewards_title) then
+        if py.truthy(cfg.no_weekly_bonuses) then
+            local no_bonus = Auto.find_language_text({ { "不领取", "跳过加成", "不消耗" }, { "do not claim", "skip bonus" } }, {  })
+            if py.truthy(no_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(no_bonus, 0), py.sub(no_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        elseif py.truthy(self.hard_mode) and py.truthy(cfg.hard_mirror_single_bonuses) then
+            local single_bonus = Auto.find_language_text({ { "普通加成", "单倍加成", "领取一次" }, { "normal bonus", "single bonus" } }, {  })
+            if py.truthy(single_bonus) then
+                do local _ = Auto.mouse_click({ py.sub(single_bonus, 0), py.sub(single_bonus, 1) }, {  }) end
+                do local _ = Auto.sleep(0.6) end
+                return true
+            end
+        end
+    end
+    local claim_button = py.truthy(rewards_title) and Auto.find_language_text({ "领取", "claim" }, {  }) or false
+    if py.truthy(claim_button) then
+        do local _ = Auto.mouse_click({ py.sub(claim_button, 0), py.sub(claim_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击领取探索结束奖励", nil) end
+        return true
+    end
+    local confirm_button = py.truthy(rewards_title) and Auto.find_language_text({ "确认", "confirm" }, {  }) or false
+    if py.truthy(confirm_button) then
+        do local _ = Auto.mouse_click({ py.sub(confirm_button, 0), py.sub(confirm_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：确认奖励弹窗", nil) end
+        return true
+    end
+    if py.truthy(Auto.click_element({ "mirror/claim_reward/rewards_acquired_assets.png" }, {  })) then
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：点击奖励确认按钮", nil) end
+        return true
+    end
+    local skip_button = py.truthy(rewards_title) and Auto.find_language_text({ "跳过", "skip" }, {  }) or false
+    if py.truthy(skip_button) then
+        do local _ = Auto.mouse_click({ py.sub(skip_button, 0), py.sub(skip_button, 1) }, {  }) end
+        do local _ = Auto.sleep(0.6) end
+        do local _ = py.log_level("info", "镜牢大厅：跳过奖励升级提示", nil) end
+        return true
+    end
+    if in_lobby then
+        self.claim_chain = false
+        self.claim_chain_steps = 0
+        do local _ = py.log_level("info", "镜牢大厅：待领取奖励已处理完毕", nil) end
+    end
+    return false
+end
 Mirror.run = function(self)
 local _, back_button, back_menu_count, bonuses, claim_rewards_bbox, coins_bbox, coins_pos, complete_mirror_bbox, continue_mirror, elapsed, elapsed_time, end_time, failed, i, main_loop_count, msg, new_floor, now, ocr_result, pos
-local position, preparing, previous_floor, result, run_start_time, sc, scale, team, team_history, team_total_battle_count, team_total_battle_time_hard, team_total_battle_time_normal, theme_pack_active, to_window_position, turn_bbox, turn_ocr_result
+local position, preparing, previous_floor, result, run_start_time, sc, scale, team, team_history, team_total_battle_count, team_total_battle_time_hard, team_total_battle_time_normal, theme_pack_active, to_window_position, turn_bbox, turn_ocr_result, calculate_time
 run_start_time = Auto.now_s()
 if (py.truthy(Auto.click_element({ "home/drive_assets.png" }, {  })) or py.truthy(Auto.find_element({ "home/window_assets.png" }, {  }))) then
     do local _ = Auto.sleep(0.5) end
@@ -666,7 +775,7 @@ while py.truthy(true) do
         end
         if py.truthy((py.lt(main_loop_count, 0))) then
             if py.truthy((py.gt(back_menu_count, 5))) then
-                error(tostring("镜牢道中出错,请手动操作重试"), 0)
+                error("backMainWinError" .. ': ' .. tostring("镜牢道中出错,请手动操作重试"), 0)
             end
             do local _ = py.log_level("error", "镜牢道中识别失败次数达到最大值,正在返回主界面", nil) end
             do local _ = __req_mod_back_init_menu.back_init_menu() end
@@ -827,6 +936,7 @@ end)()
                                 end
                             end
                             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                if py.is_cancel_err(__err) then error(__err, 0) end
                                 if true then
                                     break
                                 else
@@ -891,6 +1001,7 @@ end)()
                                     end
                                 end
                                 if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                                    if py.is_cancel_err(__err) then error(__err, 0) end
                                     if true then
                                         break
                                     else
@@ -943,7 +1054,7 @@ end)()
             do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
         end
         if py.truthy((py.lt(main_loop_count, 0))) then
-            error(tostring("镜牢奖励领取出错,请手动操作重试"), 0)
+            error("cannotOperateGameError" .. ': ' .. tostring("镜牢奖励领取出错,请手动操作重试"), 0)
         end
     until true
     if __brk_5 then break end
@@ -964,13 +1075,20 @@ if py.truthy((py.eq(self.theme_pack_timing_start_count, 5))) then
     local last_five, last_ten, total_avr, total_five, total_ten, total_time
         do
             local __args_check = py.pack(time_list, elapsed_time, count)
+            local __kw_tbl = nil
             for __i = 1, __args_check.n do
                 local __a = __args_check[__i]
                 if type(__a) == 'table' and __a.__py_kw then
-                    if __a["time_list"] ~= nil then time_list = __a["time_list"] end
-                    if __a["elapsed_time"] ~= nil then elapsed_time = __a["elapsed_time"] end
-                    if __a["count"] ~= nil then count = __a["count"] end
+                    __kw_tbl = __a
+                    if time_list == __a then time_list = nil end
+                    if elapsed_time == __a then elapsed_time = nil end
+                    if count == __a then count = nil end
                 end
+            end
+            if __kw_tbl ~= nil then
+                if __kw_tbl["time_list"] ~= nil then time_list = __kw_tbl["time_list"] end
+                if __kw_tbl["elapsed_time"] ~= nil then elapsed_time = __kw_tbl["elapsed_time"] end
+                if __kw_tbl["count"] ~= nil then count = __kw_tbl["count"] end
             end
         end
     total_avr = py.ternary(py.truthy((py.gt(py.len(time_list), 0))), function() return py.sub(time_list, 0) end, function() return 0 end)
@@ -1120,7 +1238,7 @@ while py.truthy(true) do
             do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
         end
         if py.truthy((py.lt(loop_count, 0))) then
-            error(tostring("无法进入镜牢，不能进行下一步,请手动操作重试"), 0)
+            error("cannotOperateGameError" .. ': ' .. tostring("无法进入镜牢，不能进行下一步,请手动操作重试"), 0)
         end
     until true
     if __brk_10 then break end
@@ -1130,11 +1248,16 @@ Mirror._click_init_gift_row = function(self, gift_id)
 local confirm_pos, row_dy, s
     do
         local __args_check = py.pack(gift_id)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["gift_id"] ~= nil then gift_id = __a["gift_id"] end
+                __kw_tbl = __a
+                if gift_id == __a then gift_id = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["gift_id"] ~= nil then gift_id = __kw_tbl["gift_id"] end
         end
     end
 confirm_pos = Auto.find_element({ "mirror/road_to_mir/select_init_ego_gifts_confirm_assets.png" }, {  })
@@ -1254,11 +1377,16 @@ _select_gift = function(level_p)
 local first_gift, height, result, s, select_gift_point, step
     do
         local __args_check = py.pack(level_p)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["level_p"] ~= nil then level_p = __a["level_p"] end
+                __kw_tbl = __a
+                if level_p == __a then level_p = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["level_p"] ~= nil then level_p = __kw_tbl["level_p"] end
         end
     end
 first_gift = py.tup(py.sub(level_p, 0), py.add(py.sub(level_p, 1), py.mul(80, my_scale)))
@@ -1444,7 +1572,7 @@ while (not py.truthy(__req_mod_team_formation.select_battle_team(self.team_numbe
         chance_to_select_team = py.minus(chance_to_select_team, 1)
         if py.truthy((py.lt(chance_to_select_team, 0))) then
             do local _ = py.log_level("error", "无法寻得队伍", nil) end
-            error(tostring("无法寻得队伍，请检查队伍名称是否为默认名称"), 0)
+            error("unableToFindTeamError" .. ': ' .. tostring("无法寻得队伍，请检查队伍名称是否为默认名称"), 0)
         end
     until true
     if __brk_22 then break end
@@ -1542,6 +1670,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if true then
             local e = tostring(__err)
             do local _ = py.log_level("debug", ("使用onnx模型寻路出错:" .. py.str(e)), nil) end
@@ -1566,7 +1695,7 @@ do
                     while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
                         local __cont_25 = false
                         repeat
-                            return py.__make_cont()
+                            break
                         until true
                         if __brk_25 then break end
                     end
@@ -1590,13 +1719,13 @@ do
                 local __cont_26 = false
                 repeat
                     if py.truthy(cfg.background_click) then
-                        return py.__make_cont()
+                        break
                     end
                     local __brk_27 = false
                     while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
                         local __cont_27 = false
                         repeat
-                            return py.__make_cont()
+                            break
                         until true
                         if __brk_27 then break end
                     end
@@ -1629,6 +1758,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if py.exc_match(__err, {"InputAttributeError"}) then
             local e = tostring(__err)
             do local _ = py.log_level("error", ("寻路出错:" .. py.str(e) .. ", 尝试重进镜牢"), nil) end
@@ -1660,7 +1790,7 @@ while py.truthy(true) do
         if py.truthy(((Auto.get_restore_time() ~= nil))) then
             start_time = py.max(start_time, Auto.get_restore_time())
         end
-        if py.truthy(__req_mod_retry.check_times(start_time)) then
+        if py.truthy(check_times(start_time)) then
             do local _ = __req_mod_back_init_menu.back_init_menu() end
             return false
         end
@@ -1835,6 +1965,9 @@ while py.truthy(true) do
         if (py.truthy(Auto.find_element({ "event/perform_the_check_feature_assets.png" }, { threshold = 0.75 })) and py.truthy(py.mcall(event_handling, "decision_event_handling", py.pack()))) then
             break
         end
+        if py.truthy(py.mcall(event_handling, "judgment_event_handling", py.pack())) then
+            break
+        end
         if py.truthy(Auto.click_element({ "event/continue_assets.png" }, {  })) then
             break
         end
@@ -1884,11 +2017,16 @@ Mirror.acquire_ego_gift = function(self, type)
 local acquire_card, bbox, button, gift, gift_candidate, gift_candidates, is_owned, my_list, my_scale, ocr_result, owned_gifts, pos, select_bbox, system_nums
     do
         local __args_check = py.pack(type)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["type"] ~= nil then type = __a["type"] end
+                __kw_tbl = __a
+                if type == __a then type = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["type"] ~= nil then type = __kw_tbl["type"] end
         end
     end
     if type == nil then type = 1 end
@@ -1940,7 +2078,7 @@ while py.truthy(true) do
                                 ocr_result = Auto.find_language_text({ "白棉花", {"white", "gossypium"}, bbox }, {  })
                                 if py.truthy(py.isinstance(ocr_result, "list")) then
                                     if py.truthy((py.ge(py.len(ocr_result), 2))) then
-                                        return py.__make_cont()
+                                        break
                                     end
                                 end
                             end
@@ -2003,7 +2141,7 @@ while py.truthy(true) do
                             if (not py.truthy(cfg.not_skip_whitegossypium)) then
                                 ocr_result = Auto.find_language_text({ "白棉花", {"white", "gossypium"}, bbox }, {  })
                                 if py.truthy(ocr_result) then
-                                    return py.__make_cont()
+                                    break
                                 end
                             end
                             is_owned = py.truthy(Auto.find_language_text({ "已持有", "Owned", bbox }, {  }))
@@ -2015,7 +2153,7 @@ while py.truthy(true) do
                                 if (py.truthy(self.second_system) and (py.truthy((py.eq(self.second_system_setting, 0))) or (py.truthy((py.eq(self.second_system_setting, 1))) and py.truthy(self.shop.fuse_IV)))) then
                                     if py.truthy(Auto.find_element({ ("mirror/road_in_mir/acquire_ego_gift/" .. py.str(py.sub(py_const.all_systems, self.second_system_select)) .. ".png") }, { my_crop = bbox, threshold = 0.85 })) then
                                         do local _ = py.mcall(my_list, "insert", py.pack(system_nums, gift_candidate)) end
-                                        return py.__make_cont()
+                                        break
                                     end
                                 end
                                 do local _ = py.mcall(my_list, "append", py.pack(gift_candidate)) end
@@ -2113,6 +2251,7 @@ end)()
                 end
             end
             if not __ok and not __is_ret and not __is_brk and not __is_cont then
+                if py.is_cancel_err(__err) then error(__err, 0) end
                 if true then
                     local e = tostring(__err)
                     do local _ = py.log_level("error", e, nil) end
@@ -2227,7 +2366,7 @@ while py.truthy(true) do
             do local _ = py.log_level("debug", "识别模式切换到激进模式", nil) end
         end
         if py.truthy((py.lt(main_loop_count, 0))) then
-            error(tostring("镜牢奖励领取出错,请手动操作重试"), 0)
+            error("cannotOperateGameError" .. ': ' .. tostring("镜牢奖励领取出错,请手动操作重试"), 0)
         end
     until true
     if __brk_40 then break end

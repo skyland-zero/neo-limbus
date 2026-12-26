@@ -38,6 +38,16 @@ pub const AreaFilter = struct {
     skip_wide_short: bool = false,
     /// 可选 det 输入最长边上限（0=默认 960）；降低只影响检测框定位，rec 仍按原图裁剪。
     det_max_side: u32 = 0,
+    /// 可选 det 输入最短边下限（0=关闭；AALC 传 96，防止极扁小框漏检）。
+    det_min_side: u32 = 0,
+    /// DBNet 框均值分数阈值（默认 0.6；AALC 传 0.5）。
+    box_thresh: f64 = 0.6,
+    /// DBNet unclip 扩展倍率（默认 1.5；AALC 传 1.6）。
+    unclip_ratio: f64 = 1.5,
+    /// 是否对 DB 二值图做 2x2 膨胀（默认 false；AALC 传 true）。
+    use_dilation: bool = false,
+    /// 过滤低置信度识别行（0=关闭；AALC 传 0.5）。
+    min_text_score: f64 = 0.0,
 };
 
 pub const VTable = struct {

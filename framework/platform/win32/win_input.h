@@ -20,14 +20,21 @@ int wni_find_window(const char *exe_utf8, const char *class_hint_utf8,
 /* Convenience wrapper for wni_find_window(exe_utf8, NULL, NULL, hwnd_out). */
 int wni_find_game_window(const char *exe_utf8, void **hwnd_out);
 
+/* Returns 1 if hwnd is still a valid Win32 window handle. */
+int wni_is_window(void *hwnd);
+
 /* Gets client area size of hwnd in pixels. Returns 1 on success. */
 int wni_client_size(void *hwnd, int *w_out, int *h_out);
 
 /* Restores a minimized window (needed for capture/input). Returns 1. */
 int wni_ensure_not_minimized(void *hwnd);
 
-/* Captures the client area into dst_rgba (tightly packed top-down RGBA,
- * capacity expected w*h*4). Returns 1 on success, 0 on failure. */
+/* Captures the client area into dst_rgba (tightly packed top-down RGBA).
+ * _ex returns 1 on new frame, 2 if WGC frame seq matches known_seq (!= 0)
+ * without copying or swizzling, and 0 on failure. */
+int wni_capture_client_rgba_ex(void *hwnd, uint8_t *dst_rgba, size_t dst_cap,
+                               uint64_t known_seq, int *w_out, int *h_out,
+                               uint64_t *seq_out);
 int wni_capture_client_rgba(void *hwnd, uint8_t *dst_rgba, int *w_out, int *h_out);
 
 /* Independent input backend selection (WNI_BACKEND_SEND_INPUT or

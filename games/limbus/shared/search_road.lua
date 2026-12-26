@@ -52,6 +52,8 @@ py.register("mirror_const", py_const)
 py.register("aalc_auto", _amod)
 local InputAttributeError = "InputAttributeError"
 local sleep = function(sec) Auto.sleep(sec) end
+local __req_mod_back_init_menu = require("back_init_menu")
+py.register("back_init_menu", __req_mod_back_init_menu)
 local __req_mod_retry = require("retry")
 py.register("retry", __req_mod_retry)
 local retry = py.lazy('retry', 'retry')
@@ -72,12 +74,18 @@ setmetatable(MirrorMap, { __call = function(cls, ...) return cls.new(...) end })
 MirrorMap.__init__ = function(self, floor, hard_mode)
     do
         local __args_check = py.pack(floor, hard_mode)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["floor"] ~= nil then floor = __a["floor"] end
-                if __a["hard_mode"] ~= nil then hard_mode = __a["hard_mode"] end
+                __kw_tbl = __a
+                if floor == __a then floor = nil end
+                if hard_mode == __a then hard_mode = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
         end
     end
     if floor == nil then floor = 1 end
@@ -132,11 +140,16 @@ MirrorMap.enter_next_node = function(self, next_step)
 local next_position
     do
         local __args_check = py.pack(next_step)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["next_step"] ~= nil then next_step = __a["next_step"] end
+                __kw_tbl = __a
+                if next_step == __a then next_step = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["next_step"] ~= nil then next_step = __kw_tbl["next_step"] end
         end
     end
 if py.truthy(cfg.mirror_keyboard_navigation) then
@@ -170,11 +183,16 @@ MirrorMap._get_next_position = function(self, direction)
 local _, bus_position, position, scale, three_roads
     do
         local __args_check = py.pack(direction)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["direction"] ~= nil then direction = __a["direction"] end
+                __kw_tbl = __a
+                if direction == __a then direction = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["direction"] ~= nil then direction = __kw_tbl["direction"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -204,12 +222,18 @@ end
 MirrorMap.refresh_floor = function(self, floor, reset)
     do
         local __args_check = py.pack(floor, reset)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["floor"] ~= nil then floor = __a["floor"] end
-                if __a["reset"] ~= nil then reset = __a["reset"] end
+                __kw_tbl = __a
+                if floor == __a then floor = nil end
+                if reset == __a then reset = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["floor"] ~= nil then floor = __kw_tbl["floor"] end
+            if __kw_tbl["reset"] ~= nil then reset = __kw_tbl["reset"] end
         end
     end
     if reset == nil then reset = false end
@@ -224,12 +248,18 @@ get_node_weight = function(x, y)
 local road_node_bbox, scale
     do
         local __args_check = py.pack(x, y)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["x"] ~= nil then x = __a["x"] end
-                if __a["y"] ~= nil then y = __a["y"] end
+                __kw_tbl = __a
+                if x == __a then x = nil end
+                if y == __a then y = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["x"] ~= nil then x = __kw_tbl["x"] end
+            if __kw_tbl["y"] ~= nil then y = __kw_tbl["y"] end
         end
     end
 scale = (py.num(cfg.set_win_size) / py.num(1440))
@@ -331,9 +361,9 @@ if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_defaul
             if py.truthy(((Auto.get_restore_time() ~= nil))) then
                 start_time = py.max(start_time, Auto.get_restore_time())
             end
-            if py.truthy(__req_mod_retry.check_times(start_time, nil, false)) then
+            if py.truthy(check_times(start_time, nil, false)) then
                 local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-                do local _ = __req_mod_back_init_menu.back_init_menu() end
+                do local _ = back_init_menu() end
                 return false
             end
             if py.truthy((py.truthy(py.lt(py.mul(600, scale), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.mul(700, scale))))) then
@@ -402,7 +432,7 @@ local bus_position, road, scale, three_roads
 scale = (py.num(cfg.set_win_size) / py.num(1440))
 do local _ = Auto.mouse_click_blank({ times = 1 }) end
 if (not py.truthy(py.mcall(auto, "mouse_scroll", py.pack(), nil))) then
-    error(tostring("后台输入不支持滚轮操作!"), 0)
+    error("InputAttributeError" .. ': ' .. tostring("后台输入不支持滚轮操作!"), 0)
 end
 local __brk_9 = false
 while py.truthy(((Auto.take_screenshot({  }, {  }) == nil))) do
@@ -445,11 +475,16 @@ local _, all_nodes, bus, bus_pos, bus_position, bus_row, change_times, connectio
 local source_position, start_time, target_position, y_area
     do
         local __args_check = py.pack(hard_mode)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["hard_mode"] ~= nil then hard_mode = __a["hard_mode"] end
+                __kw_tbl = __a
+                if hard_mode == __a then hard_mode = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
         end
     end
     if hard_mode == nil then hard_mode = false end
@@ -472,9 +507,9 @@ if py.truthy((function() bus_position = Auto.find_element({ "mirror/mybus_defaul
             if py.truthy(((Auto.get_restore_time() ~= nil))) then
                 start_time = py.max(start_time, Auto.get_restore_time())
             end
-            if py.truthy(__req_mod_retry.check_times(start_time, nil, false)) then
+            if py.truthy(check_times(start_time, nil, false)) then
                 local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-                do local _ = __req_mod_back_init_menu.back_init_menu() end
+                do local _ = back_init_menu() end
                 return py.tup(false, {})
             end
             if (py.truthy((py.truthy(py.lt(py.mul(675, scale), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.mul(700, scale))))) and py.truthy((py.gt(py.mul(150, scale), py.sub(bus_position, 0))))) then
@@ -548,9 +583,9 @@ if py.truthy(((reset_position ~= false))) then
                 if py.truthy(((Auto.get_restore_time() ~= nil))) then
                     start_time = py.max(start_time, Auto.get_restore_time())
                 end
-                if py.truthy(__req_mod_retry.check_times(start_time, nil, false)) then
+                if py.truthy(check_times(start_time, nil, false)) then
                     local back_init_menu = py.lazy('back_init_menu', 'back_init_menu')
-                    do local _ = __req_mod_back_init_menu.back_init_menu() end
+                    do local _ = back_init_menu() end
                     return py.tup(false, {})
                 end
                 if (py.truthy((py.truthy(py.lt(py.minus(set_y_position, py.mul(50, scale)), py.sub(bus_position, 1))) and py.truthy(py.lt(py.sub(bus_position, 1), py.add(set_y_position, py.mul(50, scale)))))) and py.truthy((py.truthy(py.lt(py.mul(500, scale), py.sub(bus_position, 0))) and py.truthy(py.lt(py.sub(bus_position, 0), py.mul(600, scale)))))) then
@@ -610,13 +645,20 @@ identify_road = function(bus_position, nodes_column, bus_row)
 local column_number, connections, crop, midpoint, row_delta, scale, source, source_columns, source_nodes, source_position, target, target_nodes, target_position, template, x_gap
     do
         local __args_check = py.pack(bus_position, nodes_column, bus_row)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["bus_position"] ~= nil then bus_position = __a["bus_position"] end
-                if __a["nodes_column"] ~= nil then nodes_column = __a["nodes_column"] end
-                if __a["bus_row"] ~= nil then bus_row = __a["bus_row"] end
+                __kw_tbl = __a
+                if bus_position == __a then bus_position = nil end
+                if nodes_column == __a then nodes_column = nil end
+                if bus_row == __a then bus_row = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["nodes_column"] ~= nil then nodes_column = __kw_tbl["nodes_column"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
         end
     end
 if ((not py.truthy(nodes_column)) or py.truthy(((Auto.take_screenshot({  }, {  }) == nil)))) then
@@ -628,6 +670,9 @@ connections = {}
 local __brk_13 = false
 for _, __it9 in ipairs(py.iter_list(py.enumerate(py.zip(source_columns, nodes_column), 1))) do
     local column_number = py.sub(__it9, 0)
+    local __sub10 = py.sub(__it9, 1)
+    local source_nodes = py.sub(__sub10, 0)
+    local target_nodes = py.sub(__sub10, 1)
     local __cont_13 = false
     repeat
         local __brk_14 = false
@@ -648,7 +693,7 @@ for _, __it9 in ipairs(py.iter_list(py.enumerate(py.zip(source_columns, nodes_co
                             break
                         end
                         row_delta = py.minus(target_position.value, source_position.value)
-                        template = py.mcall((function() local __d10 = py.dict(); py.setsub(__d10, 1, "up"); py.setsub(__d10, 0, "mid"); py.setsub(__d10, (-py.num(1)), "down"); return __d10 end)(), "get", py.pack(row_delta))
+                        template = py.mcall((function() local __d11 = py.dict(); py.setsub(__d11, 1, "up"); py.setsub(__d11, 0, "mid"); py.setsub(__d11, (-py.num(1)), "down"); return __d11 end)(), "get", py.pack(row_delta))
                         if py.truthy(((template == nil))) then
                             break
                         end
@@ -672,13 +717,20 @@ _position_from_y = function(y, bus_position, bus_row)
 local position_value, y_gap
     do
         local __args_check = py.pack(y, bus_position, bus_row)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["y"] ~= nil then y = __a["y"] end
-                if __a["bus_position"] ~= nil then bus_position = __a["bus_position"] end
-                if __a["bus_row"] ~= nil then bus_row = __a["bus_row"] end
+                __kw_tbl = __a
+                if y == __a then y = nil end
+                if bus_position == __a then bus_position = nil end
+                if bus_row == __a then bus_row = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["y"] ~= nil then y = __kw_tbl["y"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
         end
     end
 y_gap = (py.num(py.mul(ROAD_ROW_GAP, cfg.set_win_size)) / py.num(1440))
@@ -705,6 +757,7 @@ do
         end
     end
     if not __ok and not __is_ret and not __is_brk and not __is_cont then
+        if py.is_cancel_err(__err) then error(__err, 0) end
         if py.exc_match(__err, {"ValueError"}) then
             return nil
         else
@@ -720,11 +773,16 @@ divide_the_area_by_y = function(data)
 local current_y, groups, item, last_group_last_y, sorted_by_y, tolerance
     do
         local __args_check = py.pack(data)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["data"] ~= nil then data = __a["data"] end
+                __kw_tbl = __a
+                if data == __a then data = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
         end
     end
 sorted_by_y = py.sorted(data, (function(item) return py.sub(py.sub(item, 1), 1) end), false)
@@ -754,11 +812,16 @@ divide_the_area_by_x = function(data)
 local current_x, group, groups, item, last_group_last_x, sorted_by_x, tolerance
     do
         local __args_check = py.pack(data)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["data"] ~= nil then data = __a["data"] end
+                __kw_tbl = __a
+                if data == __a then data = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["data"] ~= nil then data = __kw_tbl["data"] end
         end
     end
 sorted_by_x = py.sorted(data, (function(item) return py.sub(py.sub(item, 1), 0) end), false)
@@ -809,12 +872,18 @@ setmetatable(Node, { __call = function(cls, ...) return cls.new(...) end })
 Node.__init__ = function(self, node_class, weight)
     do
         local __args_check = py.pack(node_class, weight)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["node_class"] ~= nil then node_class = __a["node_class"] end
-                if __a["weight"] ~= nil then weight = __a["weight"] end
+                __kw_tbl = __a
+                if node_class == __a then node_class = nil end
+                if weight == __a then weight = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["node_class"] ~= nil then node_class = __kw_tbl["node_class"] end
+            if __kw_tbl["weight"] ~= nil then weight = __kw_tbl["weight"] end
         end
     end
     if node_class == nil then node_class = nil end
@@ -826,11 +895,16 @@ end
 Node.add_next_node = function(self, next_node)
     do
         local __args_check = py.pack(next_node)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["next_node"] ~= nil then next_node = __a["next_node"] end
+                __kw_tbl = __a
+                if next_node == __a then next_node = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["next_node"] ~= nil then next_node = __kw_tbl["next_node"] end
         end
     end
 if py.truthy(((not py.in_(next_node, self.next_nodes)))) then
@@ -853,41 +927,57 @@ setmetatable(RouteGraph, { __call = function(cls, ...) return cls.new(...) end }
 RouteGraph.__init__ = function(self, all_nodes, bus_row, bus_position, hard_mode)
     do
         local __args_check = py.pack(all_nodes, bus_row, bus_position, hard_mode)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["all_nodes"] ~= nil then all_nodes = __a["all_nodes"] end
-                if __a["bus_row"] ~= nil then bus_row = __a["bus_row"] end
-                if __a["bus_position"] ~= nil then bus_position = __a["bus_position"] end
-                if __a["hard_mode"] ~= nil then hard_mode = __a["hard_mode"] end
+                __kw_tbl = __a
+                if all_nodes == __a then all_nodes = nil end
+                if bus_row == __a then bus_row = nil end
+                if bus_position == __a then bus_position = nil end
+                if hard_mode == __a then hard_mode = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["all_nodes"] ~= nil then all_nodes = __kw_tbl["all_nodes"] end
+            if __kw_tbl["bus_row"] ~= nil then bus_row = __kw_tbl["bus_row"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
+            if __kw_tbl["hard_mode"] ~= nil then hard_mode = __kw_tbl["hard_mode"] end
         end
     end
     if hard_mode == nil then hard_mode = false end
 self.bus_row = bus_row
 self.column_count = 0
-self.columns = (function() local __d11 = py.dict(); return __d11 end)()
+self.columns = (function() local __d12 = py.dict(); return __d12 end)()
 do local _ = py.mcall(self, "_add_new_column", py.pack()) end
 do local _ = py.mcall(self, "_set_node", py.pack(1, bus_row, "bus", 1)) end
 self.hard_mode = hard_mode
 do local _ = py.mcall(self, "_init_node", py.pack(all_nodes, bus_position)) end
 end
 RouteGraph._add_new_column = function(self)
-py.setsub(self.columns, ("column" .. py.str(py.add(self.column_count, 1))), (function() local __d12 = py.dict(); py.setsub(__d12, Row.TOP, Node.new()); py.setsub(__d12, Row.MID, Node.new()); py.setsub(__d12, Row.BOTTOM, Node.new()); return __d12 end)())
+py.setsub(self.columns, ("column" .. py.str(py.add(self.column_count, 1))), (function() local __d13 = py.dict(); py.setsub(__d13, Row.TOP, Node.new()); py.setsub(__d13, Row.MID, Node.new()); py.setsub(__d13, Row.BOTTOM, Node.new()); return __d13 end)())
 self.column_count = py.add(self.column_count, 1)
 end
 RouteGraph._set_node = function(self, column_number, position, class_name, weight)
 local this_column
     do
         local __args_check = py.pack(column_number, position, class_name, weight)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["column_number"] ~= nil then column_number = __a["column_number"] end
-                if __a["position"] ~= nil then position = __a["position"] end
-                if __a["class_name"] ~= nil then class_name = __a["class_name"] end
-                if __a["weight"] ~= nil then weight = __a["weight"] end
+                __kw_tbl = __a
+                if column_number == __a then column_number = nil end
+                if position == __a then position = nil end
+                if class_name == __a then class_name = nil end
+                if weight == __a then weight = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["column_number"] ~= nil then column_number = __kw_tbl["column_number"] end
+            if __kw_tbl["position"] ~= nil then position = __kw_tbl["position"] end
+            if __kw_tbl["class_name"] ~= nil then class_name = __kw_tbl["class_name"] end
+            if __kw_tbl["weight"] ~= nil then weight = __kw_tbl["weight"] end
         end
     end
 this_column = py.sub(self.columns, ("column" .. py.str(column_number)))
@@ -898,12 +988,18 @@ RouteGraph._init_node = function(self, all_nodes, bus_position)
 local column_data, exit_flag, j, node_entry, vertical_pos
     do
         local __args_check = py.pack(all_nodes, bus_position)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["all_nodes"] ~= nil then all_nodes = __a["all_nodes"] end
-                if __a["bus_position"] ~= nil then bus_position = __a["bus_position"] end
+                __kw_tbl = __a
+                if all_nodes == __a then all_nodes = nil end
+                if bus_position == __a then bus_position = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["all_nodes"] ~= nil then all_nodes = __kw_tbl["all_nodes"] end
+            if __kw_tbl["bus_position"] ~= nil then bus_position = __kw_tbl["bus_position"] end
         end
     end
 local __brk_19 = false
@@ -983,18 +1079,23 @@ RouteGraph.init_road = function(self, connections)
 local column_number, source, source_position, target, target_position
     do
         local __args_check = py.pack(connections)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["connections"] ~= nil then connections = __a["connections"] end
+                __kw_tbl = __a
+                if connections == __a then connections = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["connections"] ~= nil then connections = __kw_tbl["connections"] end
         end
     end
 local __brk_25 = false
-for _, __it13 in ipairs(py.iter_list(connections)) do
-    local column_number = py.sub(__it13, 0)
-    local source_position = py.sub(__it13, 1)
-    local target_position = py.sub(__it13, 2)
+for _, __it14 in ipairs(py.iter_list(connections)) do
+    local column_number = py.sub(__it14, 0)
+    local source_position = py.sub(__it14, 1)
+    local target_position = py.sub(__it14, 2)
     local __cont_25 = false
     repeat
         if (py.truthy(self.hard_mode) and py.truthy((py.gt(column_number, 2)))) then
@@ -1011,23 +1112,28 @@ RouteGraph.get_node_column_info = function(self, node)
 local column_key, column_nodes, column_number, n, pos
     do
         local __args_check = py.pack(node)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["node"] ~= nil then node = __a["node"] end
+                __kw_tbl = __a
+                if node == __a then node = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["node"] ~= nil then node = __kw_tbl["node"] end
         end
     end
 local __brk_26 = false
-for _, __it14 in ipairs(py.iter_list(py.mcall(self.columns, "items", py.pack()))) do
-    local column_key = py.sub(__it14, 0)
-    local column_nodes = py.sub(__it14, 1)
+for _, __it15 in ipairs(py.iter_list(py.mcall(self.columns, "items", py.pack()))) do
+    local column_key = py.sub(__it15, 0)
+    local column_nodes = py.sub(__it15, 1)
     local __cont_26 = false
     repeat
         local __brk_27 = false
-        for _, __it15 in ipairs(py.iter_list(py.mcall(column_nodes, "items", py.pack()))) do
-            local pos = py.sub(__it15, 0)
-            local n = py.sub(__it15, 1)
+        for _, __it16 in ipairs(py.iter_list(py.mcall(column_nodes, "items", py.pack()))) do
+            local pos = py.sub(__it16, 0)
+            local n = py.sub(__it16, 1)
             local __cont_27 = false
             repeat
                 if py.truthy((py.eq(n, node))) then
@@ -1076,15 +1182,15 @@ if (not py.truthy(end_nodes)) then
         return py.tup(py.float("inf"), {})
     end
     distances = (function()
-local __out16 = py.dict()
+local __out17 = py.dict()
     for _, column in ipairs(py.iter_list(py.mcall(self.columns, "values", py.pack()))) do
         for _, pos_node in ipairs(py.iter_list(py.mcall(column, "values", py.pack()))) do
             for _, node in ipairs(py.iter_list({pos_node})) do
-                py.setsub(__out16, node, py.float("inf"))
+                py.setsub(__out17, node, py.float("inf"))
             end
         end
     end
-    return __out16
+    return __out17
 end)()
     py.setsub(distances, start_node, start_node.weight)
     heap = {}
@@ -1096,11 +1202,11 @@ end)()
     while py.truthy(heap) do
         local __cont_30 = false
         repeat
-            do local __u17 = py.heappop(heap)
-            current_total = py.sub(__u17, 0)
-            _ = py.sub(__u17, 1)
-            current_node = py.sub(__u17, 2)
-            current_path = py.sub(__u17, 3)
+            do local __u18 = py.heappop(heap)
+            current_total = py.sub(__u18, 0)
+            _ = py.sub(__u18, 1)
+            current_node = py.sub(__u18, 2)
+            current_path = py.sub(__u18, 3)
             end
             if py.truthy((py.in_(current_node, processed))) then
                 break
@@ -1134,15 +1240,15 @@ end)()
     return py.ternary(py.truthy(((not py.eq(min_total, py.float("inf"))))), function() return py.tup(min_total, min_path) end, function() return py.tup(py.float("inf"), {}) end)
 end
 distances = (function()
-local __out18 = py.dict()
+local __out19 = py.dict()
     for _, column in ipairs(py.iter_list(py.mcall(self.columns, "values", py.pack()))) do
         for _, pos_node in ipairs(py.iter_list(py.mcall(column, "values", py.pack()))) do
             for _, node in ipairs(py.iter_list({pos_node})) do
-                py.setsub(__out18, node, py.float("inf"))
+                py.setsub(__out19, node, py.float("inf"))
             end
         end
     end
-    return __out18
+    return __out19
 end)()
 py.setsub(distances, start_node, start_node.weight)
 heap = {}
@@ -1152,11 +1258,11 @@ local __brk_32 = false
 while py.truthy(heap) do
     local __cont_32 = false
     repeat
-        do local __u19 = py.heappop(heap)
-        current_total = py.sub(__u19, 0)
-        _ = py.sub(__u19, 1)
-        current_node = py.sub(__u19, 2)
-        current_path = py.sub(__u19, 3)
+        do local __u20 = py.heappop(heap)
+        current_total = py.sub(__u20, 0)
+        _ = py.sub(__u20, 1)
+        current_node = py.sub(__u20, 2)
+        current_path = py.sub(__u20, 3)
         end
         if py.truthy((py.in_(current_node, processed))) then
             break
@@ -1190,20 +1296,25 @@ RouteGraph.get_path_directions = function(self, path)
 local _, class_list, current_node, current_pos, directions, i, next_node, next_pos, node
     do
         local __args_check = py.pack(path)
+        local __kw_tbl = nil
         for __i = 1, __args_check.n do
             local __a = __args_check[__i]
             if type(__a) == 'table' and __a.__py_kw then
-                if __a["path"] ~= nil then path = __a["path"] end
+                __kw_tbl = __a
+                if path == __a then path = nil end
             end
+        end
+        if __kw_tbl ~= nil then
+            if __kw_tbl["path"] ~= nil then path = __kw_tbl["path"] end
         end
     end
 directions = {}
 class_list = (function()
-local __out20 = {}
+local __out21 = {}
     for _, node in ipairs(py.iter_list(path)) do
-        __out20[#__out20 + 1] = node.node_class
+        __out21[#__out21 + 1] = node.node_class
     end
-    return __out20
+    return __out21
 end)()
 if py.truthy((py.lt(py.len(path), 2))) then
     return py.tup(directions, class_list)
@@ -1215,15 +1326,15 @@ do local __st, __sp = 0, py.minus(py.len(path), 1); local __step = 1
         repeat
             current_node = py.sub(path, i)
             next_node = py.sub(path, py.add(i, 1))
-            do local __u21 = py.mcall(self, "get_node_column_info", py.pack(current_node))
-            _ = py.sub(__u21, 0)
-            _ = py.sub(__u21, 1)
-            current_pos = py.sub(__u21, 2)
-            end
-            do local __u22 = py.mcall(self, "get_node_column_info", py.pack(next_node))
+            do local __u22 = py.mcall(self, "get_node_column_info", py.pack(current_node))
             _ = py.sub(__u22, 0)
             _ = py.sub(__u22, 1)
-            next_pos = py.sub(__u22, 2)
+            current_pos = py.sub(__u22, 2)
+            end
+            do local __u23 = py.mcall(self, "get_node_column_info", py.pack(next_node))
+            _ = py.sub(__u23, 0)
+            _ = py.sub(__u23, 1)
+            next_pos = py.sub(__u23, 2)
             end
             if py.truthy((py.gt(next_pos.value, current_pos.value))) then
                 do local _ = py.mcall(directions, "append", py.pack("U")) end

@@ -1,4 +1,4 @@
-local mod = require("luxcavation")
+local mod = require("script_task_scheme")
 local runner = require("neo_task_runner")
 
 local function build_args(opts)
@@ -8,6 +8,6 @@ end
 
 return runner.make({
     module = mod,
-    entry = "thread_luxcavation, luxcavation.thread_luxcavation",
+    entry = "onetime_thread_process, script_task_scheme.onetime_thread_process",
     build_args = build_args,
 })
