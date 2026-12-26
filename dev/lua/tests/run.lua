@@ -146,6 +146,61 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     local ok_star_hi, err_star_hi = pcall(function() prep.enter_mir_with_star(mirror_req) end)
     check(ok_star_hi and entered_clicked, "enter_mir_with_star allows owned=116 even when avail preview=65: " .. tostring(err_star_hi))
 
+    -- starlight_auto_tier=true at owned=57 downgrades to zero: no observe, no defense, direct damage P, keeps use_starlight=true
+    local m_auto = m_core.Mirror.new({
+        team_number = 1,
+        team_system = 4,
+        strategy_id = "ryoshu_pseudo_solo",
+        sinner_order = { 6, 0, 0, 1, 0, 3, 5, 0, 4, 7, 2, 0 },
+        observe_ego_gift = true,
+        observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+        opening_bonus = { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 },
+        use_starlight = true,
+        starlight_auto_tier = true,
+    }, 1)
+    local auto_entered = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then
+            if a.target == "mirror/road_to_mir/dreaming_star/coins_assets.png" then return { found = true, x = 1700, y = 74 } end
+            if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then return { found = true, x = 1700, y = 980 } end
+            if a.target == "mirror/road_to_mir/bleed_gift_assets.png" and auto_entered then return { found = true, x = 300, y = 300 } end
+            return { found = false }
+        end
+        if op == "click_element" then
+            if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then
+                auto_entered = true
+                return { clicked = true }
+            end
+            return { clicked = false }
+        end
+        if op == "ocr_canvas" then
+            if a.crop and a.crop[1] < 1300 then return { ok = true, txts = { "57" } } end
+            return { ok = true, txts = { "65" } }
+        end
+        return { ok = true }
+    end)
+    local ok_auto_low, err_auto_low = pcall(function() prep.enter_mir_with_star(m_auto) end)
+    check(ok_auto_low and auto_entered, "auto_tier at owned=57 proceeds without aborting: " .. tostring(err_auto_low))
+    check(m_auto.observe_ego_gift == false and m_auto.require_spiderweb == false, "auto_tier at owned=57 disables observe and spiderweb gate")
+    check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil and m_auto.use_damage_p == true, "auto_tier at owned=57 disables defense and enables damage P")
+    check(m_auto.use_starlight == true and m_auto.opening_bonus[3] == 0, "auto_tier at owned=57 zeroes bonuses and keeps use_starlight=true")
+    check(m_auto:ensure_spiderweb_confirmed("fight") == true, "auto_tier downgraded run passes spiderweb gate")
+    check(m_auto.starlight_configured == true, "auto_tier marks starlight_configured to avoid duplicate OCR")
+    local ocr_reenter = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then
+            if type(a.target) == "string" and a.target:find("coins_assets.png", 1, true) then return { found = true, x = 1400, y = 80 } end
+            if type(a.target) == "string" and a.target:find("bleed_gift_assets.png", 1, true) then return { found = true, x = 300, y = 300 } end
+            return { found = false }
+        end
+        if op == "ocr_canvas" then ocr_reenter = ocr_reenter + 1; return { ok = true, txts = { "57" } } end
+        return { ok = true }
+    end)
+    prep.enter_mir_with_star(m_auto)
+    check(ocr_reenter == 0, "enter_mir_with_star skips duplicate starlight OCR once configured")
+
     local reject_clicked = false
     set_responder(function(op, a)
         if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
@@ -203,6 +258,72 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     check(ok_obs_win and obs_ret == true, "observe succeeds when 1/1 and confirmed ok=" .. tostring(ok_obs_win) .. " ret=" .. tostring(obs_ret))
     check(mirror_req.spiderweb_confirmed == true and mirror_req.defense_for_solo_state.observer.no_revive == true, "observe enables no_revive only after confirmation")
     check(mirror_req:ensure_spiderweb_confirmed("fight") == true, "ensure_spiderweb_confirmed passes after confirmation")
+    set_responder(function() return { ok = true } end)
+end
+
+local function test_run12_log_optimizations(check, set_responder)
+    -- 1) MirrorMap peek/consume preserves queue on failed enter_next_node
+    local sr = require("shared.mirror.search_road")
+    local road = require("shared.mirror.road")
+    local mm = sr.MirrorMap.new(3, false)
+    mm.floor_map = { "D", "M", "U" }
+    check(mm:peek_next_step() == "D" and #mm.floor_map == 3, "peek_next_step keeps queue length intact")
+    local orig_enter = mm.enter_next_node
+    local fake_mirror = { mirror_map = mm }
+    mm.enter_next_node = function() return false end
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" and type(a.target) == "string" and a.target:find("legend_assets.png", 1, true) then
+            return { found = false }
+        end
+        return { found = false }
+    end)
+    local r_trans = road.search_road(fake_mirror)
+    check(r_trans == true and mm.floor_map[1] == "D" and #mm.floor_map == 3, "search_road skips fallback and keeps queue when map vanished")
+    mm.enter_next_node = function(_, dir) return dir == "D" end
+    local r_ok = road.search_road(fake_mirror)
+    check(r_ok == true and mm.floor_map[1] == "M" and #mm.floor_map == 2, "search_road consumes step only after enter_next_node succeeds")
+    mm.enter_next_node = orig_enter
+
+    -- 2) get_floor title ratio covers measured 1080p band and retries transient miss once
+    local gf = require("shared.mirror.get_floor")
+    check(gf.THEME_PACK_TITLE_RATIO[2] <= 0.14 and gf.THEME_PACK_TITLE_RATIO[4] >= 0.20, "THEME_PACK_TITLE_RATIO covers measured y=[0.147,0.182]")
+    local title_calls = 0
+    local gear_clicked = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "ocr_canvas" then
+            title_calls = title_calls + 1
+            if title_calls == 1 then return { ok = true, txts = { "" } } end
+            return { ok = true, txts = { "选择2层主题卡包" } }
+        end
+        if op == "mouse_click" or op == "mouse_action_with_pos" then gear_clicked = true end
+        return { ok = true }
+    end)
+    local gf_retry = gf.get_floor(1, "mirror/theme_pack/theme_pack_setting_assets.png")
+    check(gf_retry == 2 and title_calls >= 2 and not gear_clicked, "get_floor retries title OCR once before settings fallback")
+
+    -- 3) team_page fade-in retry succeeds on second pass without saving unknown crop
+    local ps = require("shared.battle.pseudo_solo")
+    local obs = ps.BattleRosterObserver.new(7, false)
+    local tp_calls = 0
+    local saved_crop = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "get_bbox" then return { found = false } end
+        if op == "find_element" then return { found = false } end
+        if op == "ocr_canvas" then
+            tp_calls = tp_calls + 1
+            if tp_calls <= 2 then return { ok = true, txts = { "" } } end
+            return { ok = true, txts = { "1 / 6" } }
+        end
+        if op == "get_text_from_screenshot" then return { ok = true, txts = { "" } } end
+        if op == "save_debug_crop" then saved_crop = true; return { ok = true } end
+        return { ok = true }
+    end)
+    local tp_live = obs:read_team_page_live_count()
+    check(tp_live == 1 and not saved_crop, "team page retries fade-in OCR before saving unknown crop")
+
     set_responder(function() return { ok = true } end)
 end
 
@@ -1288,6 +1409,7 @@ local function run_tests()
 
         -- Mandatory spiderweb acquisition & hard-gate tests
         test_spiderweb_gate(check, prep, obs_mod, function(fn) rpc_responder = fn end)
+        test_run12_log_optimizations(check, function(fn) rpc_responder = fn end)
     end
 
     return failed

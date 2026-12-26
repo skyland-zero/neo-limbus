@@ -104,53 +104,59 @@ end
 local function enter_mir_with_star(self)
     local coins = Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { model = "normal" })
     local scale = cfg.set_win_size / 1440
-    local owned_start, avail_start = read_starlight_pair()
-    if avail_start == nil then
-        avail_start = read_current_starlight(coins)
-    end
-    log.info(string.format(
-        "[starlight] 初始星光 拥有=%s 可用=%s require_spiderweb=%s",
-        tostring(owned_start), tostring(avail_start), tostring(self.require_spiderweb)
-    ))
-    if self.require_spiderweb and owned_start ~= nil and owned_start < 70 then
-        save_full_debug("starlight_owned_insufficient")
-        error(core.cannotOperateGameError(string.format(
-            "拥有星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
-            owned_start
-        )), 0)
-    end
-    if util.is_enabled(self.starlight_auto_tier) then
-        local avail = owned_start or avail_start
-        local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
-            avail, util.is_enabled(self.observe_ego_gift), self.opening_bonus
-        )
-        if tier ~= "unknown" then
-            if self.require_spiderweb and tier == "zero" then
-                save_full_debug("starlight_auto_tier_blocked")
-                error(core.cannotOperateGameError(string.format(
-                    "[starlight_auto_tier] 星光=%s(<70)，但配置要求必须获取「赤红纠缠的蜘蛛巢」，已中止任务",
-                    tostring(avail)
-                )), 0)
-            end
-            self.opening_bonus = next_bonus
-            self.observe_ego_gift = next_obs
-            if tier == "zero" then
-                self.use_starlight = false
-            end
-            if downgrade_solo and self.defense_for_solo then
-                log.warning(string.format(
-                    "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：关闭观测并停用伪单通献祭改全员平推",
-                    tostring(avail)
-                ))
-                self.defense_for_solo = false
-                self.defense_for_solo_state = nil
-            else
-                log.info(string.format(
-                    "[starlight_auto_tier] 星光=%s -> 档位=%s obs=%s bonus=[%s]",
-                    tostring(avail), tier, tostring(next_obs), table.concat(next_bonus, ",")
-                ))
-            end
+    local auto_tier = util.is_enabled(self.starlight_auto_tier)
+    if not self.starlight_configured then
+        local owned_start, avail_start = read_starlight_pair()
+        if owned_start == nil then
+            Auto.sleep(0.35)
+            Auto.take_screenshot()
+            owned_start, avail_start = read_starlight_pair()
         end
+        if avail_start == nil then
+            avail_start = read_current_starlight(coins)
+        end
+        log.info(string.format(
+            "[starlight] 初始星光 拥有=%s 可用=%s require_spiderweb=%s auto_tier=%s",
+            tostring(owned_start), tostring(avail_start), tostring(self.require_spiderweb), tostring(auto_tier)
+        ))
+        if auto_tier then
+            local avail = owned_start or avail_start
+            local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
+                avail, util.is_enabled(self.observe_ego_gift), self.opening_bonus
+            )
+            if tier ~= "unknown" then
+                self.opening_bonus = next_bonus
+                self.observe_ego_gift = next_obs
+                self.starlight_configured = true
+                if tier == "zero" then
+                    self.observe_ego_gift_selected = {}
+                    self.require_spiderweb = false
+                    self.use_starlight = true
+                    if downgrade_solo or self.defense_for_solo then
+                        self.defense_for_solo = false
+                        self.defense_for_solo_state = nil
+                    end
+                    self.use_damage_p = true
+                    log.info(string.format(
+                        "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：不观测、不守备、不点恩惠，直接全员双P+Enter",
+                        tostring(avail)
+                    ))
+                else
+                    log.info(string.format(
+                        "[starlight_auto_tier] 星光=%s -> 档位=%s obs=%s bonus=[%s]",
+                        tostring(avail), tier, tostring(next_obs), table.concat(next_bonus, ",")
+                    ))
+                end
+            end
+        elseif self.require_spiderweb and owned_start ~= nil and owned_start < 70 then
+            save_full_debug("starlight_owned_insufficient")
+            error(core.cannotOperateGameError(string.format(
+                "拥有星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
+                owned_start
+            )), 0)
+        end
+    else
+        log.debug("星光档位已配置，跳过重复识别")
     end
     if type(coins) ~= "table" or #coins < 2 then
         save_full_debug("starlight_coins_missing")
@@ -186,6 +192,12 @@ local function enter_mir_with_star(self)
             return "continue"
         end
         if Auto.click_element("mirror/road_to_mir/dreaming_star/select_star_confirm_assets.png", { model = "normal" }) then
+            for _ = 1, 6 do
+                if not Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { take_screenshot = true }) then
+                    break
+                end
+                Auto.sleep(0.25)
+            end
             return "break"
         end
 
