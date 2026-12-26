@@ -145,7 +145,7 @@ export function LimbusPickerDialog(props: {
             <View class="flex-row items-center gap-2 min-w-0">
               <View
                 class="w-[8px] h-[20px] rounded-full shrink-0"
-                style={{ backgroundColor: sinnerInfo()?.accentHex ?? "#0067C0" }}
+                style={{ backgroundColor: sinnerInfo()?.accentHex ?? "#D4A94E" }}
               />
               <Text class="text-[16px] leading-[22px] font-semibold text-foreground">
                 {props.target()!.mode === "identity"
@@ -329,7 +329,7 @@ export function LimbusPickerDialog(props: {
             </Scroll>
 
             {/* Right preview panel */}
-            <View class="w-[214px] shrink-0 rounded-[8px] border border-border bg-black/[0.02] dark:bg-white/[0.03] p-2.5 gap-2">
+            <View class="w-[214px] shrink-0 rounded-[8px] border border-border bg-muted/45 p-2.5 gap-2">
               <If when={props.target()!.mode === "identity" && previewIdentity() !== undefined}>
                 <View class="gap-2 flex-1 min-h-0">
                   <View class="relative w-full h-[176px] rounded-[6px] overflow-hidden border border-border bg-[#181E27]">
@@ -390,7 +390,7 @@ export function LimbusPickerDialog(props: {
                     </Each>
                     <Each of={previewIdentity()!.keywords} key={(k) => `kw-${k}`}>
                       {(kw) => (
-                        <View class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-black/[0.06] dark:bg-white/[0.08]">
+                        <View class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-[4px] bg-secondary">
                           <SafeImage
                             src={keywordIconUrl(kw())}
                             label={(KEYWORD_LABELS[kw()] ?? kw()).slice(0, 1)}
@@ -412,7 +412,7 @@ export function LimbusPickerDialog(props: {
                             textClass="text-[8px]"
                             objectFit="contain"
                           />
-                          <Text class="text-[10px] text-[#005A9E] dark:text-[#93C5FD]">{KEYWORD_LABELS[tp()] ?? tp()}</Text>
+                          <Text class="text-[10px] text-accent-foreground">{KEYWORD_LABELS[tp()] ?? tp()}</Text>
                         </View>
                       )}
                     </Each>
@@ -481,7 +481,7 @@ export function LimbusPickerDialog(props: {
           </View>
 
           {/* Footer actions */}
-          <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+          <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-border/80">
             <View class="flex-row gap-2">
               <If when={props.target()!.mode === "ego"}>
                 <ActionButton

@@ -1,5 +1,18 @@
-import { setColorScheme, signal, type NativeComponentRef } from "nsh";
+import { setColorScheme, setTheme, signal, Storage, type ImageAsset, type NativeComponentRef } from "nsh";
 import { Application, Window } from "nsh/desktop";
+import {
+  LIMBUS_ASSETS,
+  LIMBUS_DEFAULT_IDENTITY_ID,
+  LIMBUS_THEME,
+  type LimbusBackdropId,
+  type ShowcaseDim,
+  type ShowcaseFavorite,
+  type ShowcaseFocus,
+  type ShowcaseKind,
+  type ShowcaseMode,
+  type ShowcaseVariant,
+  type UiThemeId,
+} from "./themes/limbus";
 import {
   AFTER_EXIT_ACTIONS,
   AFTER_POWER_ACTIONS,
@@ -13,8 +26,21 @@ import {
   INITIAL_TEAMS,
   INITIAL_THEME_PACKS,
 } from "./mockData";
-import { connectDevice, DEFAULT_BASE_URL, fetchDevices, fetchTeams, saveTeams } from "./api";
-import { setCatalogHttpBase } from "./catalog";
+import {
+  clearShowcaseCache,
+  connectDevice,
+  DEFAULT_BASE_URL,
+  fetchDevices,
+  fetchShowcaseStats,
+  fetchTeams,
+  fetchUiPrefs,
+  importCustomShowcasePath,
+  saveTeams,
+  saveUiPrefs,
+  showcaseImageUrl,
+  type ShowcaseCacheStats,
+} from "./api";
+import { getEgo, getIdentity, identityImageUrl, setCatalogHttpBase } from "./catalog";
 import { defaultStrategyConfig, STRATEGY_BY_ID, validateTeamForStrategy } from "./strategies";
 import { cloneLoadouts, createDefaultLoadouts, orderedSinnerKeys, tryDecodeTeamCode } from "./teamCode";
 import {
@@ -68,6 +94,24 @@ export const sidebarWidth = signal(168);
 export const monitorWidth = signal(310);
 export const collapsedGroups = signal<Record<string, boolean>>({});
 export const colorSchemePref = signal<ColorSchemePref>("light");
+export const uiTheme = signal<UiThemeId>("fluent");
+export const limbusBackdrop = signal<LimbusBackdropId>("mephi");
+export const limbusHomePanelCollapsed = signal<boolean>(false);
+export const showcaseMode = signal<ShowcaseMode>("leader");
+export const showcaseKind = signal<ShowcaseKind>("identity");
+export const showcaseId = signal<string>(LIMBUS_DEFAULT_IDENTITY_ID);
+export const showcaseVariant = signal<ShowcaseVariant>("gacksung");
+export const showcaseCustomName = signal<string>("");
+export const showcaseCustomLocalUrl = signal<string>("");
+export const showcaseFocus = signal<ShowcaseFocus>("center");
+export const showcaseDim = signal<ShowcaseDim>("medium");
+export const showcaseFavorites = signal<ShowcaseFavorite[]>([
+  { kind: "identity", id: LIMBUS_DEFAULT_IDENTITY_ID, variant: "gacksung" },
+]);
+export const showcaseFavoriteIdx = signal<number>(0);
+export const showcasePickerOpen = signal<boolean>(false);
+export const showcaseCacheStats = signal<ShowcaseCacheStats>({ files: 0, bytes: 0, customName: "" });
+export const showcaseBrokenKeys = signal<Record<string, boolean>>({});
 export const dataMode = signal<DataMode>("mock");
 export const devicePopoverOpen = signal(false);
 export const afterCompletionOpen = signal(false);
@@ -76,17 +120,409 @@ export const exitRequested = signal(false);
 export const pendingQuit = signal(false);
 export const exitError = signal("");
 
-export function applyColorScheme(pref: ColorSchemePref): void {
+const UI_PREFS_STORAGE_KEY = "neo_limbus_ui_prefs_v1";
+
+function serializeUiPrefs(): Record<string, unknown> {
+  return {
+    uiTheme: uiTheme(),
+    colorSchemePref: colorSchemePref(),
+    limbusBackdrop: limbusBackdrop(),
+    limbusHomePanelCollapsed: limbusHomePanelCollapsed(),
+    showcaseMode: showcaseMode(),
+    showcaseKind: showcaseKind(),
+    showcaseId: showcaseId(),
+    showcaseVariant: showcaseVariant(),
+    showcaseCustomName: showcaseCustomName(),
+    showcaseFocus: showcaseFocus(),
+    showcaseDim: showcaseDim(),
+    showcaseFavorites: showcaseFavorites(),
+  };
+}
+
+let uiPrefsLoaded = false;
+
+export function persistUiPrefs(): void {
+  const payload = serializeUiPrefs();
+  try {
+    void Storage.setItem(UI_PREFS_STORAGE_KEY, JSON.stringify(payload)).catch(() => {});
+  } catch {
+    // Headless test host
+  }
+  if (dataMode() === "real" && typeof globalThis.fetch === "function") {
+    void saveUiPrefs(payload).catch(() => {});
+  }
+}
+
+function hydrateUiPrefsObject(raw: Record<string, unknown>): void {
+  if (raw.limbusBackdrop === "mephi" || raw.limbusBackdrop === "backdoor" || raw.limbusBackdrop === "dark") {
+    limbusBackdrop.set(raw.limbusBackdrop);
+  }
+  if (typeof raw.limbusHomePanelCollapsed === "boolean") {
+    limbusHomePanelCollapsed.set(raw.limbusHomePanelCollapsed);
+  }
+  if (raw.showcaseMode === "leader" || raw.showcaseMode === "fixed" || raw.showcaseMode === "favorites") {
+    showcaseMode.set(raw.showcaseMode);
+  }
+  if (raw.showcaseKind === "identity" || raw.showcaseKind === "ego" || raw.showcaseKind === "custom") {
+    showcaseKind.set(raw.showcaseKind);
+  }
+  if (typeof raw.showcaseId === "string" && raw.showcaseId.trim()) {
+    showcaseId.set(raw.showcaseId.trim());
+  }
+  if (raw.showcaseVariant === "normal" || raw.showcaseVariant === "gacksung" || raw.showcaseVariant === "cg") {
+    showcaseVariant.set(raw.showcaseVariant);
+  }
+  if (typeof raw.showcaseCustomName === "string") {
+    showcaseCustomName.set(raw.showcaseCustomName);
+  }
+  if (raw.showcaseFocus === "left" || raw.showcaseFocus === "center" || raw.showcaseFocus === "right") {
+    showcaseFocus.set(raw.showcaseFocus);
+  }
+  if (raw.showcaseDim === "light" || raw.showcaseDim === "medium" || raw.showcaseDim === "heavy") {
+    showcaseDim.set(raw.showcaseDim);
+  }
+  if (Array.isArray(raw.showcaseFavorites)) {
+    const valid: ShowcaseFavorite[] = [];
+    for (const item of raw.showcaseFavorites) {
+      if (!item || typeof item !== "object") continue;
+      const o = item as Record<string, unknown>;
+      if ((o.kind === "identity" || o.kind === "ego") && typeof o.id === "string" && o.id) {
+        const v: ShowcaseVariant =
+          o.variant === "normal" || o.variant === "gacksung" || o.variant === "cg" ? o.variant : o.kind === "ego" ? "cg" : "gacksung";
+        valid.push({ kind: o.kind, id: o.id, variant: v });
+      }
+    }
+    if (valid.length > 0) {
+      showcaseFavorites.set(valid);
+      showcaseFavoriteIdx.set(Math.floor(Math.random() * valid.length));
+    }
+  }
+  if (raw.colorSchemePref === "light" || raw.colorSchemePref === "dark" || raw.colorSchemePref === "system") {
+    colorSchemePref.set(raw.colorSchemePref);
+  }
+  if (raw.uiTheme === "limbus" || raw.uiTheme === "fluent") {
+    applyUiTheme(raw.uiTheme, false);
+  } else {
+    applyColorScheme(colorSchemePref(), false);
+  }
+}
+
+export async function initUiPrefs(): Promise<void> {
+  if (uiPrefsLoaded) return;
+  uiPrefsLoaded = true;
+  try {
+    const text = await Storage.getItem(UI_PREFS_STORAGE_KEY);
+    if (text) {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        hydrateUiPrefsObject(parsed as Record<string, unknown>);
+      }
+    }
+  } catch {
+    // Ignore storage unavailable in tests
+  }
+}
+
+export async function loadRemoteUiPrefs(): Promise<void> {
+  if (dataMode() !== "real") return;
+  try {
+    const remote = await fetchUiPrefs();
+    if (remote && Object.keys(remote).length > 0) {
+      hydrateUiPrefsObject(remote);
+    }
+  } catch {
+    // Backend may not have prefs yet
+  }
+}
+
+export function applyColorScheme(pref: ColorSchemePref, persist = true): void {
   colorSchemePref.set(pref);
+  if (uiTheme() === "limbus") {
+    if (persist) persistUiPrefs();
+    return;
+  }
   try {
     setColorScheme(pref);
   } catch {
     // Headless / unsupported host
   }
+  if (persist) persistUiPrefs();
+}
+
+export function applyUiTheme(next: UiThemeId, persist = true): void {
+  uiTheme.set(next);
+  try {
+    if (next === "limbus") {
+      setTheme(LIMBUS_THEME);
+      setColorScheme("dark");
+      Window.get("main")?.set({ backdrop: "none" });
+    } else {
+      setTheme(null);
+      setColorScheme(colorSchemePref());
+      Window.get("main")?.set({ backdrop: "sidebar" });
+    }
+  } catch {
+    // Headless / unsupported host
+  }
+  if (persist) persistUiPrefs();
 }
 
 export function toggleQuickTheme(): void {
+  if (uiTheme() === "limbus") {
+    applyUiTheme("fluent");
+    return;
+  }
   applyColorScheme(colorSchemePref() === "dark" ? "light" : "dark");
+}
+
+export function setLimbusBackdrop(next: LimbusBackdropId): void {
+  limbusBackdrop.set(next);
+  persistUiPrefs();
+}
+
+export function toggleLimbusHomePanel(): void {
+  limbusHomePanelCollapsed.update((v) => !v);
+  persistUiPrefs();
+}
+
+export function setShowcaseFocus(next: ShowcaseFocus): void {
+  showcaseFocus.set(next);
+  persistUiPrefs();
+}
+
+export function setShowcaseDim(next: ShowcaseDim): void {
+  showcaseDim.set(next);
+  persistUiPrefs();
+}
+
+export function setShowcaseMode(next: ShowcaseMode): void {
+  showcaseMode.set(next);
+  if (next === "favorites" && showcaseFavorites().length > 0) {
+    showcaseFavoriteIdx.set(Math.floor(Math.random() * showcaseFavorites().length));
+  }
+  persistUiPrefs();
+}
+
+export function setShowcaseSelection(
+  kind: ShowcaseKind,
+  id: string,
+  variant: ShowcaseVariant,
+  mode: ShowcaseMode = "fixed",
+): void {
+  showcaseKind.set(kind);
+  showcaseId.set(id);
+  showcaseVariant.set(variant);
+  showcaseMode.set(mode);
+  persistUiPrefs();
+}
+
+export function setShowcaseCustomImage(localUrl: string, serverName?: string): void {
+  showcaseCustomLocalUrl.set(localUrl);
+  if (serverName !== undefined) showcaseCustomName.set(serverName);
+  showcaseKind.set("custom");
+  showcaseMode.set("fixed");
+  persistUiPrefs();
+}
+
+export function toggleShowcaseVariant(): void {
+  const cur = resolvedShowcase();
+  if (cur.kind !== "identity") return;
+  const nextVar: ShowcaseVariant = cur.variant === "gacksung" ? "normal" : "gacksung";
+  showcaseKind.set("identity");
+  showcaseId.set(cur.id);
+  showcaseVariant.set(nextVar);
+  persistUiPrefs();
+}
+
+export function isShowcaseFavorite(kind: "identity" | "ego", id: string, variant: ShowcaseVariant): boolean {
+  return showcaseFavorites().some((f) => f.kind === kind && f.id === id && f.variant === variant);
+}
+
+export function toggleShowcaseFavorite(kind: "identity" | "ego", id: string, variant: ShowcaseVariant): void {
+  const list = showcaseFavorites().slice();
+  const idx = list.findIndex((f) => f.kind === kind && f.id === id && f.variant === variant);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+  } else {
+    list.push({ kind, id, variant });
+  }
+  showcaseFavorites.set(list);
+  persistUiPrefs();
+}
+
+export function cycleShowcaseFavorite(): void {
+  const list = showcaseFavorites();
+  if (list.length === 0) return;
+  showcaseFavoriteIdx.update((n) => (n + 1) % list.length);
+}
+
+export function resolvedShowcase(): {
+  kind: ShowcaseKind;
+  id: string;
+  variant: ShowcaseVariant;
+  label: string;
+  subLabel: string;
+  sinnerId: number;
+  isBaseIdentity: boolean;
+} {
+  const mode = showcaseMode();
+  if (mode === "favorites" && showcaseFavorites().length > 0) {
+    const fav = showcaseFavorites()[showcaseFavoriteIdx() % showcaseFavorites().length]!;
+    if (fav.kind === "ego") {
+      const e = getEgo(fav.id);
+      return {
+        kind: "ego",
+        id: fav.id,
+        variant: "cg",
+        label: e?.nameZh || e?.nameEn || fav.id,
+        subLabel: e ? `${e.rank} · E.G.O CG` : "E.G.O CG",
+        sinnerId: e?.sinnerId ?? 1,
+        isBaseIdentity: false,
+      };
+    }
+    const entry = getIdentity(fav.id);
+    const isBase = Boolean(entry && entry.rarity <= 1 && entry.idMod === 1);
+    const variant: ShowcaseVariant = isBase ? "normal" : fav.variant === "normal" ? "normal" : "gacksung";
+    return {
+      kind: "identity",
+      id: fav.id,
+      variant,
+      label: entry?.titleZh || entry?.nameEn || fav.id,
+      subLabel: `${entry?.nameZh ?? "罪人"} · ${variant === "gacksung" ? "同步后" : "同步前"}`,
+      sinnerId: entry?.sinnerId ?? 1,
+      isBaseIdentity: isBase,
+    };
+  }
+
+  if (showcaseKind() === "custom" && (showcaseCustomLocalUrl() || showcaseCustomName())) {
+    return {
+      kind: "custom",
+      id: "custom",
+      variant: "normal",
+      label: "自定义皮肤卡面",
+      subLabel: showcaseCustomName() || "本地图片",
+      sinnerId: 0,
+      isBaseIdentity: false,
+    };
+  }
+
+  if (mode === "leader") {
+    const activeTeam = orderedRotationTeams()[0] ?? teams()[0] ?? null;
+    const leadLoadout = activeTeam
+      ? activeTeam.loadouts.filter((l) => l.order > 0 && l.identityId).sort((a, b) => a.order - b.order)[0]
+      : undefined;
+    const id = leadLoadout?.identityId || LIMBUS_DEFAULT_IDENTITY_ID;
+    const entry = getIdentity(id);
+    const isBase = Boolean(entry && entry.rarity <= 1 && entry.idMod === 1);
+    const variant: ShowcaseVariant = isBase ? "normal" : showcaseVariant() === "normal" ? "normal" : "gacksung";
+    return {
+      kind: "identity",
+      id,
+      variant,
+      label: entry?.titleZh || entry?.nameEn || id,
+      subLabel: `${entry?.nameZh ?? "良秀"} · ${variant === "gacksung" ? "同步后" : "同步前"}`,
+      sinnerId: entry?.sinnerId ?? 4,
+      isBaseIdentity: isBase,
+    };
+  }
+
+  if (showcaseKind() === "ego") {
+    const id = showcaseId();
+    const e = getEgo(id);
+    return {
+      kind: "ego",
+      id,
+      variant: "cg",
+      label: e?.nameZh || e?.nameEn || id,
+      subLabel: e ? `${e.rank} · E.G.O CG` : "E.G.O CG",
+      sinnerId: e?.sinnerId ?? 1,
+      isBaseIdentity: false,
+    };
+  }
+
+  const id = showcaseId() || LIMBUS_DEFAULT_IDENTITY_ID;
+  const entry = getIdentity(id);
+  const isBase = Boolean(entry && entry.rarity <= 1 && entry.idMod === 1);
+  const variant: ShowcaseVariant = isBase ? "normal" : showcaseVariant() === "normal" ? "normal" : "gacksung";
+  return {
+    kind: "identity",
+    id,
+    variant,
+    label: entry?.titleZh || entry?.nameEn || id,
+    subLabel: `${entry?.nameZh ?? "罪人"} · ${variant === "gacksung" ? "同步后" : "同步前"}`,
+    sinnerId: entry?.sinnerId ?? 4,
+    isBaseIdentity: isBase,
+  };
+}
+
+export function resolveShowcaseArtUrl(
+  kind: ShowcaseKind,
+  id: string,
+  variant: ShowcaseVariant,
+): ImageAsset | string {
+  if (kind === "custom") {
+    if (showcaseCustomLocalUrl()) return showcaseCustomLocalUrl();
+    if (dataMode() === "real" && showcaseCustomName()) {
+      return showcaseImageUrl({ kind: "custom", name: showcaseCustomName() });
+    }
+    return LIMBUS_ASSETS.defaultGacksung;
+  }
+  if (dataMode() === "real") {
+    return showcaseImageUrl({ kind, id, variant });
+  }
+  if (kind === "identity" && id === LIMBUS_DEFAULT_IDENTITY_ID) {
+    return variant === "normal" ? LIMBUS_ASSETS.defaultNormal : LIMBUS_ASSETS.defaultGacksung;
+  }
+  // Mock mode fallback for non-bundled IDs: use catalog portrait if available, else bundled showcase art
+  return identityImageUrl(id);
+}
+
+export async function refreshShowcaseCacheStats(): Promise<void> {
+  if (dataMode() !== "real") return;
+  try {
+    const s = await fetchShowcaseStats();
+    showcaseCacheStats.set(s);
+  } catch {
+    // Ignore when server is offline
+  }
+}
+
+export async function clearShowcaseCacheAction(includeCustom = false): Promise<void> {
+  if (dataMode() !== "real") {
+    pushToast("Mock 模式下无磁盘卡面缓存", "info");
+    return;
+  }
+  try {
+    const r = await clearShowcaseCache(includeCustom);
+    if (includeCustom) {
+      showcaseCustomName.set("");
+      showcaseCustomLocalUrl.set("");
+    }
+    await refreshShowcaseCacheStats();
+    pushToast(`已清理 ${r.removed} 个缓存文件`, "ok");
+  } catch (err) {
+    pushToast(`清理失败：${err instanceof Error ? err.message : String(err)}`, "error");
+  }
+}
+
+export async function importCustomShowcaseFromServerPath(localPath: string): Promise<boolean> {
+  if (dataMode() !== "real") return false;
+  try {
+    const r = await importCustomShowcasePath(localPath);
+    if (r.ok && r.name) {
+      showcaseCustomName.set(r.name);
+      showcaseCustomLocalUrl.set("");
+      showcaseKind.set("custom");
+      showcaseMode.set("fixed");
+      persistUiPrefs();
+      await refreshShowcaseCacheStats();
+      pushToast("已导入自定义皮肤卡面", "ok");
+      return true;
+    }
+  } catch (err) {
+    pushToast(`导入失败：${err instanceof Error ? err.message : String(err)}`, "error");
+  }
+  return false;
 }
 
 export function toggleGroupCollapsed(group: string): void {
@@ -267,6 +703,8 @@ export function setDataMode(next: DataMode): void {
     void refreshDevices();
     void loadRemoteSystemSettings();
     void loadRemoteTeams();
+    void loadRemoteUiPrefs();
+    void refreshShowcaseCacheStats();
     void refreshStats();
     pushToast("已切换为真实桥接模式", "info");
   }
@@ -1926,8 +2364,8 @@ export const appSettings = signal<AppSettings>({
   autostart: false,
   humanInputEnabled: true,
   humanInputPreset: "fast",
-  screenshotIntervalMs: 280,
-  mouseActionIntervalMs: 180,
+  screenshotIntervalMs: 200,
+  mouseActionIntervalMs: 90,
   mouseDownDurationMs: null,
   keepScreenAwake: true,
   hdrWarning: true,
@@ -1965,13 +2403,13 @@ export function rollLocalPersona(): HumanPersonaSummary {
   const idNum = Math.max(1, Math.floor(randFloat() * 0xffffff));
   return {
     id: idNum.toString(16).toUpperCase().padStart(6, "0"),
-    speedFactor: Number(randRange(0.78, 1.05).toFixed(3)),
+    speedFactor: Number(randRange(0.62, 0.80).toFixed(3)),
     arcBias: Number(randRange(-0.18, 0.18).toFixed(3)),
     arcAmp: Number(randRange(0.06, 0.16).toFixed(3)),
-    overshootRate: Number(randRange(0.08, 0.25).toFixed(3)),
-    clickHoldMeanMs: Number(randRange(80.0, 125.0).toFixed(1)),
+    overshootRate: Number(randRange(0.03, 0.10).toFixed(3)),
+    clickHoldMeanMs: Number(randRange(54.0, 78.0).toFixed(1)),
     tremorFreqHz: Number(randRange(7.5, 12.5).toFixed(2)),
-    sampleHz: Math.round(randRange(110, 220)),
+    sampleHz: Math.round(randRange(130, 240)),
   };
 }
 
@@ -2018,7 +2456,7 @@ async function loadRemoteSystemSettings(): Promise<void> {
       const patch: Partial<AppSettings> = {};
       if (typeof ui.screenshotIntervalMs === "number") patch.screenshotIntervalMs = ui.screenshotIntervalMs;
       if (typeof ui.mouseActionIntervalMs === "number") patch.mouseActionIntervalMs = ui.mouseActionIntervalMs;
-      if (typeof ui.mouseDownDurationMs === "number" && ui.mouseDownDurationMs >= 70) {
+      if (typeof ui.mouseDownDurationMs === "number" && ui.mouseDownDurationMs >= 50) {
         patch.mouseDownDurationMs = ui.mouseDownDurationMs;
       } else if (ui.mouseDownDurationMs === null) {
         patch.mouseDownDurationMs = null;
@@ -2073,7 +2511,7 @@ export function setInputTimings(patch: {
     const v =
       patch.mouseDownDurationMs === null
         ? null
-        : Math.max(70, Math.min(250, Math.round(patch.mouseDownDurationMs)));
+        : Math.max(50, Math.min(250, Math.round(patch.mouseDownDurationMs)));
     next.mouseDownDurationMs = v;
     remote.mouseDownDurationMs = v;
   }
@@ -2090,11 +2528,29 @@ export function setHumanInputEnabled(enabled: boolean): void {
   });
 }
 
+const PRESET_OUTER_THROTTLE: Record<
+  HumanInputPreset,
+  { screenshotIntervalMs: number; mouseActionIntervalMs: number }
+> = {
+  fast: { screenshotIntervalMs: 200, mouseActionIntervalMs: 90 },
+  balanced: { screenshotIntervalMs: 280, mouseActionIntervalMs: 150 },
+  relaxed: { screenshotIntervalMs: 380, mouseActionIntervalMs: 240 },
+};
+
 export function setHumanInputPreset(preset: HumanInputPreset): void {
-  patchSettings({ humanInputPreset: preset });
+  const throttle = PRESET_OUTER_THROTTLE[preset];
+  patchSettings({
+    humanInputPreset: preset,
+    screenshotIntervalMs: throttle.screenshotIntervalMs,
+    mouseActionIntervalMs: throttle.mouseActionIntervalMs,
+  });
   const label = preset === "fast" ? "偏快" : preset === "balanced" ? "均衡" : "舒缓";
-  pushToast(`拟人化手速档位：${label}`, "info");
-  void saveUiSettingsPatch({ humanInputPreset: preset });
+  pushToast(`拟人化手速档位：${label}（外层节流 ${throttle.screenshotIntervalMs}/${throttle.mouseActionIntervalMs}ms）`, "info");
+  void saveUiSettingsPatch({
+    humanInputPreset: preset,
+    screenshotIntervalMs: throttle.screenshotIntervalMs,
+    mouseActionIntervalMs: throttle.mouseActionIntervalMs,
+  });
   void syncHumanizerRemote("/api/input/humanizer", { preset }).then((p) => {
     if (p) humanPersona.set(p);
   });

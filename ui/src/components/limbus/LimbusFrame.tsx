@@ -1,0 +1,143 @@
+import { Canvas, View, type CanvasRenderingContext2D, type JSX } from "nsh";
+import { LIMBUS_COLORS } from "../../themes/limbus";
+
+export function HazardStripe(props: { height?: number; class?: string; opacity?: number }) {
+  const h = () => props.height ?? 4;
+  return (
+    <View
+      class={`w-full overflow-hidden shrink-0 ${props.class ?? ""}`}
+      style={{ height: h(), opacity: props.opacity ?? 0.9, pointerEvents: "none" }}
+    >
+      <Canvas
+        style={{ width: "100%", height: h() }}
+        draw={(cx: CanvasRenderingContext2D, size) => {
+          const w = size.width;
+          const ch = size.height;
+          cx.fillStyle = "#14100B";
+          cx.fillRect(0, 0, w, ch);
+          cx.fillStyle = LIMBUS_COLORS.gold;
+          const step = 12;
+          const stripeW = 5;
+          for (let x = -ch; x < w + ch; x += step) {
+            cx.beginPath();
+            cx.moveTo(x, ch);
+            cx.lineTo(x + ch, 0);
+            cx.lineTo(x + ch + stripeW, 0);
+            cx.lineTo(x + stripeW, ch);
+            cx.closePath();
+            cx.fill();
+          }
+        }}
+      />
+    </View>
+  );
+}
+
+export function CornerBrackets(props: { color?: string; size?: number }) {
+  const c = () => props.color ?? LIMBUS_COLORS.gold;
+  const s = () => props.size ?? 8;
+  return (
+    <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
+      <Canvas
+        style={{ width: "100%", height: "100%" }}
+        draw={(cx: CanvasRenderingContext2D, size) => {
+          const w = size.width;
+          const h = size.height;
+          const len = s();
+          cx.strokeStyle = c();
+          cx.lineWidth = 1.5;
+          cx.beginPath();
+          // Top-left
+          cx.moveTo(1, len);
+          cx.lineTo(1, 1);
+          cx.lineTo(len, 1);
+          // Top-right
+          cx.moveTo(w - len, 1);
+          cx.lineTo(w - 1, 1);
+          cx.lineTo(w - 1, len);
+          // Bottom-left
+          cx.moveTo(1, h - len);
+          cx.lineTo(1, h - 1);
+          cx.lineTo(len, h - 1);
+          // Bottom-right
+          cx.moveTo(w - len, h - 1);
+          cx.lineTo(w - 1, h - 1);
+          cx.lineTo(w - 1, h - len);
+          cx.stroke();
+        }}
+      />
+    </View>
+  );
+}
+
+export function ClockWatermark(props: { class?: string }) {
+  return (
+    <View class={`overflow-hidden ${props.class ?? ""}`} style={{ pointerEvents: "none" }}>
+      <Canvas
+        style={{ width: "100%", height: "100%" }}
+        draw={(cx: CanvasRenderingContext2D, size) => {
+          const cx0 = size.width * 0.5;
+          const cy0 = size.height * 0.5;
+          const r = Math.min(size.width, size.height) * 0.44;
+          if (r < 20) return;
+
+          cx.strokeStyle = "rgba(212, 169, 78, 0.16)";
+          cx.lineWidth = 1.2;
+          cx.beginPath();
+          cx.arc(cx0, cy0, r, 0, Math.PI * 2);
+          cx.stroke();
+
+          cx.strokeStyle = "rgba(212, 169, 78, 0.09)";
+          cx.lineWidth = 1;
+          cx.beginPath();
+          cx.arc(cx0, cy0, r * 0.84, 0, Math.PI * 2);
+          cx.stroke();
+
+          cx.strokeStyle = "rgba(212, 169, 78, 0.2)";
+          cx.lineWidth = 1.4;
+          for (let i = 0; i < 12; i++) {
+            const ang = (i * Math.PI) / 6;
+            const inner = i % 3 === 0 ? r * 0.78 : r * 0.88;
+            cx.beginPath();
+            cx.moveTo(cx0 + Math.cos(ang) * inner, cy0 + Math.sin(ang) * inner);
+            cx.lineTo(cx0 + Math.cos(ang) * r, cy0 + Math.sin(ang) * r);
+            cx.stroke();
+          }
+
+          cx.strokeStyle = "rgba(212, 169, 78, 0.12)";
+          cx.lineWidth = 1;
+          cx.beginPath();
+          cx.moveTo(cx0 - r * 1.12, cy0);
+          cx.lineTo(cx0 + r * 1.12, cy0);
+          cx.moveTo(cx0, cy0 - r * 1.12);
+          cx.lineTo(cx0, cy0 + r * 1.12);
+          cx.stroke();
+        }}
+      />
+    </View>
+  );
+}
+
+export function LimbusPanel(props: {
+  class?: string;
+  brackets?: boolean;
+  bracketSize?: number;
+  translucent?: boolean;
+  children?: JSX.Element;
+}) {
+  return (
+    <View
+      class={`relative rounded-[2px] overflow-hidden ${props.class ?? ""}`}
+      style={{
+        backgroundColor: props.translucent ? "rgba(17, 13, 10, 0.78)" : "#1B1612",
+        backgroundImage: "linear-gradient(180deg, rgba(232, 198, 112, 0.055) 0%, rgba(232, 198, 112, 0) 20px)",
+        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.5)",
+      }}
+    >
+      {props.children}
+      <If when={Boolean(props.brackets)}>
+        <CornerBrackets size={props.bracketSize ?? 6} color="rgba(212, 169, 78, 0.65)" />
+      </If>
+    </View>
+  );
+}

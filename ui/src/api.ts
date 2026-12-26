@@ -187,3 +187,77 @@ export function catalogImageUrl(
   const clean = relPath.replace(/^\/+/, "");
   return `${baseUrl}/api/catalog/image?path=${encodeURIComponent(clean)}`;
 }
+
+// ---------------------------------------------------------------- Showcase Art & UI Prefs
+
+export interface ShowcaseCacheStats {
+  files: number;
+  bytes: number;
+  customName: string;
+}
+
+export function showcaseImageUrl(
+  params: {
+    kind: "identity" | "ego" | "custom";
+    id?: string;
+    variant?: "normal" | "gacksung" | "cg";
+    name?: string;
+  },
+  baseUrl: string = DEFAULT_BASE_URL,
+): string {
+  if (params.kind === "custom") {
+    return `${baseUrl}/api/catalog/showcase?kind=custom&name=${encodeURIComponent(params.name ?? "")}`;
+  }
+  return `${baseUrl}/api/catalog/showcase?kind=${params.kind}&id=${encodeURIComponent(params.id ?? "")}&variant=${encodeURIComponent(params.variant ?? "normal")}`;
+}
+
+export function fetchShowcaseStats(
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<ShowcaseCacheStats> {
+  return requestJson<ShowcaseCacheStats>("GET", baseUrl, "/api/catalog/showcase/stats", undefined, token);
+}
+
+export function clearShowcaseCache(
+  includeCustom = false,
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<{ ok: boolean; removed: number }> {
+  const qs = includeCustom ? "?includeCustom=1" : "";
+  return requestJson<{ ok: boolean; removed: number }>(
+    "POST",
+    baseUrl,
+    `/api/catalog/showcase/clear${qs}`,
+    {},
+    token,
+  );
+}
+
+export function importCustomShowcasePath(
+  path: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<{ ok: boolean; name: string }> {
+  return requestJson<{ ok: boolean; name: string }>(
+    "POST",
+    baseUrl,
+    "/api/catalog/showcase/custom",
+    { path },
+    token,
+  );
+}
+
+export function fetchUiPrefs(
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>("GET", baseUrl, "/api/ui/prefs", undefined, token);
+}
+
+export function saveUiPrefs(
+  prefs: Record<string, unknown>,
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("PUT", baseUrl, "/api/ui/prefs", prefs, token);
+}

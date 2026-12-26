@@ -126,7 +126,7 @@ export function CredsDialog() {
           </View>
         </If>
 
-        <View class="flex-row items-center justify-end gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+        <View class="flex-row items-center justify-end gap-2 pt-2 border-t border-border/80">
           <ActionButton label="取消" variant="secondary" onPress={() => showCreds.set(false)} />
           <ActionButton label="连接子会话" variant="primary" onPress={submitCreds} />
         </View>
@@ -170,7 +170,7 @@ export function ExitDialog() {
           </View>
         </If>
 
-        <View class="flex-row items-center justify-end gap-2 flex-wrap pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+        <View class="flex-row items-center justify-end gap-2 flex-wrap pt-2 border-t border-border/80">
           <ActionButton label="取消" variant="secondary" disabled={pendingQuit()} onPress={close} />
           <If
             when={deviceTargetMode() === "pc"}
@@ -260,7 +260,7 @@ function AfterCompletionBody() {
         />
       </View>
 
-      <View class="flex-row items-center justify-end gap-2 flex-wrap pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+      <View class="flex-row items-center justify-end gap-2 flex-wrap pt-2 border-t border-border/80">
         <ActionButton
           label="取消"
           variant="ghost"
@@ -316,7 +316,7 @@ export function LogDetailsDialog() {
           <Button
             accessibilityLabel="关闭"
             onPress={() => logDetailsOpen.set(false)}
-            class="px-2 py-1 rounded-[5px] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+            class="px-2 py-1 rounded-[5px] hover:bg-foreground/[0.06]"
           >
             <Text class="text-[13px] text-muted-foreground">✕</Text>
           </Button>

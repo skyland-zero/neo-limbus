@@ -118,7 +118,7 @@ const PURPOSE_LABELS: Record<TeamPurpose, string> = {
 };
 
 const PURPOSE_DOT: Record<TeamPurpose, string> = {
-  mirror: "bg-[#0067C0] dark:bg-[#3B82F6]",
+  mirror: "bg-primary",
   luxcavation: "bg-[#15803D] dark:bg-[#4ADE80]",
   general: "bg-[#B45309] dark:bg-[#FBBF24]",
 };
@@ -292,7 +292,7 @@ function DeployedPortraitStrip(props: {
           {(s) => (
             <View
               class={`relative w-[32px] h-[32px] rounded-[5px] border overflow-hidden bg-[#181E27] ${
-                s().order <= 7 ? "border-black/[0.12] dark:border-white/[0.16]" : "border-[#D97706]/50"
+                s().order <= 7 ? "border-border" : "border-[#D97706]/50"
               }`}
             >
               <SafeImage
@@ -314,7 +314,7 @@ function DeployedPortraitStrip(props: {
           )}
         </Each>
         <If when={extra() > 0}>
-          <View class="h-[32px] px-1.5 rounded-[5px] bg-black/[0.06] dark:bg-white/[0.08] items-center justify-center">
+          <View class="h-[32px] px-1.5 rounded-[5px] bg-foreground/[0.08] items-center justify-center">
             <Text class="text-[10px] font-semibold text-muted-foreground">{`+${extra()}`}</Text>
           </View>
         </If>
@@ -396,7 +396,7 @@ function PresetPickerDialog() {
                   class={`w-[48.5%] p-2.5 rounded-[8px] border items-start gap-1.5 ${
                     selected()
                       ? "bg-accent border-primary"
-                      : "bg-card border-border hover:bg-black/[0.02] dark:hover:bg-white/[0.04]"
+                      : "bg-card border-border hover:bg-foreground/[0.04]"
                   }`}
                 >
                   <View class="w-full flex-row items-center justify-between gap-1">
@@ -449,13 +449,13 @@ function PresetPickerDialog() {
           </Each>
         </Scroll>
         <If when={Boolean(selectedPreset()?.requirements)}>
-          <View class="px-3 py-2 rounded-[7px] bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.08]">
+          <View class="px-3 py-2 rounded-[7px] bg-muted/60 border border-border/80">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">
               {`配队要求：${selectedPreset()!.requirements!}`}
             </Text>
           </View>
         </If>
-        <View class="flex-row justify-end gap-2 pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
+        <View class="flex-row justify-end gap-2 pt-2 border-t border-border/80">
           <ActionButton label="取消" variant="secondary" onPress={() => presetPickerOpen.set(false)} />
           <ActionButton testID="preset-apply-btn" label="使用并编辑" variant="primary" onPress={apply} />
         </View>
@@ -630,7 +630,7 @@ function SlotGridSection() {
     <Accordion value={slotsAccordionOpen()} onChange={(e) => slotsAccordionOpen.set(e.value)}>
       <AccordionItem value="slots" class={GROUP_CARD_CLASS}>
         <AccordionHeader level={3}>
-          <AccordionTrigger class="w-full min-h-[34px] px-3 py-1 bg-transparent hover:bg-black/[0.025] dark:hover:bg-white/[0.04] flex-row items-center justify-between">
+          <AccordionTrigger class="w-full min-h-[34px] px-3 py-1 bg-transparent hover:bg-foreground/[0.04] flex-row items-center justify-between">
             <Text class="text-[12px] font-medium text-muted-foreground">
               {`游戏内编队位 1–40（已配 ${teams().length}/40）`}
             </Text>
@@ -659,7 +659,7 @@ function SlotGridSection() {
                           ? "bg-accent border-primary"
                           : found()
                             ? "bg-card border-primary/35 hover:bg-accent/40"
-                            : "bg-white/40 dark:bg-white/[0.02] border-black/[0.06] dark:border-white/[0.06] hover:bg-white/75 dark:hover:bg-white/[0.06]"
+                            : "bg-card/55 border-border/75 hover:bg-card/90"
                       }`}
                     >
                       <View class="w-full flex-row items-center justify-between">
@@ -774,7 +774,7 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
     >
       <View class="flex-1 min-h-0 flex-col">
         {/* Sticky editor header */}
-        <View class="px-3.5 py-2 border-b border-black/[0.06] dark:border-white/[0.08] bg-white/30 dark:bg-white/[0.02] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+        <View class="px-3.5 py-2 border-b border-border/80 bg-card/55 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
           <View class="flex-row items-center gap-2 min-w-0 flex-1">
             <If when={!props.wide()}>
               <ActionButton
@@ -833,10 +833,10 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
 
         {/* Sub-tabs (only for Mirror teams) */}
         <If when={visibleTabs().length > 1}>
-          <View class="px-3.5 py-2 border-b border-black/[0.05] dark:border-white/[0.06] shrink-0">
+          <View class="px-3.5 py-2 border-b border-border/70 shrink-0">
             <Tabs
               orientation="horizontal"
-              class="flex-row flex-wrap items-center p-0.5 rounded-[7px] bg-black/[0.045] dark:bg-white/[0.06] gap-0.5 self-start"
+              class="flex-row flex-wrap items-center p-0.5 rounded-[7px] bg-muted border border-border/60 gap-0.5 self-start"
               accessibilityLabel="编队编辑分组"
             >
               <Each of={[...visibleTabs()]} key={(t) => t.id}>
@@ -847,7 +847,7 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
                       selected={active()}
                       onPress={() => editingTab.set(tab().id)}
                       class={`h-[26px] px-2.5 rounded-[5px] items-center justify-center ${
-                        active() ? "bg-white dark:bg-white/15 border border-black/[0.06]" : ""
+                        active() ? "bg-card border border-border" : ""
                       }`}
                     >
                       <Text
@@ -1039,7 +1039,7 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
                 </View>
 
                 <If when={Boolean(activeRoute())}>
-                  <View class={`px-3.5 py-2 gap-1.5 bg-black/[0.015] dark:bg-white/[0.025] ${ROW_DIVIDER_CLASS}`}>
+                  <View class={`px-3.5 py-2 gap-1.5 bg-muted/45 ${ROW_DIVIDER_CLASS}`}>
                     <Text class="text-[11px] leading-[15px] text-muted-foreground">
                       {activeRoute()!.summaryZh}
                     </Text>
@@ -1808,7 +1808,7 @@ function RotationView() {
                       class={`rounded-[10px] border p-3 gap-2 ${
                         isNext()
                           ? "bg-accent/35 border-primary"
-                          : "bg-white/75 dark:bg-white/[0.045] border-black/[0.06] dark:border-white/[0.08]"
+                          : "bg-card/85 border-border/80"
                       }`}
                     >
                       <View class="flex-row flex-wrap items-center justify-between gap-2">
@@ -2123,7 +2123,7 @@ export function TeamsPage() {
                 } ${
                   selected()
                     ? "bg-accent/40 border-primary"
-                    : "bg-white/75 dark:bg-white/[0.045] border-black/[0.06] dark:border-white/[0.08] hover:border-primary/40"
+                    : "bg-card/85 border-border/80 hover:border-primary/40"
                 }`}
               >
                 <View class="w-full flex-row items-start justify-between gap-2">
@@ -2147,7 +2147,7 @@ export function TeamsPage() {
 
                 <DeployedPortraitStrip loadouts={team().loadouts} limit={compactList ? 5 : 7} featuredLead />
 
-                <View class="w-full flex-row items-center justify-between gap-2 pt-1 border-t border-black/[0.05] dark:border-white/[0.06]">
+                <View class="w-full flex-row items-center justify-between gap-2 pt-1 border-t border-border/70">
                   <Text class="text-[10px] text-muted-foreground">
                     {`${team().source === "code" ? "编队码" : "手动顺序"} · ${team().loadouts.filter((s) => s.order > 0).length} 人`}
                   </Text>
@@ -2168,7 +2168,7 @@ export function TeamsPage() {
   return (
     <View class="flex-1 min-h-0 flex-col">
       {/* Top toolbar */}
-      <View class="px-3.5 py-2 bg-white/25 dark:bg-white/[0.02] border-b border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+      <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
         <SegmentedPills
           items={[
             { value: "roster", label: "队伍编成" },
@@ -2215,7 +2215,7 @@ export function TeamsPage() {
         >
           {/* Wide mode (>= 960px): side-by-side master list + inline 6x2 card editor */}
           <View class="flex-1 min-h-0 flex-row">
-            <View class="w-[244px] shrink-0 h-full border-r border-black/[0.06] dark:border-white/[0.08]">
+            <View class="w-[244px] shrink-0 h-full border-r border-border/80">
               {renderRosterList(true)}
             </View>
             <View class="flex-1 min-w-0 h-full">

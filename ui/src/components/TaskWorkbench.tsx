@@ -42,7 +42,7 @@ export function TaskHeader(props: {
   const isThisRunning = () => taskStatus().running && taskStatus().taskId === task().id;
 
   return (
-    <View class="px-3.5 py-2 bg-white/25 dark:bg-white/[0.02] border-b border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+    <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
       <View class="flex-row items-center gap-2 min-w-0 flex-1 flex-wrap">
         <View
           class={`size-2 rounded-full shrink-0 ${
@@ -60,28 +60,29 @@ export function TaskHeader(props: {
         </If>
 
         <If when={Boolean(props.showTabs?.())}>
-          <View class="h-4 w-px bg-black/[0.09] dark:bg-white/[0.12] shrink-0" />
+          <View class="h-4 w-px bg-border shrink-0" />
           <Tabs
             orientation="horizontal"
-            class="flex-row items-center p-0.5 rounded-[7px] bg-black/[0.045] dark:bg-white/[0.06] gap-0.5 shrink-0"
+            class="flex-row items-center p-0.5 rounded-[7px] bg-muted border border-border/60 gap-0.5 shrink-0"
             accessibilityLabel="任务视图切换"
           >
             <Tab
               testID="tab-task-config"
               selected={props.activeTab?.() === "config"}
               onPress={() => props.onSelectTab?.("config")}
-              class={`h-[26px] px-2.5 rounded-[5px] items-center justify-center transition-all duration-150 ${
+              class={`h-[26px] px-2.5 rounded-[5px] items-center justify-center shrink-0 transition-all duration-150 ${
                 props.activeTab?.() === "config"
-                  ? "bg-white dark:bg-white/15 border border-black/[0.06]"
-                  : "bg-transparent hover:bg-white/55 dark:hover:bg-white/[0.06]"
+                  ? "bg-card border border-border"
+                  : "bg-transparent hover:bg-card/60"
               }`}
             >
               <Text
-                class={`text-[12px] leading-[16px] ${
+                class={`text-[12px] leading-[16px] shrink-0 ${
                   props.activeTab?.() === "config"
                     ? "font-semibold text-foreground"
                     : "font-normal text-muted-foreground"
                 }`}
+                style={{ numberOfLines: 1 }}
               >
                 任务配置
               </Text>
@@ -90,18 +91,19 @@ export function TaskHeader(props: {
               testID="tab-task-monitor"
               selected={props.activeTab?.() === "monitor"}
               onPress={() => props.onSelectTab?.("monitor")}
-              class={`h-[26px] px-2.5 rounded-[5px] flex-row items-center justify-center gap-1.5 transition-all duration-150 ${
+              class={`h-[26px] px-2.5 rounded-[5px] flex-row items-center justify-center gap-1.5 shrink-0 transition-all duration-150 ${
                 props.activeTab?.() === "monitor"
-                  ? "bg-white dark:bg-white/15 border border-black/[0.06]"
-                  : "bg-transparent hover:bg-white/55 dark:hover:bg-white/[0.06]"
+                  ? "bg-card border border-border"
+                  : "bg-transparent hover:bg-card/60"
               }`}
             >
               <Text
-                class={`text-[12px] leading-[16px] ${
+                class={`text-[12px] leading-[16px] shrink-0 ${
                   props.activeTab?.() === "monitor"
                     ? "font-semibold text-foreground"
                     : "font-normal text-muted-foreground"
                 }`}
+                style={{ numberOfLines: 1 }}
               >
                 运行监控
               </Text>
@@ -303,7 +305,7 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
           <Accordion value={advancedOpen()} onChange={(e) => advancedOpen.set(e.value)}>
             <AccordionItem value="advanced" class={GROUP_CARD_CLASS}>
               <AccordionHeader level={3}>
-                <AccordionTrigger class="w-full min-h-[38px] px-3.5 py-1.5 bg-transparent hover:bg-black/[0.025] dark:hover:bg-white/[0.04] flex-row items-center justify-between transition-colors">
+                <AccordionTrigger class="w-full min-h-[38px] px-3.5 py-1.5 bg-transparent hover:bg-foreground/[0.04] flex-row items-center justify-between transition-colors">
                   <View class="flex-row items-center gap-2">
                     <Text class="text-[13px] leading-[18px] font-medium text-foreground">
                       {`高级配置（${advancedOptions().length} 项）`}

@@ -266,7 +266,7 @@ export function StatsPage() {
   return (
     <View class="flex-1 min-h-0 flex-col">
       {/* Toolbar */}
-      <View class="px-3.5 py-2 bg-white/25 dark:bg-white/[0.02] border-b border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+      <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
         <View class="flex-row flex-wrap items-center gap-2">
           <SegmentedPills
             items={[
@@ -450,7 +450,7 @@ export function StatsPage() {
                     return (
                       <View class="flex-row items-center gap-2">
                         <Text class="w-9 text-[12px] text-muted-foreground">{series().label}</Text>
-                        <View class="flex-1 h-2 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                        <View class="flex-1 h-2 rounded-full bg-foreground/[0.09] overflow-hidden">
                           <View class={`h-full rounded-full ${series().bar}`} style={{ width: `${pct()}%` }} />
                         </View>
                         <Text class="w-24 text-right text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -470,7 +470,7 @@ export function StatsPage() {
                   {(fl) => (
                     <View class="flex-row items-center gap-2">
                       <Text class="w-8 text-[12px] text-muted-foreground">{`F${fl().floor}`}</Text>
-                      <View class="flex-1 h-2 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                      <View class="flex-1 h-2 rounded-full bg-foreground/[0.09] overflow-hidden">
                         <View class="h-full rounded-full bg-primary" style={{ width: `${fl().pct}%` }} />
                       </View>
                       <Text class="w-28 text-right text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -524,7 +524,7 @@ export function StatsPage() {
                           testID={`stats-run-row-${run().id}`}
                           accessibilityLabel={`查看镜牢记录 ${run().teamName}`}
                           onPress={() => selectedRun.set(run())}
-                          class={`flex-row items-center justify-between gap-2 px-3.5 py-2 hover:bg-black/[0.03] dark:hover:bg-white/[0.05] transition-colors ${idx() > 0 ? ROW_DIVIDER_CLASS : ""}`}
+                          class={`flex-row items-center justify-between gap-2 px-3.5 py-2 hover:bg-foreground/[0.04] transition-colors ${idx() > 0 ? ROW_DIVIDER_CLASS : ""}`}
                         >
                           <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
                             <StatusBadge
@@ -562,7 +562,7 @@ export function StatsPage() {
           <SectionBlock>
             <Text class="px-0.5 text-[12px] text-muted-foreground">每日统计（最近 14 个游戏日）</Text>
             <View class={GROUP_CARD_CLASS}>
-              <View class="flex-row items-center px-3.5 py-2 bg-black/[0.025] dark:bg-white/[0.03]">
+              <View class="flex-row items-center px-3.5 py-2 bg-muted/55">
                 <Text class="w-24 text-[11px] font-medium text-muted-foreground">游戏日</Text>
                 <Text class="flex-1 text-[11px] font-medium text-muted-foreground">镜牢（胜/败）</Text>
                 <Text class="w-24 text-[11px] font-medium text-muted-foreground">经验/纽/换饼</Text>
@@ -599,7 +599,7 @@ export function StatsPage() {
           <SectionBlock>
             <Text class="px-0.5 text-[12px] text-muted-foreground">队伍对比（基于当前筛选范围）</Text>
             <View class={GROUP_CARD_CLASS}>
-              <View class="flex-row items-center px-3.5 py-2 bg-black/[0.025] dark:bg-white/[0.03]">
+              <View class="flex-row items-center px-3.5 py-2 bg-muted/55">
                 <Text class="flex-1 text-[11px] font-medium text-muted-foreground">队伍</Text>
                 <Text class="w-12 text-right text-[11px] font-medium text-muted-foreground">次数</Text>
                 <Text class="w-14 text-right text-[11px] font-medium text-muted-foreground">通关率</Text>
@@ -701,7 +701,7 @@ export function StatsPage() {
                   return (
                     <View class="flex-row items-center gap-2">
                       <Text class="w-9 text-[11px] text-muted-foreground">{phase().label}</Text>
-                      <View class="flex-1 h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                      <View class="flex-1 h-1.5 rounded-full bg-foreground/[0.09] overflow-hidden">
                         <View class={`h-full rounded-full ${phase().bar}`} style={{ width: `${pct()}%` }} />
                       </View>
                       <Text class="w-28 text-right text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>

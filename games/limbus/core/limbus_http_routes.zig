@@ -15,12 +15,17 @@ const catalog_pack = @import("catalog_pack.zig");
 
 const max_teams_bytes: usize = 1 << 20;
 const max_table_bytes: usize = 2 << 20;
-const max_image_bytes: usize = 4 << 20;
+const max_image_bytes: usize = 8 << 20;
+const max_prefs_bytes: usize = 256 << 10;
 const default_teams_json = "{\"version\":1,\"teams\":[]}\n";
+const default_ui_prefs_json = "{}\n";
+const showcase_cdn_base = "https://limbus-assets.eldritchtools.com/assets";
 
 var g_game_dir_buf: [1024]u8 = undefined;
 var g_game_dir_len: usize = 0;
 var g_teams_mutex: std.Io.Mutex = .init;
+var g_prefs_mutex: std.Io.Mutex = .init;
+var g_showcase_mutex: std.Io.Mutex = .init;
 var g_catalog_mutex: std.Io.Mutex = .init;
 var g_catalog_pack: ?catalog_pack.LoadedPack = null;
 var g_catalog_pack_loaded_dir_len: usize = 0;
@@ -549,6 +554,505 @@ fn handleCatalogImage(ctx: *http_ext.RouteContext, req: *const http_ext.Request,
     res.binary(bytes, ct);
 }
 
+// ---------------------------------------------------------------- Showcase Art Cache & UI Prefs
+
+fn isDigitsRange(s: []const u8, min_len: usize, max_len: usize) bool {
+    if (s.len < min_len or s.len > max_len) return false;
+    for (s) |ch| {
+        if (ch < '0' or ch > '9') return false;
+    }
+    return true;
+}
+
+fn isSafeCustomFilename(name: []const u8) bool {
+    if (name.len == 0 or name.len > 128) return false;
+    const ok_ext = std.mem.endsWith(u8, name, ".webp") or
+        std.mem.endsWith(u8, name, ".png") or
+        std.mem.endsWith(u8, name, ".jpg") or
+        std.mem.endsWith(u8, name, ".jpeg");
+    if (!ok_ext) return false;
+    for (name) |ch| {
+        const ok = (ch >= 'a' and ch <= 'z') or
+            (ch >= 'A' and ch <= 'Z') or
+            (ch >= '0' and ch <= '9') or
+            ch == '.' or ch == '_' or ch == '-';
+        if (!ok) return false;
+    }
+    if (std.mem.indexOf(u8, name, "..") != null) return false;
+    return true;
+}
+
+fn detectImageContentType(data: []const u8) ?[]const u8 {
+    if (data.len >= 12 and std.mem.eql(u8, data[0..4], "RIFF") and std.mem.eql(u8, data[8..12], "WEBP")) {
+        return "image/webp";
+    }
+    if (data.len >= 8 and std.mem.eql(u8, data[0..8], "\x89PNG\r\n\x1a\n")) {
+        return "image/png";
+    }
+    if (data.len >= 3 and data[0] == 0xFF and data[1] == 0xD8 and data[2] == 0xFF) {
+        return "image/jpeg";
+    }
+    return null;
+}
+
+fn showcaseCacheDir(alloc: std.mem.Allocator) ![]u8 {
+    return std.fs.path.join(alloc, &.{ gameDir(), "config", "showcase_cache" });
+}
+
+fn showcaseCustomDir(alloc: std.mem.Allocator) ![]u8 {
+    return std.fs.path.join(alloc, &.{ gameDir(), "config", "showcase_cache", "custom" });
+}
+
+fn computeFileEtag(buf: *[24]u8, bytes: []const u8) []const u8 {
+    const h = std.hash.Wyhash.hash(0x51a9_c3b7, bytes);
+    return std.fmt.bufPrint(buf, "\"{x:0>16}\"", .{h}) catch "\"showcase\"";
+}
+
+fn tryServeCachedFile(
+    ctx: *http_ext.RouteContext,
+    req: *const http_ext.Request,
+    res: *http_ext.ResponseWriter,
+    path: []const u8,
+) bool {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.alloc, .limited(max_image_bytes)) catch return false;
+    defer ctx.alloc.free(bytes);
+    const ct = detectImageContentType(bytes) orelse return false;
+    var etag_buf: [24]u8 = undefined;
+    const etag = computeFileEtag(&etag_buf, bytes);
+    if (req.header("if-none-match")) |inm| {
+        if (std.mem.eql(u8, std.mem.trim(u8, inm, " \t"), etag)) {
+            res.notModified(etag);
+            return true;
+        }
+    }
+    res.binaryCached(bytes, ct, etag);
+    return true;
+}
+
+const FetchRemoteResult = enum { ok, not_found, failed };
+
+fn fetchRemoteWebp(alloc: std.mem.Allocator, io: std.Io, url: []const u8, dest: []const u8) FetchRemoteResult {
+    const cwd = std.Io.Dir.cwd();
+    if (std.fs.path.dirname(dest)) |parent| {
+        cwd.createDirPath(io, parent) catch return .failed;
+    }
+    const tmp = std.fmt.allocPrint(alloc, "{s}.tmp", .{dest}) catch return .failed;
+    defer alloc.free(tmp);
+
+    const run = std.process.run(alloc, io, .{
+        .argv = &.{ "curl.exe", "-sS", "-L", "--max-time", "15", "-o", tmp, "-w", "%{http_code}", url },
+        .stdout_limit = .limited(4096),
+        .stderr_limit = .limited(16 << 10),
+    }) catch {
+        cwd.deleteFile(io, tmp) catch {};
+        return .failed;
+    };
+    defer alloc.free(run.stdout);
+    defer alloc.free(run.stderr);
+
+    const code_str = std.mem.trim(u8, run.stdout, " \t\r\n");
+    switch (run.term) {
+        .exited => |code| if (code != 0) {
+            cwd.deleteFile(io, tmp) catch {};
+            return .failed;
+        },
+        else => {
+            cwd.deleteFile(io, tmp) catch {};
+            return .failed;
+        },
+    }
+    if (std.mem.eql(u8, code_str, "404")) {
+        cwd.deleteFile(io, tmp) catch {};
+        return .not_found;
+    }
+    if (!std.mem.eql(u8, code_str, "200")) {
+        cwd.deleteFile(io, tmp) catch {};
+        return .failed;
+    }
+
+    const bytes = cwd.readFileAlloc(io, tmp, alloc, .limited(max_image_bytes)) catch {
+        cwd.deleteFile(io, tmp) catch {};
+        return .failed;
+    };
+    defer alloc.free(bytes);
+    if (detectImageContentType(bytes) == null) {
+        cwd.deleteFile(io, tmp) catch {};
+        return .failed;
+    }
+    cwd.rename(tmp, cwd, dest, io) catch {
+        cwd.deleteFile(io, tmp) catch {};
+        return .failed;
+    };
+    return .ok;
+}
+
+fn fileExistsAt(io: std.Io, path: []const u8) bool {
+    const f = std.Io.Dir.cwd().openFile(io, path, .{}) catch return false;
+    f.close(io);
+    return true;
+}
+
+fn handleCatalogShowcase(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const kind = req.queryParam("kind") orelse "identity";
+
+    if (std.mem.eql(u8, kind, "custom")) {
+        const raw_name = req.queryParam("name") orelse {
+            res.fail(ctx.alloc, .bad_request, "缺少 name 参数");
+            return;
+        };
+        const name = urlDecodeAlloc(ctx.alloc, raw_name) catch {
+            res.fail(ctx.alloc, .bad_request, "name 解码失败");
+            return;
+        };
+        defer ctx.alloc.free(name);
+        if (!isSafeCustomFilename(name)) {
+            res.fail(ctx.alloc, .bad_request, "非法自定义图片文件名");
+            return;
+        }
+        const cdir = showcaseCustomDir(ctx.alloc) catch {
+            res.fail(ctx.alloc, .internal_server_error, "路径构建失败");
+            return;
+        };
+        defer ctx.alloc.free(cdir);
+        const path = std.fs.path.join(ctx.alloc, &.{ cdir, name }) catch {
+            res.fail(ctx.alloc, .internal_server_error, "路径构建失败");
+            return;
+        };
+        defer ctx.alloc.free(path);
+        if (!tryServeCachedFile(ctx, req, res, path)) {
+            res.fail(ctx.alloc, .not_found, "自定义皮肤图片不存在");
+        }
+        return;
+    }
+
+    const is_ego = std.mem.eql(u8, kind, "ego");
+    if (!is_ego and !std.mem.eql(u8, kind, "identity")) {
+        res.fail(ctx.alloc, .bad_request, "无效的 kind 参数");
+        return;
+    }
+    const id = req.queryParam("id") orelse {
+        res.fail(ctx.alloc, .bad_request, "缺少 id 参数");
+        return;
+    };
+    if (!isDigitsRange(id, 4, 6)) {
+        res.fail(ctx.alloc, .bad_request, "无效的 id 参数");
+        return;
+    }
+    const variant_raw = req.queryParam("variant") orelse (if (is_ego) "cg" else "normal");
+    const variant: []const u8 = if (is_ego)
+        "cg"
+    else if (std.mem.eql(u8, variant_raw, "gacksung"))
+        "gacksung"
+    else if (std.mem.eql(u8, variant_raw, "normal"))
+        "normal"
+    else {
+        res.fail(ctx.alloc, .bad_request, "无效的 variant 参数");
+        return;
+    };
+
+    const cache_dir = showcaseCacheDir(ctx.alloc) catch {
+        res.fail(ctx.alloc, .internal_server_error, "路径构建失败");
+        return;
+    };
+    defer ctx.alloc.free(cache_dir);
+
+    g_showcase_mutex.lockUncancelable(ctx.io);
+    defer g_showcase_mutex.unlock(ctx.io);
+
+    const folder: []const u8 = if (is_ego) "egos" else "identities";
+    const file_name = std.fmt.allocPrint(ctx.alloc, "{s}_{s}_{s}.webp", .{ kind, id, variant }) catch return;
+    defer ctx.alloc.free(file_name);
+    const cache_path = std.fs.path.join(ctx.alloc, &.{ cache_dir, file_name }) catch return;
+    defer ctx.alloc.free(cache_path);
+
+    if (tryServeCachedFile(ctx, req, res, cache_path)) return;
+
+    const missing_name = std.fmt.allocPrint(ctx.alloc, "{s}_{s}_{s}.missing", .{ kind, id, variant }) catch return;
+    defer ctx.alloc.free(missing_name);
+    const missing_path = std.fs.path.join(ctx.alloc, &.{ cache_dir, missing_name }) catch return;
+    defer ctx.alloc.free(missing_path);
+
+    var fetch_res: FetchRemoteResult = .not_found;
+    if (!fileExistsAt(ctx.io, missing_path)) {
+        const url = std.fmt.allocPrint(ctx.alloc, "{s}/{s}/{s}_{s}.webp", .{ showcase_cdn_base, folder, id, variant }) catch return;
+        defer ctx.alloc.free(url);
+        fetch_res = fetchRemoteWebp(ctx.alloc, ctx.io, url, cache_path);
+        if (fetch_res == .ok and tryServeCachedFile(ctx, req, res, cache_path)) return;
+        if (fetch_res == .not_found) {
+            writeFileAtomic(ctx.io, missing_path, "") catch {};
+        }
+    }
+
+    // Fallback: if awakened gacksung card art doesn't exist (e.g., base 0-star ID), serve normal art.
+    if (!is_ego and std.mem.eql(u8, variant, "gacksung") and fetch_res == .not_found) {
+        const fb_name = std.fmt.allocPrint(ctx.alloc, "identity_{s}_normal.webp", .{id}) catch return;
+        defer ctx.alloc.free(fb_name);
+        const fb_path = std.fs.path.join(ctx.alloc, &.{ cache_dir, fb_name }) catch return;
+        defer ctx.alloc.free(fb_path);
+        if (tryServeCachedFile(ctx, req, res, fb_path)) return;
+        const fb_url = std.fmt.allocPrint(ctx.alloc, "{s}/identities/{s}_normal.webp", .{ showcase_cdn_base, id }) catch return;
+        defer ctx.alloc.free(fb_url);
+        if (fetchRemoteWebp(ctx.alloc, ctx.io, fb_url, fb_path) == .ok and tryServeCachedFile(ctx, req, res, fb_path)) return;
+    }
+
+    res.fail(ctx.alloc, .not_found, "未能加载展示卡面");
+}
+
+fn handleImportCustomShowcase(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const body = req.readBody(ctx.alloc) catch {
+        res.fail(ctx.alloc, .bad_request, "读取请求体失败");
+        return;
+    };
+    defer ctx.alloc.free(body);
+
+    const parsed = std.json.parseFromSlice(std.json.Value, ctx.alloc, body, .{}) catch {
+        res.fail(ctx.alloc, .bad_request, "JSON 语法错误");
+        return;
+    };
+    defer parsed.deinit();
+    if (parsed.value != .object) {
+        res.fail(ctx.alloc, .bad_request, "请求体必须是 JSON 对象");
+        return;
+    }
+    const pv = parsed.value.object.get("path") orelse {
+        res.fail(ctx.alloc, .bad_request, "缺少 path 字段");
+        return;
+    };
+    if (pv != .string or pv.string.len == 0) {
+        res.fail(ctx.alloc, .bad_request, "path 必须是非空字符串");
+        return;
+    }
+    const src_path = pv.string;
+    const is_ok_ext = std.ascii.endsWithIgnoreCase(src_path, ".webp") or
+        std.ascii.endsWithIgnoreCase(src_path, ".png") or
+        std.ascii.endsWithIgnoreCase(src_path, ".jpg") or
+        std.ascii.endsWithIgnoreCase(src_path, ".jpeg");
+    if (!is_ok_ext) {
+        res.fail(ctx.alloc, .bad_request, "仅支持 PNG / JPG / WebP 图片");
+        return;
+    }
+
+    const bytes = std.Io.Dir.cwd().readFileAlloc(ctx.io, src_path, ctx.alloc, .limited(max_image_bytes)) catch |err| switch (err) {
+        error.StreamTooLong => {
+            res.fail(ctx.alloc, .payload_too_large, "自定义图片超过 8 MB 上限");
+            return;
+        },
+        else => {
+            res.fail(ctx.alloc, .bad_request, "无法读取所选图片文件");
+            return;
+        },
+    };
+    defer ctx.alloc.free(bytes);
+
+    const ct = detectImageContentType(bytes) orelse {
+        res.fail(ctx.alloc, .bad_request, "文件内容不是有效的 PNG/JPG/WebP 图片");
+        return;
+    };
+    const ext: []const u8 = if (std.mem.eql(u8, ct, "image/png"))
+        ".png"
+    else if (std.mem.eql(u8, ct, "image/jpeg"))
+        ".jpg"
+    else
+        ".webp";
+
+    const hash = std.hash.Wyhash.hash(0x7c11_22a5, bytes);
+    const out_name = std.fmt.allocPrint(ctx.alloc, "custom_{x:0>12}{s}", .{ hash & 0xFFFF_FFFF_FFFF, ext }) catch return;
+    defer ctx.alloc.free(out_name);
+
+    const cdir = showcaseCustomDir(ctx.alloc) catch return;
+    defer ctx.alloc.free(cdir);
+    std.Io.Dir.cwd().createDirPath(ctx.io, cdir) catch {
+        res.fail(ctx.alloc, .internal_server_error, "创建自定义皮肤目录失败");
+        return;
+    };
+    const dest_path = std.fs.path.join(ctx.alloc, &.{ cdir, out_name }) catch return;
+    defer ctx.alloc.free(dest_path);
+
+    g_showcase_mutex.lockUncancelable(ctx.io);
+    defer g_showcase_mutex.unlock(ctx.io);
+
+    writeFileAtomic(ctx.io, dest_path, bytes) catch {
+        res.fail(ctx.alloc, .internal_server_error, "保存自定义图片失败");
+        return;
+    };
+
+    var aw = std.Io.Writer.Allocating.init(ctx.alloc);
+    defer aw.deinit();
+    aw.writer.print("{{\"ok\":true,\"name\":\"{s}\"}}\n", .{out_name}) catch return;
+    res.json(.ok, aw.writer.buffered());
+}
+
+fn handleShowcaseStats(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    _ = req;
+    const cache_dir = showcaseCacheDir(ctx.alloc) catch return;
+    defer ctx.alloc.free(cache_dir);
+
+    g_showcase_mutex.lockUncancelable(ctx.io);
+    defer g_showcase_mutex.unlock(ctx.io);
+
+    var files: usize = 0;
+    var total_bytes: u64 = 0;
+    var custom_name: []const u8 = "";
+    var custom_buf: [128]u8 = undefined;
+
+    if (std.Io.Dir.cwd().openDir(ctx.io, cache_dir, .{ .iterate = true })) |dir_const| {
+        var dir = dir_const;
+        defer dir.close(ctx.io);
+        var it = dir.iterate();
+        while (it.next(ctx.io) catch null) |ent| {
+            if (ent.kind != .file) continue;
+            const st = dir.statFile(ctx.io, ent.name, .{}) catch continue;
+            files += 1;
+            total_bytes += st.size;
+        }
+    } else |_| {}
+
+    const cdir = showcaseCustomDir(ctx.alloc) catch return;
+    defer ctx.alloc.free(cdir);
+    if (std.Io.Dir.cwd().openDir(ctx.io, cdir, .{ .iterate = true })) |cdir_const| {
+        var dir = cdir_const;
+        defer dir.close(ctx.io);
+        var it = dir.iterate();
+        while (it.next(ctx.io) catch null) |ent| {
+            if (ent.kind != .file) continue;
+            if (!isSafeCustomFilename(ent.name)) continue;
+            const st = dir.statFile(ctx.io, ent.name, .{}) catch continue;
+            files += 1;
+            total_bytes += st.size;
+            if (custom_name.len == 0 and ent.name.len <= custom_buf.len) {
+                @memcpy(custom_buf[0..ent.name.len], ent.name);
+                custom_name = custom_buf[0..ent.name.len];
+            }
+        }
+    } else |_| {}
+
+    var aw = std.Io.Writer.Allocating.init(ctx.alloc);
+    defer aw.deinit();
+    const w = &aw.writer;
+    w.print("{{\"files\":{d},\"bytes\":{d},\"customName\":\"", .{ files, total_bytes }) catch return;
+    api.writeJsonStringContent(w, custom_name) catch return;
+    w.writeAll("\"}\n") catch return;
+    res.json(.ok, w.buffered());
+}
+
+fn handleShowcaseClear(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const include_custom = if (req.queryParam("includeCustom")) |v| std.mem.eql(u8, v, "1") else false;
+    const cache_dir = showcaseCacheDir(ctx.alloc) catch return;
+    defer ctx.alloc.free(cache_dir);
+
+    g_showcase_mutex.lockUncancelable(ctx.io);
+    defer g_showcase_mutex.unlock(ctx.io);
+
+    var removed: usize = 0;
+    if (std.Io.Dir.cwd().openDir(ctx.io, cache_dir, .{ .iterate = true })) |dir_const| {
+        var dir = dir_const;
+        defer dir.close(ctx.io);
+        var names: std.ArrayList([]u8) = .empty;
+        defer {
+            for (names.items) |nm| ctx.alloc.free(nm);
+            names.deinit(ctx.alloc);
+        }
+        var it = dir.iterate();
+        while (it.next(ctx.io) catch null) |ent| {
+            if (ent.kind != .file) continue;
+            const dup = ctx.alloc.dupe(u8, ent.name) catch continue;
+            names.append(ctx.alloc, dup) catch ctx.alloc.free(dup);
+        }
+        for (names.items) |nm| {
+            dir.deleteFile(ctx.io, nm) catch continue;
+            removed += 1;
+        }
+    } else |_| {}
+
+    if (include_custom) {
+        const cdir = showcaseCustomDir(ctx.alloc) catch return;
+        defer ctx.alloc.free(cdir);
+        if (std.Io.Dir.cwd().openDir(ctx.io, cdir, .{ .iterate = true })) |cdir_const| {
+            var dir = cdir_const;
+            defer dir.close(ctx.io);
+            var names: std.ArrayList([]u8) = .empty;
+            defer {
+                for (names.items) |nm| ctx.alloc.free(nm);
+                names.deinit(ctx.alloc);
+            }
+            var it = dir.iterate();
+            while (it.next(ctx.io) catch null) |ent| {
+                if (ent.kind != .file) continue;
+                const dup = ctx.alloc.dupe(u8, ent.name) catch continue;
+                names.append(ctx.alloc, dup) catch ctx.alloc.free(dup);
+            }
+            for (names.items) |nm| {
+                dir.deleteFile(ctx.io, nm) catch continue;
+                removed += 1;
+            }
+        } else |_| {}
+    }
+
+    var aw = std.Io.Writer.Allocating.init(ctx.alloc);
+    defer aw.deinit();
+    aw.writer.print("{{\"ok\":true,\"removed\":{d}}}\n", .{removed}) catch return;
+    res.json(.ok, aw.writer.buffered());
+}
+
+fn handleGetUiPrefs(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    _ = req;
+    const path = std.fs.path.join(ctx.alloc, &.{ gameDir(), "config", "ui_prefs.json" }) catch return;
+    defer ctx.alloc.free(path);
+
+    g_prefs_mutex.lockUncancelable(ctx.io);
+    defer g_prefs_mutex.unlock(ctx.io);
+
+    const raw = std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.alloc, .limited(max_prefs_bytes)) catch {
+        res.json(.ok, default_ui_prefs_json);
+        return;
+    };
+    defer ctx.alloc.free(raw);
+    const parsed = std.json.parseFromSlice(std.json.Value, ctx.alloc, raw, .{}) catch {
+        res.json(.ok, default_ui_prefs_json);
+        return;
+    };
+    defer parsed.deinit();
+    if (parsed.value != .object) {
+        res.json(.ok, default_ui_prefs_json);
+        return;
+    }
+    res.json(.ok, raw);
+}
+
+fn handlePutUiPrefs(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const body = req.readBody(ctx.alloc) catch {
+        res.fail(ctx.alloc, .bad_request, "读取请求体失败");
+        return;
+    };
+    defer ctx.alloc.free(body);
+    const trimmed = std.mem.trim(u8, body, " \t\r\n");
+    if (trimmed.len == 0 or trimmed.len > max_prefs_bytes) {
+        res.fail(ctx.alloc, .bad_request, "偏好配置为空或过大");
+        return;
+    }
+    const parsed = std.json.parseFromSlice(std.json.Value, ctx.alloc, trimmed, .{}) catch {
+        res.fail(ctx.alloc, .bad_request, "无效的偏好 JSON");
+        return;
+    };
+    defer parsed.deinit();
+    if (parsed.value != .object) {
+        res.fail(ctx.alloc, .bad_request, "偏好 JSON 必须是对象");
+        return;
+    }
+
+    const path = std.fs.path.join(ctx.alloc, &.{ gameDir(), "config", "ui_prefs.json" }) catch return;
+    defer ctx.alloc.free(path);
+
+    g_prefs_mutex.lockUncancelable(ctx.io);
+    defer g_prefs_mutex.unlock(ctx.io);
+
+    writeFileAtomic(ctx.io, path, trimmed) catch {
+        res.fail(ctx.alloc, .internal_server_error, "保存偏好配置失败");
+        return;
+    };
+    res.json(.ok, "{\"ok\":true}\n");
+}
+
 pub const routes = [_]http_ext.Route{
     .{ .method = .GET, .path = "/api/teams", .handler = handleGetTeams },
     .{ .method = .PUT, .path = "/api/teams", .handler = handlePutTeams },
@@ -556,6 +1060,12 @@ pub const routes = [_]http_ext.Route{
     .{ .method = .POST, .path = "/api/teams/code/inspect", .handler = handleInspectCode },
     .{ .method = .POST, .path = "/api/teams/code/generate", .handler = handleGenerateCode },
     .{ .method = .GET, .path = "/api/catalog/image", .handler = handleCatalogImage },
+    .{ .method = .GET, .path = "/api/catalog/showcase", .handler = handleCatalogShowcase },
+    .{ .method = .POST, .path = "/api/catalog/showcase/custom", .handler = handleImportCustomShowcase },
+    .{ .method = .GET, .path = "/api/catalog/showcase/stats", .handler = handleShowcaseStats },
+    .{ .method = .POST, .path = "/api/catalog/showcase/clear", .handler = handleShowcaseClear },
+    .{ .method = .GET, .path = "/api/ui/prefs", .handler = handleGetUiPrefs },
+    .{ .method = .PUT, .path = "/api/ui/prefs", .handler = handlePutUiPrefs },
 };
 
 pub const extension = http_ext.Extension{ .routes = &routes };

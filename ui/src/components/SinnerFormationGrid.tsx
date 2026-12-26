@@ -62,7 +62,7 @@ function SinnerTile(props: {
             ? isStarter()
               ? "bg-card border-primary/50 shadow-xs"
               : "bg-card border-[#D97706]/45"
-            : "bg-[#EEF1F5]/75 dark:bg-[#161920]/80 border-black/[0.08] dark:border-white/[0.07]"
+            : "bg-muted/85 border-border/75"
       }`}
     >
       {/* Top accent bar matching sinner signature color */}
@@ -147,7 +147,7 @@ function SinnerTile(props: {
       </Button>
 
       {/* Sinner header + deploy order toggle */}
-      <View class="px-1.5 py-1 flex-row items-center justify-between gap-1 border-b border-black/[0.06] dark:border-white/[0.07]">
+      <View class="px-1.5 py-1 flex-row items-center justify-between gap-1 border-b border-border/70">
         <Button
           testID={`sinner-order-toggle-${props.sinnerId}`}
           accessibilityLabel={
@@ -161,7 +161,7 @@ function SinnerTile(props: {
               ? isStarter()
                 ? "bg-primary"
                 : "bg-[#D97706]"
-              : "bg-black/[0.07] dark:bg-white/[0.1] hover:bg-black/[0.14] dark:hover:bg-white/[0.18]"
+              : "bg-foreground/[0.09] hover:bg-foreground/[0.16]"
           }`}
         >
           <Text
@@ -184,7 +184,7 @@ function SinnerTile(props: {
       </View>
 
       {/* 5 E.G.O Slots (Z / T / H / W / A) */}
-      <View class="p-1 flex-row items-center gap-[3px] bg-black/[0.025] dark:bg-white/[0.02]">
+      <View class="p-1 flex-row items-center gap-[3px] bg-muted/40">
         <Each of={[...EGO_RANKS]} key={(r) => `${props.sinnerId}-ego-${r}`}>
           {(rank, idx) => {
             const egoId = () => props.loadout().egos[idx()] ?? "";
@@ -198,7 +198,7 @@ function SinnerTile(props: {
                 class={`flex-1 min-w-0 h-[22px] rounded-[3px] border overflow-hidden items-center justify-center ${
                   hasEgo()
                     ? "bg-[#181E27]"
-                    : "bg-black/[0.04] dark:bg-white/[0.04] hover:bg-black/[0.08] dark:hover:bg-white/[0.09]"
+                    : "bg-foreground/[0.05] hover:bg-foreground/[0.1]"
                 }`}
                 style={{
                   borderColor: hasEgo() ? EGO_RANK_COLOR[rank()] : "rgba(148,163,184,0.3)",
@@ -352,7 +352,7 @@ export function SinnerFormationGrid(props: {
             onPress={() =>
               props.onChangeLoadouts(moveLoadoutOrder(props.loadouts(), s().sinnerId, -1))
             }
-            class="px-0.5 rounded hover:bg-black/[0.08] dark:hover:bg-white/[0.12]"
+            class="px-0.5 rounded hover:bg-foreground/[0.1]"
           >
             <Text class="text-[10px] text-muted-foreground">‹</Text>
           </Button>
@@ -363,7 +363,7 @@ export function SinnerFormationGrid(props: {
             onPress={() =>
               props.onChangeLoadouts(moveLoadoutOrder(props.loadouts(), s().sinnerId, 1))
             }
-            class="px-0.5 rounded hover:bg-black/[0.08] dark:hover:bg-white/[0.12]"
+            class="px-0.5 rounded hover:bg-foreground/[0.1]"
           >
             <Text class="text-[10px] text-muted-foreground">›</Text>
           </Button>
@@ -426,7 +426,7 @@ export function SinnerFormationGrid(props: {
       </View>
 
       {/* Deployment order strip with starter/backup split and click-to-swap */}
-      <View class="px-2.5 py-2 rounded-[8px] border border-black/[0.06] dark:border-white/[0.08] bg-black/[0.02] dark:bg-white/[0.025] gap-1.5">
+      <View class="px-2.5 py-2 rounded-[8px] border border-border/80 bg-muted/50 gap-1.5">
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <Text class="text-[11px] font-medium text-muted-foreground">
             {swapSourceId() !== null
@@ -494,7 +494,7 @@ export function SinnerFormationGrid(props: {
 
         {/* 7-Sin affinity distribution across deployed identities */}
         <If when={deployed().length > 0}>
-          <View class="pt-1.5 border-t border-black/[0.05] dark:border-white/[0.06] flex-row flex-wrap items-center gap-2">
+          <View class="pt-1.5 border-t border-border/70 flex-row flex-wrap items-center gap-2">
             <Text class="text-[10px] text-muted-foreground shrink-0">罪孽供给</Text>
             <View class="flex-row flex-wrap items-center gap-1.5">
               <Each of={[...SIN_KEYS]} key={(k) => `sin-${k}`}>

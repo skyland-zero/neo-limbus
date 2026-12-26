@@ -3,8 +3,10 @@ import { Button } from "nsh/base";
 import appIcon from "../../assets/app_icon.png";
 import {
   applyColorScheme,
+  applyUiTheme,
   appSettings,
   clearSavedCred,
+  clearShowcaseCacheAction,
   colorSchemePref,
   connectSelectedDevice,
   dataMode,
@@ -14,10 +16,12 @@ import {
   emulatorDevices,
   hasSavedCred,
   humanPersona,
+  limbusBackdrop,
   openCredsDialog,
   patchSettings,
   pushToast,
   refreshDevices,
+  refreshShowcaseCacheStats,
   rerollHumanPersona,
   savedUser,
   selectDeviceTargetMode,
@@ -27,7 +31,12 @@ import {
   setHumanInputEnabled,
   setHumanInputPreset,
   setInputTimings,
+  setLimbusBackdrop,
+  showcaseCacheStats,
+  showcasePickerOpen,
+  uiTheme,
 } from "../store";
+import { LIMBUS_BACKDROP_OPTIONS, type LimbusBackdropId, type UiThemeId } from "../themes/limbus";
 import type { ColorSchemePref, DataMode, HumanInputPreset, LanguagePref } from "../types";
 import {
   ActionButton,
@@ -63,7 +72,7 @@ export function SettingsPage() {
   return (
     <View class="flex-1 min-h-0 flex-row">
       {/* Left quick-nav (modeled on AALC Settings) */}
-      <View class="w-[144px] shrink-0 px-2 py-2.5 border-r border-black/[0.06] dark:border-white/[0.08] gap-0.5">
+      <View class="w-[144px] shrink-0 px-2 py-2.5 border-r border-border/80 gap-0.5">
         <Text class="px-2 pb-1 text-[11px] text-muted-foreground">快速导航</Text>
         <Each of={[...SECTIONS]} key={(s) => s.id}>
           {(sec) => {
@@ -76,16 +85,17 @@ export function SettingsPage() {
                   activeSection.set(sec().id);
                   if (sec().id === "updates") void refreshUpdateStatus();
                   if (sec().id === "session") void refreshDevices();
+                  if (sec().id === "appearance") void refreshShowcaseCacheStats();
                 }}
                 class={`w-full min-h-[28px] px-2 py-0.5 rounded-[6px] items-start justify-center ${
                   selected()
-                    ? "bg-[#0067C0]/[0.12] dark:bg-[#3B82F6]/[0.2]"
-                    : "hover:bg-black/[0.04] dark:hover:bg-white/[0.05]"
+                    ? "bg-primary/15 border border-primary/25"
+                    : "border border-transparent hover:bg-foreground/[0.05]"
                 }`}
               >
                 <Text
                   class={`text-[12px] leading-[16px] ${
-                    selected() ? "font-semibold text-[#005A9E] dark:text-[#93C5FD]" : "text-foreground"
+                    selected() ? "font-semibold text-primary" : "text-foreground"
                   }`}
                 >
                   {sec().label}
@@ -221,17 +231,77 @@ export function SettingsPage() {
           <SectionBlock>
             <Text class="text-[14px] font-semibold text-foreground">外观与语言</Text>
             <View class={GROUP_CARD_CLASS}>
-              <SettingRow label="主题模式" subtitle="Win11 Fluent 浅色 / 深色双套 token" grouped>
+              <SettingRow
+                label="界面风格"
+                subtitle="Win11 Fluent 原生毛玻璃 或 边狱巴士 · 梅菲斯托车窗专属布局"
+                grouped
+              >
                 <SegmentedPills
+                  testID="ui-theme-pills"
                   items={[
-                    { value: "light", label: "浅色" },
-                    { value: "dark", label: "深色" },
-                    { value: "system", label: "跟随系统" },
+                    { value: "fluent", label: "Win11 Fluent" },
+                    { value: "limbus", label: "边狱巴士" },
                   ]}
-                  value={colorSchemePref()}
-                  onChange={(v) => applyColorScheme(v as ColorSchemePref)}
+                  value={uiTheme()}
+                  onChange={(v) => applyUiTheme(v as UiThemeId)}
                 />
               </SettingRow>
+              <If when={uiTheme() === "limbus"}>
+                <SettingRow
+                  label="车窗背景"
+                  subtitle="切换巴士内景、后门长廊或纯暗铜底"
+                  grouped
+                  divider
+                >
+                  <SegmentedPills
+                    testID="limbus-backdrop-pills"
+                    items={LIMBUS_BACKDROP_OPTIONS.map((b) => ({ value: b.id, label: b.label.slice(0, 4) }))}
+                    value={limbusBackdrop()}
+                    onChange={(v) => setLimbusBackdrop(v as LimbusBackdropId)}
+                  />
+                </SettingRow>
+                <SettingRow
+                  label="首页展示看板"
+                  subtitle={
+                    dataMode() === "real"
+                      ? `卡面按需缓存：${showcaseCacheStats().files} 个文件 · ${(showcaseCacheStats().bytes / (1024 * 1024)).toFixed(2)} MiB`
+                      : "Mock 模式使用内置样例高清卡面与本地头像"
+                  }
+                  grouped
+                  divider
+                >
+                  <View class="flex-row items-center gap-1.5">
+                    <ActionButton
+                      testID="settings-open-showcase-picker-btn"
+                      label="更换看板…"
+                      size="xs"
+                      variant="secondary"
+                      onPress={() => showcasePickerOpen.set(true)}
+                    />
+                    <If when={dataMode() === "real"}>
+                      <ActionButton
+                        label="清空缓存"
+                        size="xs"
+                        variant="ghost"
+                        onPress={() => void clearShowcaseCacheAction(false)}
+                      />
+                    </If>
+                  </View>
+                </SettingRow>
+              </If>
+              <If when={uiTheme() !== "limbus"}>
+                <SettingRow label="主题模式" subtitle="Win11 Fluent 浅色 / 深色双套 token" grouped divider>
+                  <SegmentedPills
+                    items={[
+                      { value: "light", label: "浅色" },
+                      { value: "dark", label: "深色" },
+                      { value: "system", label: "跟随系统" },
+                    ]}
+                    value={colorSchemePref()}
+                    onChange={(v) => applyColorScheme(v as ColorSchemePref)}
+                  />
+                </SettingRow>
+              </If>
               <SettingRow label="界面语言" grouped divider>
                 <SegmentedPills
                   items={[
@@ -314,7 +384,7 @@ export function SettingsPage() {
                 label="手速档位"
                 subtitle={
                   appSettings().humanInputEnabled
-                    ? "偏快档贴近熟练玩家手速，兼顾效率与自然轨迹"
+                    ? "偏快档贴近熟练玩家手速，切换档位会同步调整下方外层截图/点击节流"
                     : "已关闭拟人化，当前按原始直线与固定节奏执行"
                 }
                 grouped
@@ -352,7 +422,7 @@ export function SettingsPage() {
             <View class={GROUP_CARD_CLASS}>
               <SettingRow
                 label="截图间隔 (ms)"
-                subtitle="默认 280ms（熟练玩家速刷节奏）；任务启动时自动生效，镜牢高级选项可单独覆盖"
+                subtitle="偏快档默认 200ms（均衡 280 / 舒缓 380）；任务启动时自动生效"
                 grouped
               >
                 <View class="w-[116px]">
@@ -372,7 +442,7 @@ export function SettingsPage() {
               </SettingRow>
               <SettingRow
                 label="点击间隔 (ms)"
-                subtitle="默认 180ms（叠加拟人化移动与按住后约 0.35–0.5s/次）"
+                subtitle="偏快档默认 90ms（均衡 150 / 舒缓 240）；叠加拟人化移动与按住后约 0.18–0.24s/次"
                 grouped
                 divider
               >
@@ -393,7 +463,7 @@ export function SettingsPage() {
               </SettingRow>
               <SettingRow
                 label="鼠标按下时长 (ms)"
-                subtitle="留空则跟随手部画像 (80–125ms)；下限 70ms 防止游戏漏点"
+                subtitle="留空则跟随手部画像（PC 54–78ms / 下限 50ms；触控端保底 70ms 防漏点）"
                 grouped
                 divider
               >
@@ -402,7 +472,7 @@ export function SettingsPage() {
                     testID="setting-mouse-down-duration-ms"
                     accessibilityLabel="鼠标按下时长 (ms)"
                     value={appSettings().mouseDownDurationMs === null ? "" : String(appSettings().mouseDownDurationMs)}
-                    min={70}
+                    min={50}
                     max={250}
                     step={10}
                     placeholder="跟随画像"

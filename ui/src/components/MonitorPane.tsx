@@ -48,7 +48,7 @@ export function MonitorPane(props: {
   return (
     <View class="flex-1 min-h-0 flex-col">
       <If when={Boolean(props.isPreviewTask?.())}>
-        <View class="px-3.5 py-2 bg-white/25 dark:bg-white/[0.02] border-b border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+        <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
           <View class="flex-row items-center gap-2">
             <View
               class={`size-2 rounded-full ${
@@ -83,7 +83,7 @@ export function MonitorPane(props: {
       <View class="flex-1 min-h-0 p-3 gap-2.5 flex-col">
         {/* 16:9 WGC preview card */}
         <View class={`${GROUP_CARD_CLASS} p-2 gap-2 shrink-0`}>
-          <View class="w-full aspect-video rounded-[6px] overflow-hidden bg-[#020617] border border-black/[0.06] dark:border-white/[0.08]">
+          <View class="w-full aspect-video rounded-[6px] overflow-hidden bg-[#020617] border border-border/80">
             <If when={dataMode() === "real"}>
               <Preview
                 ref={(node) => bindPreviewRef(node)}
@@ -161,7 +161,7 @@ export function MonitorPane(props: {
             <Progress
               value={taskStatus().progress ?? 0}
               class="w-full"
-              trackClass="h-[4px] w-full rounded-full bg-black/[0.06] dark:bg-white/[0.1]"
+              trackClass="h-[4px] w-full rounded-full bg-foreground/10"
               indicatorClass="h-full rounded-full bg-primary transition-all duration-300 ease-out"
             />
           </View>
@@ -170,7 +170,7 @@ export function MonitorPane(props: {
         {/* Log panel */}
         <If when={!props.isPreviewTask?.() || !props.compact?.()}>
           <View class={`${GROUP_CARD_CLASS} flex-1 min-h-[120px] flex-col`}>
-            <View class="px-3 py-1.5 border-b border-black/[0.06] dark:border-white/[0.08] flex-row items-center justify-between gap-2 shrink-0">
+            <View class="px-3 py-1.5 border-b border-border/80 flex-row items-center justify-between gap-2 shrink-0">
               <View class="flex-row items-center gap-1.5">
                 <Text class="text-[12px] leading-[16px] font-semibold text-foreground">运行日志</Text>
                 <Text class="text-[11px] leading-[15px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>

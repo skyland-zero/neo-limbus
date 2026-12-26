@@ -22,7 +22,7 @@ const WIDE = { width: 1120, height: 720, platform: "windows" as const };
 test("renders the Neo Limbus shell and mock home overview", async () => {
   const app = await open("./App.tsx", DESKTOP);
   expect(app.texts()).toContain("Neo Limbus");
-  expect(app.texts()).toContain("远程窗口未打开");
+  expect(app.texts()).toContain("PC");
   expect(app.texts()).toContain("今日与本周概览");
 });
 
@@ -373,4 +373,55 @@ test("validates all 17 presets, 14 routes, embedded team codes, strategies, and 
       "all",
     ).ok,
   ).toBe(false);
+});
+
+test("switches to Limbus theme, navigates bottom dock, toggles showcase variant, and opens picker", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:theme-menu-trigger");
+  await app.waitFor("界面主题");
+  await app.waitFor("明暗模式");
+  await app.press("边狱巴士");
+  await app.waitFor("MEPHISTOPHELES · 05:00 RESET");
+  await app.waitFor("更换看板");
+  await app.waitFor("车窗");
+  await app.waitFor("驾驶");
+  await app.waitFor("罪人");
+  await app.waitFor("主题");
+  await app.waitFor("档案");
+  await app.waitFor("终端");
+
+  // Toggle normal / gacksung variant on home plaque
+  await app.waitFor("⇄ 同步前");
+  await app.press("id:home-toggle-variant-btn");
+  await app.waitFor("⇄ 同步后");
+
+  // Toggle collapse / expand right dossier panel on home
+  await app.press("id:home-collapse-panel-btn");
+  await app.waitFor("id:home-expand-panel-btn");
+  await app.press("id:home-expand-panel-btn");
+  await app.waitFor("执勤队列（4/5）");
+
+  // Open showcase picker and check E.G.O CG + backdrop controls
+  await app.press("id:home-open-showcase-picker-btn");
+  await app.waitFor("SHOWCASE TERMINAL");
+  await app.waitFor("导入本地皮肤图片…");
+  await app.press("id:showcase-apply-btn");
+
+  // Navigate dock pages
+  await app.press("id:dock-drive-btn");
+  await app.waitFor("任务配置");
+  await app.press("id:dock-teams-btn");
+  await app.waitFor("队伍编成");
+  await app.press("id:dock-stats-btn");
+  await app.waitFor("通关率");
+  await app.press("id:dock-settings-btn");
+  await app.waitFor("外观与语言");
+
+  // Switch back to Fluent via theme menu popover
+  await app.press("id:theme-menu-trigger");
+  await app.waitFor("专属深色");
+  await app.waitFor("车窗背景");
+  await app.press("Fluent");
+  await app.press("id:nav-home-btn");
+  await app.waitFor("今日与本周概览");
 });

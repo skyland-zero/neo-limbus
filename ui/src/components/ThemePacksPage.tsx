@@ -32,7 +32,7 @@ export function ThemePacksPage() {
 
   return (
     <View class="flex-1 min-h-0 flex-col">
-      <View class="px-3.5 py-2 bg-white/25 dark:bg-white/[0.02] border-b border-black/[0.06] dark:border-white/[0.08] flex-row flex-wrap items-center justify-between gap-2 shrink-0">
+      <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
         <View class="flex-row items-center gap-2">
           <Text class="text-[12px] text-muted-foreground">总权重</Text>
           <StatusBadge text={String(totalWeight())} tone="info" />
@@ -108,9 +108,9 @@ export function ThemePacksPage() {
                     disabled={!pack().enabled}
                     accessibilityLabel={`${pack().name} 权重`}
                     class="flex-1 h-6 justify-center"
-                    trackClass="h-1.5 rounded-full bg-black/[0.08] dark:bg-white/[0.12]"
+                    trackClass="h-1.5 rounded-full bg-foreground/15"
                     rangeClass="h-full rounded-full bg-primary"
-                    thumbClass="size-4 rounded-full bg-white border border-black/15 shadow-sm"
+                    thumbClass="size-4 rounded-full bg-card border border-border shadow-sm"
                     onChange={(e) => {
                       if (typeof e.value === "number") setThemePackWeight(pack().id, e.value);
                     }}

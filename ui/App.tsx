@@ -17,6 +17,11 @@ import { TeamsPage } from "./src/components/TeamsPage";
 import { ThemePacksPage } from "./src/components/ThemePacksPage";
 import { TitleBarBar } from "./src/components/TitleBarBar";
 import { ToastHost } from "./src/components/ui";
+import { LimbusDock } from "./src/components/limbus/LimbusDock";
+import { LimbusHome } from "./src/components/limbus/LimbusHome";
+import { LimbusShowcasePicker } from "./src/components/limbus/LimbusShowcasePicker";
+import { LimbusTaskStrip } from "./src/components/limbus/LimbusTaskStrip";
+import { LimbusTitleBar } from "./src/components/limbus/LimbusTitleBar";
 import { initAppUpdater } from "./src/updater";
 import {
   activePage,
@@ -24,6 +29,7 @@ import {
   compactTab,
   exitRequested,
   formatElapsed,
+  initUiPrefs,
   logs,
   monitorWidth,
   pendingQuit,
@@ -34,6 +40,7 @@ import {
   sidebarWidth,
   stopTask,
   taskStatus,
+  uiTheme,
 } from "./src/store";
 
 const WIDE_SPLIT_WIDTH = 960;
@@ -58,13 +65,13 @@ function TaskStatusBar() {
   return (
     <View
       testID="task-status-bar"
-      class="border-t border-black/[0.06] dark:border-white/[0.08] bg-white/75 dark:bg-white/[0.045] shrink-0 overflow-hidden"
+      class="border-t border-border/80 bg-card/90 shrink-0 overflow-hidden"
     >
       <If when={st().progress !== null}>
         <Progress
           value={st().progress ?? 0}
           class="w-full"
-          trackClass="h-[2px] w-full bg-black/[0.05] dark:bg-white/[0.08]"
+          trackClass="h-[2px] w-full bg-foreground/10"
           indicatorClass="h-full bg-primary transition-all duration-300 ease-out"
         />
       </If>
@@ -130,7 +137,7 @@ function TaskStatusBar() {
       </View>
 
       <If when={runBarExpanded()}>
-        <View class="border-t border-black/[0.05] dark:border-white/[0.07] px-3.5 py-2 gap-1 bg-white/45 dark:bg-white/[0.02]">
+        <View class="border-t border-border/70 px-3.5 py-2 gap-1 bg-muted/50">
           <Text class="text-[12px] leading-[16px] text-foreground">
             {`当前阶段：${st().stage || "执行中"}（${Math.round(st().progress ?? 0)}%）`}
           </Text>
@@ -167,8 +174,85 @@ function TabScene(props: { from: "left" | "right"; children?: JSX.Element }) {
   );
 }
 
+function MainPages(props: { wideSplit: () => boolean; isPreviewTask: () => boolean }) {
+  return (
+    <>
+      <If when={activePage() === "teams"}>
+        <TeamsPage />
+      </If>
+      <If when={activePage() === "theme-packs"}>
+        <ThemePacksPage />
+      </If>
+      <If when={activePage() === "stats"}>
+        <StatsPage />
+      </If>
+      <If when={activePage() === "settings"}>
+        <SettingsPage />
+      </If>
+      <If when={activePage() === "task"}>
+        <If
+          when={props.isPreviewTask()}
+          else={
+            <If
+              when={props.wideSplit()}
+              else={
+                /* Default two-column mode (< 960px): TaskHeader with [任务配置 | 运行监控] Tabs */
+                <View class="flex-1 min-h-0 flex-col">
+                  <TaskHeader
+                    showTabs={() => true}
+                    activeTab={compactTab}
+                    onSelectTab={(t) => compactTab.set(t)}
+                  />
+                  <View class="flex-1 min-h-0 overflow-hidden">
+                    <If
+                      when={compactTab() === "config"}
+                      else={
+                        <TabScene from="right">
+                          <MonitorPane />
+                        </TabScene>
+                      }
+                    >
+                      <TabScene from="left">
+                        <TaskWorkbench hideHeader={() => true} />
+                      </TabScene>
+                    </If>
+                  </View>
+                </View>
+              }
+            >
+              {/* Wide three-column mode (>= 960px): Resizable TaskWorkbench + MonitorPane */}
+              <ResizablePanelGroup
+                axis="horizontal"
+                handleClass="w-[5px] bg-transparent group-hover:bg-primary/25 transition-colors"
+                onResize={(e) => {
+                  if (e.sizes.length >= 2) monitorWidth.set(e.sizes[1]);
+                }}
+              >
+                <ResizablePanel minSize={380}>
+                  <TaskWorkbench />
+                </ResizablePanel>
+                <ResizablePanel
+                  size={monitorWidth()}
+                  minSize={260}
+                  maxSize={460}
+                  class="border-l border-border/70"
+                >
+                  <MonitorPane compact={() => true} />
+                </ResizablePanel>
+              </ResizablePanelGroup>
+            </If>
+          }
+        >
+          <MonitorPane isPreviewTask={() => true} />
+        </If>
+      </If>
+    </>
+  );
+}
+
 function WorkbenchShell() {
   initAppUpdater();
+  void initUiPrefs();
   const width = () => windowSize().width || 740;
   const compactSidebar = () => width() < 660;
   const wideSplit = () => width() >= WIDE_SPLIT_WIDTH;
@@ -191,107 +275,70 @@ function WorkbenchShell() {
   });
 
   return (
-    <View class={`flex-1 flex-col ${desktopAvailable ? "bg-transparent" : "bg-background"}`}>
-      <TitleBarBar compactSidebar={compactSidebar} />
+    <If
+      when={uiTheme() === "limbus"}
+      else={
+        <View class={`flex-1 flex-col ${desktopAvailable ? "bg-transparent" : "bg-background"}`}>
+          <TitleBarBar compactSidebar={compactSidebar} />
 
-      {/* Win11 Mica Alt shell: left sidebar directly on Mica Alt, right panel floats with rounded-tl */}
-      <View class={`flex-1 min-h-0 flex-row ${showSidebar() ? "pl-1.5 gap-1.5" : ""}`}>
-        <If when={showSidebar()}>
-          <View style={{ width: sidebarWidth() }} class="h-full shrink-0">
-            <TaskSidebar />
+          {/* Win11 Mica Alt shell: left sidebar directly on Mica Alt, right panel floats with rounded-tl */}
+          <View class={`flex-1 min-h-0 flex-row ${showSidebar() ? "pl-1.5 gap-1.5" : ""}`}>
+            <If when={showSidebar()}>
+              <View style={{ width: sidebarWidth() }} class="h-full shrink-0">
+                <TaskSidebar />
+              </View>
+            </If>
+
+            <View
+              class={`flex-1 min-w-0 h-full bg-white/50 dark:bg-white/[0.035] border-t border-black/[0.06] dark:border-white/[0.08] overflow-hidden flex-col ${
+                showSidebar() ? "rounded-tl-[10px] border-l" : ""
+              }`}
+            >
+              <If when={activePage() === "home"}>
+                <HomeOverview />
+              </If>
+              <MainPages wideSplit={wideSplit} isPreviewTask={isPreviewTask} />
+
+              <If when={showGlobalRunBar()}>
+                <TaskStatusBar />
+              </If>
+            </View>
           </View>
-        </If>
 
-        <View
-          class={`flex-1 min-w-0 h-full bg-white/50 dark:bg-white/[0.035] border-t border-black/[0.06] dark:border-white/[0.08] overflow-hidden flex-col ${
-            showSidebar() ? "rounded-tl-[10px] border-l" : ""
-          }`}
-        >
+          <CredsDialog />
+          <ExitDialog />
+          <AfterCompletionDialog />
+          <LogDetailsDialog />
+          <ToastHost />
+        </View>
+      }
+    >
+      <View testID="limbus-shell" class="flex-1 flex-col bg-background">
+        <LimbusTitleBar />
+
+        <View class="flex-1 min-h-0 flex-col overflow-hidden">
           <If when={activePage() === "home"}>
-            <HomeOverview />
-          </If>
-          <If when={activePage() === "teams"}>
-            <TeamsPage />
-          </If>
-          <If when={activePage() === "theme-packs"}>
-            <ThemePacksPage />
-          </If>
-          <If when={activePage() === "stats"}>
-            <StatsPage />
-          </If>
-          <If when={activePage() === "settings"}>
-            <SettingsPage />
+            <LimbusHome />
           </If>
           <If when={activePage() === "task"}>
-            <If
-              when={isPreviewTask()}
-              else={
-                <If
-                  when={wideSplit()}
-                  else={
-                    /* Default two-column mode (< 960px): TaskHeader with [任务配置 | 运行监控] Tabs */
-                    <View class="flex-1 min-h-0 flex-col">
-                      <TaskHeader
-                        showTabs={() => true}
-                        activeTab={compactTab}
-                        onSelectTab={(t) => compactTab.set(t)}
-                      />
-                      <View class="flex-1 min-h-0 overflow-hidden">
-                        <If
-                          when={compactTab() === "config"}
-                          else={
-                            <TabScene from="right">
-                              <MonitorPane />
-                            </TabScene>
-                          }
-                        >
-                          <TabScene from="left">
-                            <TaskWorkbench hideHeader={() => true} />
-                          </TabScene>
-                        </If>
-                      </View>
-                    </View>
-                  }
-                >
-                  {/* Wide three-column mode (>= 960px): Resizable TaskWorkbench + MonitorPane */}
-                  <ResizablePanelGroup
-                    axis="horizontal"
-                    handleClass="w-[5px] bg-transparent group-hover:bg-primary/25 transition-colors"
-                    onResize={(e) => {
-                      if (e.sizes.length >= 2) monitorWidth.set(e.sizes[1]);
-                    }}
-                  >
-                    <ResizablePanel minSize={380}>
-                      <TaskWorkbench />
-                    </ResizablePanel>
-                    <ResizablePanel
-                      size={monitorWidth()}
-                      minSize={260}
-                      maxSize={460}
-                      class="border-l border-border/70"
-                    >
-                      <MonitorPane compact={() => true} />
-                    </ResizablePanel>
-                  </ResizablePanelGroup>
-                </If>
-              }
-            >
-              <MonitorPane isPreviewTask={() => true} />
-            </If>
+            <LimbusTaskStrip />
           </If>
-
-          <If when={showGlobalRunBar()}>
+          <MainPages wideSplit={wideSplit} isPreviewTask={isPreviewTask} />
+          <If when={showGlobalRunBar() && activePage() !== "home"}>
             <TaskStatusBar />
           </If>
         </View>
-      </View>
 
-      <CredsDialog />
-      <ExitDialog />
-      <AfterCompletionDialog />
-      <LogDetailsDialog />
-      <ToastHost />
-    </View>
+        <LimbusDock />
+
+        <LimbusShowcasePicker />
+        <CredsDialog />
+        <ExitDialog />
+        <AfterCompletionDialog />
+        <LogDetailsDialog />
+        <ToastHost />
+      </View>
+    </If>
   );
 }
 

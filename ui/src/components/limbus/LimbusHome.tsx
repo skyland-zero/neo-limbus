@@ -1,0 +1,494 @@
+import { Image, Scroll, signal, Text, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
+import { identityImageUrl } from "../../catalog";
+import {
+  afterCompletionOpen,
+  afterCompletionSummary,
+  cycleShowcaseFavorite,
+  dailyStats,
+  formatElapsed,
+  limbusBackdrop,
+  limbusHomePanelCollapsed,
+  mirrorHistory,
+  openViewer,
+  orderedRotationTeams,
+  queueEnabled,
+  resolvedShowcase,
+  resolveShowcaseArtUrl,
+  runMetrics,
+  selectStats,
+  selectTask,
+  setAllQueueTasks,
+  showcaseDim,
+  showcaseFocus,
+  showcaseMode,
+  showcasePickerOpen,
+  startQueue,
+  statsSummary,
+  stopTask,
+  taskStatus,
+  taskSummaryLine,
+  tasks,
+  teams,
+  toggleLimbusHomePanel,
+  toggleQueueTask,
+  toggleShowcaseVariant,
+} from "../../store";
+import {
+  LIMBUS_ASSETS,
+  LIMBUS_DIM_OVERLAY,
+  LIMBUS_FOCUS_POSITION,
+} from "../../themes/limbus";
+import { ActionButton, MiniSwitch, SafeImage } from "../ui";
+import { ClockWatermark, HazardStripe, LimbusPanel } from "./LimbusFrame";
+
+const MINI_PHASES = [
+  { key: "battleSeconds" as const, bar: "bg-chart-1" },
+  { key: "eventSeconds" as const, bar: "bg-chart-2" },
+  { key: "shopSeconds" as const, bar: "bg-chart-3" },
+  { key: "findRoadSeconds" as const, bar: "bg-chart-4" },
+  { key: "otherSeconds" as const, bar: "bg-chart-5" },
+];
+
+export function LimbusHome() {
+  const width = () => windowSize().width || 740;
+  const isWide = () => width() >= 960;
+  const artFailedKey = signal("");
+
+  const queueTasks = () => tasks.filter((t) => t.queueable);
+  const enabledCount = () => queueTasks().filter((t) => queueEnabled()[t.id]).length;
+  const summary = () => statsSummary();
+  const todayMock = () => dailyStats()[0] ?? { date: "-", exp: 0, thread: 0, mirror: 0, enkephalin: 0, passCoins: 0 };
+  const todayMirror = () => summary()?.today.mirror_total ?? todayMock().mirror;
+  const todayCoins = () => summary()?.today.pass_coins ?? todayMock().passCoins ?? 0;
+  const weekMirror = () =>
+    summary()?.week.mirror_total ?? dailyStats().slice(0, 7).reduce((s, d) => s + d.mirror, 0);
+  const lastMirror = () => mirrorHistory().find((r) => !r.failed && r.status !== "aborted") ?? null;
+  const lastTotal = () => Math.max(1, lastMirror()?.totalSeconds ?? 1);
+  const liveStat = () => summary()?.live ?? null;
+  const overallPassRate = () => {
+    const s = summary();
+    if (s) return Math.round(s.mirror.pass_rate);
+    const eligible = mirrorHistory().filter((r) => r.status !== "aborted");
+    if (eligible.length === 0) return 0;
+    return Math.round((eligible.filter((r) => !r.failed).length / eligible.length) * 100);
+  };
+  const nextTeam = () => orderedRotationTeams()[0] ?? teams()[0] ?? null;
+
+  const sc = () => resolvedShowcase();
+  const artKey = () => `${sc().kind}:${sc().id}:${sc().variant}`;
+  const artSrc = () => {
+    if (artFailedKey() === artKey()) {
+      return sc().kind === "identity" ? identityImageUrl(sc().id) : LIMBUS_ASSETS.defaultGacksung;
+    }
+    return resolveShowcaseArtUrl(sc().kind, sc().id, sc().variant);
+  };
+
+  const backdropImg = () => {
+    if (limbusBackdrop() === "backdoor") return LIMBUS_ASSETS.mephiBackdoor;
+    if (limbusBackdrop() === "mephi") return LIMBUS_ASSETS.mephiBus;
+    return null;
+  };
+
+  return (
+    <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-[#0E0C0A]">
+      {/* Layer 1: Mephistopheles bus interior / backdoor corridor */}
+      <If when={backdropImg() !== null}>
+        <Image
+          src={backdropImg()!}
+          class="absolute inset-0 w-full h-full opacity-55"
+          style={{ objectFit: "cover" }}
+          fadeDuration={0}
+        />
+      </If>
+
+      {/* Layer 2: Showcase full-art card window (100% vivid, unmasked over character) */}
+      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+        <Image
+          src={artSrc()}
+          class="w-full h-full"
+          style={{
+            objectFit: "cover",
+            objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
+          }}
+          fadeDuration={0}
+          onError={() => artFailedKey.set(artKey())}
+        />
+        {/* Gradient only behind right dossier when expanded; zero mask when collapsed */}
+        <If when={!limbusHomePanelCollapsed()}>
+          <View
+            class="absolute inset-0"
+            style={{
+              backgroundImage: LIMBUS_DIM_OVERLAY[showcaseDim()],
+            }}
+          />
+        </If>
+        {/* Minimal bottom edge darkening strictly for floating nameplate contrast */}
+        <View
+          class="absolute inset-0"
+          style={{
+            backgroundImage: "linear-gradient(180deg, rgba(14,12,10,0.12) 0%, rgba(14,12,10,0) 14%, rgba(14,12,10,0) 78%, rgba(14,12,10,0.42) 100%)",
+          }}
+        />
+      </View>
+
+      {/* Layer 3: Very faint clock watermark */}
+      <ClockWatermark class="absolute top-2 left-2 w-[132px] h-[132px] opacity-20" />
+
+      {/* Foreground interactive stage */}
+      <View class="flex-1 min-h-0 flex-row items-stretch justify-between gap-3.5 p-3.5">
+        {/* Left/center window showcase area + bottom nameplate */}
+        <View class="flex-1 min-w-0 justify-between">
+          {/* Top-left floating route / reset label (no box border) */}
+          <View class="flex-row items-center gap-1.5 self-start px-2 py-0.5 rounded-[2px] bg-[#0E0B08]/55">
+            <View class="size-1.5 rounded-full bg-[#D4A94E]" />
+            <Text
+              class="text-[9.5px] leading-[12px] text-[#E8C670]"
+              style={{ letterSpacing: 1.4 }}
+            >
+              MEPHISTOPHELES · 05:00 RESET
+            </Text>
+          </View>
+
+          {/* Bottom-left showcase card plaque */}
+          <View class="gap-1.5 items-start">
+            <LimbusPanel translucent class="px-2.5 py-2 flex-row items-center gap-2.5 self-start">
+              <If when={sc().kind !== "custom"}>
+                <View class="w-[38px] h-[38px] rounded-[2px] overflow-hidden shrink-0 bg-[#120E0A]">
+                  <SafeImage
+                    src={identityImageUrl(sc().id)}
+                    label={sc().label}
+                    class="w-full h-full"
+                    objectFit="cover"
+                  />
+                </View>
+              </If>
+              <View class="min-w-0 max-w-[190px] gap-0.5">
+                <Text
+                  class="text-[12.5px] leading-[16px] font-bold text-[#EDE6D6]"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {sc().label}
+                </Text>
+                <Text
+                  class="text-[10.5px] leading-[13px] text-[#C8A152]"
+                  style={{ numberOfLines: 1 }}
+                >
+                  {sc().subLabel}
+                </Text>
+              </View>
+            </LimbusPanel>
+
+            <View class="flex-row items-center gap-1.5">
+              <If when={sc().kind === "identity"}>
+                <Button
+                  testID="home-toggle-variant-btn"
+                  accessibilityLabel="切换同步前或同步后卡面"
+                  disabled={sc().isBaseIdentity}
+                  onPress={toggleShowcaseVariant}
+                  class="h-[26px] px-2.5 rounded-[2px] bg-[#16120E]/82 hover:bg-[#241C14] disabled:opacity-45 items-center justify-center shrink-0 transition-colors"
+                >
+                  <Text class="text-[11px] leading-[14px] text-[#EDE6D6]" style={{ numberOfLines: 1 }}>
+                    {sc().isBaseIdentity
+                      ? "仅初始卡面"
+                      : sc().variant === "gacksung"
+                        ? "⇄ 同步前"
+                        : "⇄ 同步后"}
+                  </Text>
+                </Button>
+              </If>
+              <Button
+                testID="home-open-showcase-picker-btn"
+                accessibilityLabel="更换看板"
+                onPress={() => showcasePickerOpen.set(true)}
+                class="h-[26px] px-2.5 rounded-[2px] bg-[#2C2012]/90 hover:bg-[#3B2B18] items-center justify-center shrink-0 transition-colors"
+                style={{ boxShadow: "0 2px 10px rgba(0,0,0,0.4)" }}
+              >
+                <Text class="text-[11px] leading-[14px] font-semibold text-[#F0CF7A]" style={{ numberOfLines: 1 }}>
+                  更换看板
+                </Text>
+              </Button>
+              <If when={showcaseMode() === "favorites"}>
+                <Button
+                  accessibilityLabel="切换下一张收藏看板"
+                  onPress={cycleShowcaseFavorite}
+                  class="h-[26px] px-2 rounded-[2px] bg-[#16120E]/82 hover:bg-[#241C14] items-center justify-center shrink-0"
+                >
+                  <Text class="text-[11px] leading-[14px] text-[#EDE6D6]">⟳</Text>
+                </Button>
+              </If>
+            </View>
+          </View>
+        </View>
+
+        {/* Right-side floating dark-bronze dossier & dispatch queue (collapsible) */}
+        <If
+          when={!limbusHomePanelCollapsed()}
+          else={
+            <View class="self-end flex-row items-center gap-1.5 shrink-0">
+              <Button
+                testID="home-expand-panel-btn"
+                accessibilityLabel="展开执勤面板"
+                onPress={toggleLimbusHomePanel}
+                class="h-[32px] px-3 rounded-[2px] bg-[#16120E]/82 hover:bg-[#261E15] items-center justify-center shrink-0 transition-colors"
+                style={{ boxShadow: "0 4px 14px rgba(0,0,0,0.45)" }}
+              >
+                <Text class="text-[12px] leading-[16px] text-[#E8C670]" style={{ numberOfLines: 1 }}>
+                  {`‹ 执勤面板 (${enabledCount()})`}
+                </Text>
+              </Button>
+              <If
+                when={taskStatus().running}
+                else={
+                  <Button
+                    testID="home-start-queue-collapsed-btn"
+                    accessibilityLabel={`出发执行队列（${enabledCount()}）`}
+                    onPress={startQueue}
+                    class="h-[32px] px-3.5 rounded-[2px] items-center justify-center shrink-0 transition-all active:scale-[0.985]"
+                    style={{
+                      backgroundColor: "#C89B3C",
+                      backgroundImage: "linear-gradient(180deg, #E2B857 0%, #B48428 100%)",
+                      boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    <Text class="text-[12px] leading-[16px] font-bold text-[#140E08]" style={{ numberOfLines: 1 }}>
+                      ▶ 出发
+                    </Text>
+                  </Button>
+                }
+              >
+                <Button
+                  accessibilityLabel="停止当前任务"
+                  onPress={() => stopTask()}
+                  class="h-[32px] px-3.5 rounded-[2px] bg-[#B92626] hover:bg-[#CC2E2E] items-center justify-center shrink-0"
+                >
+                  <Text class="text-[12px] leading-[16px] font-bold text-white">■ 停止</Text>
+                </Button>
+              </If>
+            </View>
+          }
+        >
+        <View class={`${isWide() ? "w-[392px]" : "w-[310px]"} shrink-0 min-h-0 gap-2`}>
+          <Scroll class="flex-1 min-h-0" scrollbar={false} contentClass="gap-2 pb-1">
+            {/* Dossier Card: Active Status / Last Mirror Run */}
+            <LimbusPanel translucent class="p-3 gap-2.5">
+              <View class="flex-row items-center justify-between gap-2">
+                <View class="flex-row items-center gap-2 min-w-0">
+                  <View
+                    class={`w-[3px] h-[14px] shrink-0 ${
+                      taskStatus().running ? "bg-[#6B9F55]" : "bg-[#D4A94E]"
+                    }`}
+                  />
+                  <Text class="text-[13px] leading-[17px] font-bold text-[#EDE6D6]" style={{ numberOfLines: 1 }}>
+                    {taskStatus().running ? taskStatus().taskName : nextTeam()?.name ?? "今日执勤简报"}
+                  </Text>
+                </View>
+                <View class="flex-row items-center gap-1.5 shrink-0">
+                  <Button onPress={selectStats} class="px-1 hover:opacity-80 shrink-0">
+                    <Text class="text-[11px] text-[#E8C670]">档案 ›</Text>
+                  </Button>
+                  <Button
+                    testID="home-collapse-panel-btn"
+                    accessibilityLabel="收起执勤面板"
+                    onPress={toggleLimbusHomePanel}
+                    class="h-[20px] px-1.5 rounded-[2px] bg-[#261E16]/80 hover:bg-[#352A1D] items-center justify-center shrink-0 transition-colors"
+                  >
+                    <Text class="text-[10.5px] leading-[12px] text-[#CFC3AE]" style={{ numberOfLines: 1 }}>
+                      收起 ›
+                    </Text>
+                  </Button>
+                </View>
+              </View>
+
+              <View class="flex-row items-stretch gap-2">
+                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">
+                    {taskStatus().running ? "当前楼层" : "今日镜牢"}
+                  </Text>
+                  <Text
+                    class="text-[16px] leading-[21px] font-bold text-[#F0CF7A]"
+                    style={{ fontVariant: ["tabular-nums"] }}
+                  >
+                    {taskStatus().running
+                      ? `F${liveStat()?.floor ?? runMetrics().floor}/${runMetrics().maxFloor}`
+                      : `${todayMirror()} 次`}
+                  </Text>
+                </View>
+                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">本周 / XP</Text>
+                  <Text
+                    class="text-[16px] leading-[21px] font-bold text-[#EDE6D6]"
+                    style={{ fontVariant: ["tabular-nums"] }}
+                  >
+                    {`${weekMirror()} · ${todayCoins()}`}
+                  </Text>
+                </View>
+                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">通关率</Text>
+                  <Text
+                    class="text-[16px] leading-[21px] font-bold text-[#9BD07F]"
+                    style={{ fontVariant: ["tabular-nums"] }}
+                  >
+                    {`${overallPassRate()}%`}
+                  </Text>
+                </View>
+              </View>
+
+              <If when={lastMirror() !== null}>
+                <View class="gap-1">
+                  <View class="flex-row items-center justify-between">
+                    <Text class="text-[10.5px] text-[#A4957D]" style={{ fontVariant: ["tabular-nums"] }}>
+                      {`上次 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`}
+                    </Text>
+                    <Text class="text-[10.5px] text-[#A4957D]" style={{ fontVariant: ["tabular-nums"] }}>
+                      {`商店 ${formatElapsed(lastMirror()!.shopSeconds)}`}
+                    </Text>
+                  </View>
+                  <View class="w-full h-1.5 rounded-[1px] overflow-hidden flex-row bg-[#261F18]">
+                    <Each of={MINI_PHASES} key={(p) => p.key}>
+                      {(phase) => {
+                        const pct = () =>
+                          Math.max(0, Math.round(((lastMirror()?.[phase().key] ?? 0) / lastTotal()) * 100));
+                        return (
+                          <If when={pct() > 0}>
+                            <View class={`h-full ${phase().bar}`} style={{ width: `${pct()}%` }} />
+                          </If>
+                        );
+                      }}
+                    </Each>
+                  </View>
+                </View>
+              </If>
+            </LimbusPanel>
+
+            {/* Queue Panel (tonal bands, no heavy horizontal hairlines) */}
+            <LimbusPanel translucent class="overflow-hidden">
+              <View class="px-3 pt-2.5 pb-1.5 flex-row items-center justify-between gap-2">
+                <Text class="text-[12px] font-semibold text-[#E8D8B8]">
+                  {`执勤队列（${enabledCount()}/${queueTasks().length}）`}
+                </Text>
+                <View class="flex-row items-center gap-1">
+                  <ActionButton label="全选" size="xs" variant="ghost" onPress={() => setAllQueueTasks(true)} />
+                  <ActionButton label="清空" size="xs" variant="ghost" onPress={() => setAllQueueTasks(false)} />
+                </View>
+              </View>
+
+              <View class="px-1.5 pb-1.5 gap-0.5">
+                <Each of={queueTasks()} key={(t) => t.id}>
+                  {(task, idx) => {
+                    const isActive = () => taskStatus().running && taskStatus().taskId === task().id;
+                    return (
+                      <View
+                        class={`flex-row items-center justify-between gap-2.5 px-2 py-1.5 rounded-[2px] ${
+                          isActive()
+                            ? "bg-[#382A16]/85"
+                            : idx() % 2 === 1
+                              ? "bg-[#FFFFFF]/[0.025]"
+                              : "bg-transparent"
+                        }`}
+                      >
+                        <MiniSwitch
+                          testID={`queue-switch-${task().id}`}
+                          label={`启用 ${task().name}`}
+                          checked={Boolean(queueEnabled()[task().id])}
+                          onChange={() => toggleQueueTask(task().id)}
+                        />
+                        <Button
+                          accessibilityLabel={`配置 ${task().name}`}
+                          onPress={() => selectTask(task().id)}
+                          class="flex-1 min-w-0 flex-row items-center justify-between gap-2 hover:opacity-85"
+                        >
+                          <View class="flex-1 min-w-0">
+                            <Text
+                              class="text-[12.5px] leading-[16px] font-medium text-[#EDE6D6]"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {task().name}
+                            </Text>
+                            <Text
+                              class="text-[10.5px] leading-[14px] text-[#A4957D]"
+                              style={{ numberOfLines: 1 }}
+                            >
+                              {taskSummaryLine(task())}
+                            </Text>
+                          </View>
+                          <Text class="text-[11px] text-[#C8A152] shrink-0">配置 ›</Text>
+                        </Button>
+                      </View>
+                    );
+                  }}
+                </Each>
+              </View>
+
+              <View class="px-3 py-2 flex-row items-center justify-between gap-2 bg-[#0E0B08]/55">
+                <Text class="text-[11px] text-[#A4957D] flex-1" style={{ numberOfLines: 1 }}>
+                  {`完成后：${afterCompletionSummary()}`}
+                </Text>
+                <ActionButton
+                  testID="home-after-completion-btn"
+                  label="配置…"
+                  size="xs"
+                  variant="ghost"
+                  onPress={() => afterCompletionOpen.set(true)}
+                />
+              </View>
+            </LimbusPanel>
+          </Scroll>
+
+          {/* Primary dispatch CTA strip (clean bold brass button + understated hazard accent) */}
+          <View
+            class="rounded-[2px] overflow-hidden shrink-0"
+            style={{
+              backgroundColor: "rgba(17, 13, 10, 0.85)",
+              boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
+            }}
+          >
+            <HazardStripe height={3} opacity={0.45} />
+            <View class="p-2 flex-row items-center gap-2">
+              <Button
+                accessibilityLabel="打开远程窗口"
+                onPress={openViewer}
+                class="h-[34px] px-3 rounded-[2px] bg-[#261E16] hover:bg-[#33281C] items-center justify-center shrink-0 transition-colors"
+              >
+                <Text class="text-[12.5px] leading-[16px] text-[#EDE6D6]">远程窗口</Text>
+              </Button>
+              <If
+                when={taskStatus().running}
+                else={
+                  <Button
+                    testID="home-start-queue-btn"
+                    accessibilityLabel={`出发执行队列（${enabledCount()}）`}
+                    onPress={startQueue}
+                    class="flex-1 h-[34px] rounded-[2px] items-center justify-center transition-all active:scale-[0.985]"
+                    style={{
+                      backgroundColor: "#C89B3C",
+                      backgroundImage: "linear-gradient(180deg, #E2B857 0%, #B48428 100%)",
+                    }}
+                  >
+                    <Text
+                      class="text-[13px] leading-[16px] font-bold text-[#140E08]"
+                      style={{ letterSpacing: 1 }}
+                    >
+                      {`▶ 出发（${enabledCount()}）`}
+                    </Text>
+                  </Button>
+                }
+              >
+                <Button
+                  accessibilityLabel="停止当前任务"
+                  onPress={() => stopTask()}
+                  class="flex-1 h-[34px] rounded-[2px] bg-[#B92626] hover:bg-[#CC2E2E] items-center justify-center transition-all active:scale-[0.985]"
+                >
+                  <Text class="text-[13px] leading-[16px] font-bold text-white" style={{ letterSpacing: 1 }}>
+                    ■ 停止任务
+                  </Text>
+                </Button>
+              </If>
+            </View>
+          </View>
+        </View>
+        </If>
+      </View>
+    </View>
+  );
+}
