@@ -16,12 +16,12 @@ function ResourcePill(props: { label: string; value: string; accent: string; onP
     <Button
       accessibilityLabel={`${props.label} ${props.value}`}
       onPress={props.onPress}
-      class="h-[24px] px-2 rounded-[2px] bg-[#1E1813]/75 hover:bg-[#2A2118] flex-row items-center gap-1.5 transition-colors shrink-0"
+      class="h-[24px] px-2 rounded-[2px] bg-[#201F24]/80 hover:bg-[#2C2A31] flex-row items-center gap-1.5 transition-colors shrink-0"
     >
       <View class="size-1.5 rounded-full shrink-0" style={{ backgroundColor: props.accent }} />
-      <Text class="text-[10px] leading-[12px] text-[#A4957D]">{props.label}</Text>
+      <Text class="text-[10px] leading-[12px] text-[#9E9890]">{props.label}</Text>
       <Text
-        class="text-[11px] leading-[14px] font-semibold text-[#EDE6D6]"
+        class="text-[11px] leading-[14px] font-semibold text-[#E8E2D8]"
         style={{ fontVariant: ["tabular-nums"] }}
       >
         {props.value}
@@ -37,9 +37,9 @@ export function LimbusTitleBar() {
         <TitleBar
           class="h-[40px] items-center shrink-0"
           style={{
-            backgroundColor: "#110E0A",
-            backgroundImage: "linear-gradient(180deg, #191410 0%, #0F0C09 100%)",
-            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+            backgroundColor: "#0E0E10",
+            backgroundImage: "linear-gradient(180deg, #18181B 0%, #0E0E10 100%)",
+            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.5)",
           }}
         >
           <View class="flex-1 flex-row items-center justify-between gap-2 pl-2.5 pr-1.5">
@@ -52,9 +52,9 @@ export function LimbusTitleBar() {
       <View
         class="h-[40px] pl-2.5 pr-2 flex-row items-center justify-between gap-2 shrink-0"
         style={{
-          backgroundColor: "#110E0A",
-          backgroundImage: "linear-gradient(180deg, #191410 0%, #0F0C09 100%)",
-          boxShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+          backgroundColor: "#0E0E10",
+          backgroundImage: "linear-gradient(180deg, #18181B 0%, #0E0E10 100%)",
+          boxShadow: "0 2px 10px rgba(0, 0, 0, 0.5)",
         }}
       >
         {p.children}
@@ -80,14 +80,14 @@ export function LimbusTitleBar() {
         />
         <View class="flex-row items-baseline gap-1.5 shrink-0">
           <Text
-            class="text-[13px] leading-[16px] font-bold text-[#EDE6D6]"
+            class="text-[13px] leading-[16px] font-bold text-[#E8E2D8]"
             style={{ letterSpacing: 1.2 }}
           >
             NEO LIMBUS
           </Text>
           <If when={dataMode() === "mock"}>
             <Text
-              class="text-[9.5px] leading-[12px] text-[#A4957D]/80"
+              class="text-[9.5px] leading-[12px] text-[#9E9890]/85"
               style={{ letterSpacing: 0.8 }}
             >
               MOCK
@@ -98,9 +98,9 @@ export function LimbusTitleBar() {
 
       {/* Right: Daily resource strip + paired Device & Theme buttons */}
       <View class="flex-row items-center gap-1.5 shrink-0">
-        <ResourcePill label="经验" value={String(todayExp())} accent="#5E849C" onPress={selectStats} />
-        <ResourcePill label="纽本" value={`${todayThread()}/3`} accent="#6B9F55" onPress={selectStats} />
-        <ResourcePill label="镜牢" value={String(todayMirror())} accent="#D4A94E" onPress={selectStats} />
+        <ResourcePill label="经验" value={String(todayExp())} accent="#5A82A6" onPress={selectStats} />
+        <ResourcePill label="纽本" value={`${todayThread()}/3`} accent="#5E9960" onPress={selectStats} />
+        <ResourcePill label="镜牢" value={String(todayMirror())} accent="#C98A32" onPress={selectStats} />
         <DeviceMenuButton />
         <ThemeMenuButton />
       </View>

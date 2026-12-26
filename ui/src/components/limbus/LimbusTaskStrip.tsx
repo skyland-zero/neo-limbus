@@ -6,7 +6,7 @@ export function LimbusTaskStrip() {
   return (
     <View
       testID="limbus-task-strip"
-      class="shrink-0 bg-[#14100C]"
+      class="shrink-0 bg-[#131316]"
     >
       <Scroll
         horizontal
@@ -25,22 +25,22 @@ export function LimbusTaskStrip() {
                 onPress={() => selectTask(task().id)}
                 class={`relative h-[26px] px-2.5 rounded-[2px] flex-row items-center gap-1.5 shrink-0 transition-colors ${
                   active()
-                    ? "bg-[#2C2113]"
-                    : "bg-transparent hover:bg-[#1F1811]"
+                    ? "bg-[#2A1818]"
+                    : "bg-transparent hover:bg-[#1E1D21]"
                 }`}
               >
                 <If when={running()}>
-                  <View class="size-1.5 rounded-full bg-[#6B9F55]" />
+                  <View class="size-1.5 rounded-full bg-[#5E9960]" />
                 </If>
                 <Text
                   class={`text-[12px] leading-[16px] ${
-                    active() ? "font-semibold text-[#F0CF7A]" : "text-[#B5A790]"
+                    active() ? "font-semibold text-[#F5EFE6]" : "text-[#A7A199]"
                   }`}
                 >
                   {task().name}
                 </Text>
                 <If when={active()}>
-                  <View class="absolute bottom-0 left-1 right-1 h-[2px] bg-[#D4A94E]" />
+                  <View class="absolute bottom-0 left-1 right-1 h-[2px] bg-[#C93832]" />
                 </If>
               </Button>
             );

@@ -20,7 +20,7 @@ function DockGlyph(props: { kind: DockGlyphKind; active: boolean }) {
     <Canvas
       style={{ width: 16, height: 16 }}
       draw={(cx: CanvasRenderingContext2D) => {
-        const tint = props.active ? "#E8C670" : "#9C8F7A";
+        const tint = props.active ? "#F5EFE6" : "#8F8A83";
         cx.strokeStyle = tint;
         cx.fillStyle = tint;
         cx.lineWidth = 1.3;
@@ -110,8 +110,8 @@ export function LimbusDock() {
       testID="limbus-dock"
       class="h-[54px] shrink-0 flex-row items-stretch"
       style={{
-        backgroundColor: "#110E0A",
-        backgroundImage: "linear-gradient(180deg, #1B1510 0%, #0C0907 100%)",
+        backgroundColor: "#0E0E10",
+        backgroundImage: "linear-gradient(180deg, #18181B 0%, #0C0C0E 100%)",
         boxShadow: "0 -4px 18px rgba(0, 0, 0, 0.55)",
       }}
     >
@@ -126,15 +126,15 @@ export function LimbusDock() {
               selected={active()}
               onPress={item().onPress}
               class={`relative flex-1 min-w-0 items-center justify-center gap-0.5 transition-colors ${
-                active() ? "bg-[#2A2013]" : "bg-transparent hover:bg-[#1D160F]"
+                active() ? "bg-[#2A1818]" : "bg-transparent hover:bg-[#1E1D21]"
               }`}
             >
               <If when={active()}>
                 <View
                   class="absolute bottom-0 left-3 right-3 h-[2px]"
                   style={{
-                    backgroundColor: "#E8C670",
-                    boxShadow: "0 0 8px rgba(232,198,112,0.7)",
+                    backgroundColor: "#C93832",
+                    boxShadow: "0 0 8px rgba(201,56,50,0.7)",
                   }}
                 />
               </If>
@@ -142,18 +142,18 @@ export function LimbusDock() {
                 <DockGlyph kind={item().glyph} active={active()} />
                 <Text
                   class={`text-[13px] leading-[16px] ${
-                    active() ? "font-bold text-[#F0CF7A]" : "font-medium text-[#C8BBA4]"
+                    active() ? "font-bold text-[#F5EFE6]" : "font-medium text-[#BDB6AC]"
                   }`}
                 >
                   {item().zh}
                 </Text>
                 <If when={runningDot()}>
-                  <View class="size-1.5 rounded-full bg-[#6B9F55]" />
+                  <View class="size-1.5 rounded-full bg-[#5E9960]" />
                 </If>
               </View>
               <Text
                 class={`text-[8.5px] leading-[10px] ${
-                  active() ? "text-[#D4A94E]" : "text-[#7A6D5A]"
+                  active() ? "text-[#DC9B97]" : "text-[#6F6B66]"
                 }`}
                 style={{ letterSpacing: 1.2 }}
               >

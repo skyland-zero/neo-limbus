@@ -13,9 +13,9 @@ export function HazardStripe(props: { height?: number; class?: string; opacity?:
         draw={(cx: CanvasRenderingContext2D, size) => {
           const w = size.width;
           const ch = size.height;
-          cx.fillStyle = "#14100B";
+          cx.fillStyle = "#121114";
           cx.fillRect(0, 0, w, ch);
-          cx.fillStyle = LIMBUS_COLORS.gold;
+          cx.fillStyle = LIMBUS_COLORS.amber;
           const step = 12;
           const stripeW = 5;
           for (let x = -ch; x < w + ch; x += step) {
@@ -34,7 +34,7 @@ export function HazardStripe(props: { height?: number; class?: string; opacity?:
 }
 
 export function CornerBrackets(props: { color?: string; size?: number }) {
-  const c = () => props.color ?? LIMBUS_COLORS.gold;
+  const c = () => props.color ?? LIMBUS_COLORS.crimsonBright;
   const s = () => props.size ?? 8;
   return (
     <View class="absolute inset-0" style={{ pointerEvents: "none" }}>
@@ -81,19 +81,19 @@ export function ClockWatermark(props: { class?: string }) {
           const r = Math.min(size.width, size.height) * 0.44;
           if (r < 20) return;
 
-          cx.strokeStyle = "rgba(212, 169, 78, 0.16)";
+          cx.strokeStyle = "rgba(232, 226, 216, 0.14)";
           cx.lineWidth = 1.2;
           cx.beginPath();
           cx.arc(cx0, cy0, r, 0, Math.PI * 2);
           cx.stroke();
 
-          cx.strokeStyle = "rgba(212, 169, 78, 0.09)";
+          cx.strokeStyle = "rgba(232, 226, 216, 0.08)";
           cx.lineWidth = 1;
           cx.beginPath();
           cx.arc(cx0, cy0, r * 0.84, 0, Math.PI * 2);
           cx.stroke();
 
-          cx.strokeStyle = "rgba(212, 169, 78, 0.2)";
+          cx.strokeStyle = "rgba(232, 226, 216, 0.18)";
           cx.lineWidth = 1.4;
           for (let i = 0; i < 12; i++) {
             const ang = (i * Math.PI) / 6;
@@ -104,7 +104,7 @@ export function ClockWatermark(props: { class?: string }) {
             cx.stroke();
           }
 
-          cx.strokeStyle = "rgba(212, 169, 78, 0.12)";
+          cx.strokeStyle = "rgba(232, 226, 216, 0.10)";
           cx.lineWidth = 1;
           cx.beginPath();
           cx.moveTo(cx0 - r * 1.12, cy0);
@@ -129,14 +129,14 @@ export function LimbusPanel(props: {
     <View
       class={`relative rounded-[2px] overflow-hidden ${props.class ?? ""}`}
       style={{
-        backgroundColor: props.translucent ? "rgba(17, 13, 10, 0.78)" : "#1B1612",
-        backgroundImage: "linear-gradient(180deg, rgba(232, 198, 112, 0.055) 0%, rgba(232, 198, 112, 0) 20px)",
-        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.5)",
+        backgroundColor: props.translucent ? "rgba(18, 18, 21, 0.80)" : "#18181B",
+        backgroundImage: "linear-gradient(180deg, rgba(232, 226, 216, 0.045) 0%, rgba(232, 226, 216, 0) 20px)",
+        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
       }}
     >
       {props.children}
       <If when={Boolean(props.brackets)}>
-        <CornerBrackets size={props.bracketSize ?? 6} color="rgba(212, 169, 78, 0.65)" />
+        <CornerBrackets size={props.bracketSize ?? 6} color="rgba(201, 56, 50, 0.65)" />
       </If>
     </View>
   );

@@ -27,7 +27,7 @@ function ThemeIconGlyph(props: { isLimbus: boolean; isDark: boolean }) {
     <Canvas
       style={{ width: 15, height: 15 }}
       draw={(cx: CanvasRenderingContext2D) => {
-        const tint = props.isLimbus ? "#E8C670" : (token("foreground") as string) || "#374151";
+        const tint = props.isLimbus ? "#E8E2D8" : (token("foreground") as string) || "#374151";
         cx.strokeStyle = tint;
         cx.fillStyle = tint;
         cx.lineWidth = 1.3;
@@ -112,10 +112,10 @@ function ThemePreviewCards() {
         accessibilityLabel="预览并切换至边狱巴士主题"
         onPress={() => applyUiTheme("limbus")}
         class={`flex-1 min-w-0 gap-1 p-1 rounded-[5px] border transition-colors ${
-          isLimbus() ? "border-[#D4A94E] bg-[#2C2012]/60" : "border-border/70 bg-muted/40 hover:border-border"
+          isLimbus() ? "border-[#B02A26] bg-[#2B1919]/75" : "border-border/70 bg-muted/40 hover:border-border"
         }`}
       >
-        <View class="relative w-full h-[54px] rounded-[2px] overflow-hidden bg-[#0D0B09]">
+        <View class="relative w-full h-[54px] rounded-[2px] overflow-hidden bg-[#0E0E10]">
           <If when={limbusBg() !== null}>
             <Image
               src={limbusBg()!}
@@ -128,29 +128,29 @@ function ThemePreviewCards() {
             class="absolute inset-0"
             style={{
               backgroundImage:
-                "linear-gradient(90deg, rgba(14,12,10,0.05) 0%, rgba(14,12,10,0.45) 58%, rgba(14,12,10,0.82) 100%)",
+                "linear-gradient(90deg, rgba(14,14,16,0.05) 0%, rgba(14,14,16,0.45) 58%, rgba(14,14,16,0.82) 100%)",
             }}
           />
           {/* Mini right floating panel */}
-          <View class="absolute top-1.5 right-1.5 bottom-3 w-[40px] rounded-[1px] bg-[#16120E]/85 p-1 justify-between">
+          <View class="absolute top-1.5 right-1.5 bottom-3 w-[40px] rounded-[1px] bg-[#161619]/88 p-1 justify-between">
             <View class="gap-0.5">
-              <View class="h-[3px] w-[22px] bg-[#D4A94E]" />
-              <View class="h-[3px] w-full bg-[#EDE6D6]/35" />
-              <View class="h-[3px] w-[26px] bg-[#EDE6D6]/20" />
+              <View class="h-[3px] w-[22px] bg-[#C93832]" />
+              <View class="h-[3px] w-full bg-[#E8E2D8]/35" />
+              <View class="h-[3px] w-[26px] bg-[#E8E2D8]/20" />
             </View>
-            <View class="h-[6px] w-full rounded-[1px] bg-[#D4A94E]" />
+            <View class="h-[6px] w-full rounded-[1px] bg-[#B02A26]" />
           </View>
           {/* Mini bottom dock */}
-          <View class="absolute left-0 right-0 bottom-0 h-[8px] bg-[#110E0A] flex-row items-center px-1.5 gap-1">
-            <View class="h-[2px] w-[12px] bg-[#E8C670]" />
-            <View class="h-[2px] w-[10px] bg-[#EDE6D6]/25" />
-            <View class="h-[2px] w-[10px] bg-[#EDE6D6]/25" />
-            <View class="h-[2px] w-[10px] bg-[#EDE6D6]/25" />
+          <View class="absolute left-0 right-0 bottom-0 h-[8px] bg-[#0E0E10] flex-row items-center px-1.5 gap-1">
+            <View class="h-[2px] w-[12px] bg-[#C93832]" />
+            <View class="h-[2px] w-[10px] bg-[#E8E2D8]/25" />
+            <View class="h-[2px] w-[10px] bg-[#E8E2D8]/25" />
+            <View class="h-[2px] w-[10px] bg-[#E8E2D8]/25" />
           </View>
         </View>
         <Text
           class={`text-[10.5px] leading-[14px] text-center ${
-            isLimbus() ? "font-semibold text-[#F0CF7A]" : "text-muted-foreground"
+            isLimbus() ? "font-semibold text-[#F5EFE6]" : "text-muted-foreground"
           }`}
         >
           边狱巴士
@@ -174,7 +174,7 @@ export function ThemeMenuButton() {
       offset={6}
       popupClass={
         isLimbus()
-          ? "w-[258px] bg-popover rounded-[2px] border border-[#3B2E20] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
+          ? "w-[258px] bg-popover rounded-[2px] border border-[#323036] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
           : "w-[258px] bg-popover rounded-[8px] border border-border shadow-xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
       }
       popupStartingClass="opacity-0 scale-95 -translate-y-1"
@@ -186,7 +186,7 @@ export function ThemeMenuButton() {
           accessibilityLabel="主题与外观"
           class={
             isLimbus()
-              ? "h-[26px] w-[26px] rounded-[2px] bg-[#241C14]/75 hover:bg-[#332719] items-center justify-center transition-colors shrink-0"
+              ? "h-[26px] w-[26px] rounded-[2px] bg-[#201F24]/80 hover:bg-[#2C2A31] items-center justify-center transition-colors shrink-0"
               : "h-[26px] w-[26px] rounded-[6px] bg-transparent hover:bg-foreground/[0.06] active:scale-95 items-center justify-center transition-all duration-150 shrink-0"
           }
         >
@@ -233,7 +233,7 @@ export function ThemeMenuButton() {
               fullWidth
               items={LIMBUS_BACKDROP_OPTIONS.map((b) => ({
                 value: b.id,
-                label: b.id === "mephi" ? "车厢" : b.id === "backdoor" ? "长廊" : "暗铜",
+                label: b.id === "mephi" ? "车厢" : b.id === "backdoor" ? "长廊" : "铁灰",
               }))}
               value={limbusBackdrop()}
               onChange={(v) => setLimbusBackdrop(v as LimbusBackdropId)}

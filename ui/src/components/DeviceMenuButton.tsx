@@ -39,7 +39,7 @@ function DeviceGlyph(props: { isEmulator: boolean; isLimbus: boolean }) {
     <Canvas
       style={{ width: 14, height: 14 }}
       draw={(cx: CanvasRenderingContext2D) => {
-        const tint = props.isLimbus ? "#CFC3AE" : (token("foreground") as string) || "#374151";
+        const tint = props.isLimbus ? "#D2CCC2" : (token("foreground") as string) || "#374151";
         cx.strokeStyle = tint;
         cx.fillStyle = tint;
         cx.lineWidth = 1.25;
@@ -112,7 +112,7 @@ export function DeviceMenuButton() {
       offset={6}
       popupClass={
         isLimbus()
-          ? "w-[310px] bg-popover rounded-[2px] border border-[#3B2E20] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
+          ? "w-[310px] bg-popover rounded-[2px] border border-[#323036] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
           : "w-[310px] bg-popover rounded-[8px] border border-border shadow-xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
       }
       popupStartingClass="opacity-0 scale-95 -translate-y-1"
@@ -124,7 +124,7 @@ export function DeviceMenuButton() {
           accessibilityLabel="设备与远程窗口"
           class={
             isLimbus()
-              ? "h-[26px] px-2 rounded-[2px] bg-[#241C14]/75 hover:bg-[#332719] flex-row items-center gap-1.5 transition-colors shrink-0"
+              ? "h-[26px] px-2 rounded-[2px] bg-[#201F24]/80 hover:bg-[#2C2A31] flex-row items-center gap-1.5 transition-colors shrink-0"
               : "h-[26px] px-2 rounded-[6px] bg-transparent hover:bg-foreground/[0.06] active:scale-[0.98] flex-row items-center gap-1.5 transition-all duration-150 shrink-0"
           }
         >
@@ -135,14 +135,14 @@ export function DeviceMenuButton() {
               style={{
                 backgroundColor: dotColor(),
                 borderWidth: 1,
-                borderColor: isLimbus() ? "#16120E" : "#FFFFFF",
+                borderColor: isLimbus() ? "#18181B" : "#FFFFFF",
               }}
             />
           </View>
           <Text
             class={
               isLimbus()
-                ? "text-[11px] leading-[14px] font-medium text-[#EDE6D6]"
+                ? "text-[11px] leading-[14px] font-medium text-[#E8E2D8]"
                 : "text-[11.5px] leading-[15px] font-medium text-foreground"
             }
             style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}

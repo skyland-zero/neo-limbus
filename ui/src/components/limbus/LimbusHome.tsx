@@ -91,7 +91,7 @@ export function LimbusHome() {
   };
 
   return (
-    <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-[#0E0C0A]">
+    <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-[#0E0E10]">
       {/* Layer 1: Mephistopheles bus interior / backdoor corridor */}
       <If when={backdropImg() !== null}>
         <Image
@@ -140,10 +140,10 @@ export function LimbusHome() {
         {/* Left/center window showcase area + bottom nameplate */}
         <View class="flex-1 min-w-0 justify-between">
           {/* Top-left floating route / reset label (no box border) */}
-          <View class="flex-row items-center gap-1.5 self-start px-2 py-0.5 rounded-[2px] bg-[#0E0B08]/55">
-            <View class="size-1.5 rounded-full bg-[#D4A94E]" />
+          <View class="flex-row items-center gap-1.5 self-start px-2 py-0.5 rounded-[2px] bg-[#0E0E10]/55">
+            <View class="size-1.5 rounded-full bg-[#C93832]" />
             <Text
-              class="text-[9.5px] leading-[12px] text-[#E8C670]"
+              class="text-[9.5px] leading-[12px] text-[#E8E2D8]/90"
               style={{ letterSpacing: 1.4 }}
             >
               MEPHISTOPHELES · 05:00 RESET
@@ -154,7 +154,7 @@ export function LimbusHome() {
           <View class="gap-1.5 items-start">
             <LimbusPanel translucent class="px-2.5 py-2 flex-row items-center gap-2.5 self-start">
               <If when={sc().kind !== "custom"}>
-                <View class="w-[38px] h-[38px] rounded-[2px] overflow-hidden shrink-0 bg-[#120E0A]">
+                <View class="w-[38px] h-[38px] rounded-[2px] overflow-hidden shrink-0 bg-[#121215]">
                   <SafeImage
                     src={identityImageUrl(sc().id)}
                     label={sc().label}
@@ -165,13 +165,13 @@ export function LimbusHome() {
               </If>
               <View class="min-w-0 max-w-[190px] gap-0.5">
                 <Text
-                  class="text-[12.5px] leading-[16px] font-bold text-[#EDE6D6]"
+                  class="text-[12.5px] leading-[16px] font-bold text-[#F0EAE0]"
                   style={{ numberOfLines: 1 }}
                 >
                   {sc().label}
                 </Text>
                 <Text
-                  class="text-[10.5px] leading-[13px] text-[#C8A152]"
+                  class="text-[10.5px] leading-[13px] text-[#D89C98]"
                   style={{ numberOfLines: 1 }}
                 >
                   {sc().subLabel}
@@ -186,9 +186,9 @@ export function LimbusHome() {
                   accessibilityLabel="切换同步前或同步后卡面"
                   disabled={sc().isBaseIdentity}
                   onPress={toggleShowcaseVariant}
-                  class="h-[26px] px-2.5 rounded-[2px] bg-[#16120E]/82 hover:bg-[#241C14] disabled:opacity-45 items-center justify-center shrink-0 transition-colors"
+                  class="h-[26px] px-2.5 rounded-[2px] bg-[#161619]/84 hover:bg-[#26252A] disabled:opacity-45 items-center justify-center shrink-0 transition-colors"
                 >
-                  <Text class="text-[11px] leading-[14px] text-[#EDE6D6]" style={{ numberOfLines: 1 }}>
+                  <Text class="text-[11px] leading-[14px] text-[#E8E2D8]" style={{ numberOfLines: 1 }}>
                     {sc().isBaseIdentity
                       ? "仅初始卡面"
                       : sc().variant === "gacksung"
@@ -201,10 +201,10 @@ export function LimbusHome() {
                 testID="home-open-showcase-picker-btn"
                 accessibilityLabel="更换看板"
                 onPress={() => showcasePickerOpen.set(true)}
-                class="h-[26px] px-2.5 rounded-[2px] bg-[#2C2012]/90 hover:bg-[#3B2B18] items-center justify-center shrink-0 transition-colors"
-                style={{ boxShadow: "0 2px 10px rgba(0,0,0,0.4)" }}
+                class="h-[26px] px-2.5 rounded-[2px] bg-[#2D1A1A]/90 hover:bg-[#3B2121] items-center justify-center shrink-0 transition-colors"
+                style={{ boxShadow: "0 2px 10px rgba(0,0,0,0.45)" }}
               >
-                <Text class="text-[11px] leading-[14px] font-semibold text-[#F0CF7A]" style={{ numberOfLines: 1 }}>
+                <Text class="text-[11px] leading-[14px] font-semibold text-[#F5EFE6]" style={{ numberOfLines: 1 }}>
                   更换看板
                 </Text>
               </Button>
@@ -212,9 +212,9 @@ export function LimbusHome() {
                 <Button
                   accessibilityLabel="切换下一张收藏看板"
                   onPress={cycleShowcaseFavorite}
-                  class="h-[26px] px-2 rounded-[2px] bg-[#16120E]/82 hover:bg-[#241C14] items-center justify-center shrink-0"
+                  class="h-[26px] px-2 rounded-[2px] bg-[#161619]/84 hover:bg-[#26252A] items-center justify-center shrink-0"
                 >
-                  <Text class="text-[11px] leading-[14px] text-[#EDE6D6]">⟳</Text>
+                  <Text class="text-[11px] leading-[14px] text-[#E8E2D8]">⟳</Text>
                 </Button>
               </If>
             </View>
@@ -230,10 +230,10 @@ export function LimbusHome() {
                 testID="home-expand-panel-btn"
                 accessibilityLabel="展开执勤面板"
                 onPress={toggleLimbusHomePanel}
-                class="h-[32px] px-3 rounded-[2px] bg-[#16120E]/82 hover:bg-[#261E15] items-center justify-center shrink-0 transition-colors"
-                style={{ boxShadow: "0 4px 14px rgba(0,0,0,0.45)" }}
+                class="h-[32px] px-3 rounded-[2px] bg-[#161619]/84 hover:bg-[#26252A] items-center justify-center shrink-0 transition-colors"
+                style={{ boxShadow: "0 4px 14px rgba(0,0,0,0.5)" }}
               >
-                <Text class="text-[12px] leading-[16px] text-[#E8C670]" style={{ numberOfLines: 1 }}>
+                <Text class="text-[12px] leading-[16px] text-[#E8E2D8]" style={{ numberOfLines: 1 }}>
                   {`‹ 执勤面板 (${enabledCount()})`}
                 </Text>
               </Button>
@@ -246,12 +246,12 @@ export function LimbusHome() {
                     onPress={startQueue}
                     class="h-[32px] px-3.5 rounded-[2px] items-center justify-center shrink-0 transition-all active:scale-[0.985]"
                     style={{
-                      backgroundColor: "#C89B3C",
-                      backgroundImage: "linear-gradient(180deg, #E2B857 0%, #B48428 100%)",
-                      boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
+                      backgroundColor: "#B02A26",
+                      backgroundImage: "linear-gradient(180deg, #C2342E 0%, #91201C 100%)",
+                      boxShadow: "0 4px 14px rgba(0,0,0,0.5)",
                     }}
                   >
-                    <Text class="text-[12px] leading-[16px] font-bold text-[#140E08]" style={{ numberOfLines: 1 }}>
+                    <Text class="text-[12px] leading-[16px] font-bold text-[#F5EFE6]" style={{ numberOfLines: 1 }}>
                       ▶ 出发
                     </Text>
                   </Button>
@@ -260,9 +260,9 @@ export function LimbusHome() {
                 <Button
                   accessibilityLabel="停止当前任务"
                   onPress={() => stopTask()}
-                  class="h-[32px] px-3.5 rounded-[2px] bg-[#B92626] hover:bg-[#CC2E2E] items-center justify-center shrink-0"
+                  class="h-[32px] px-3.5 rounded-[2px] bg-[#1C1B20] border border-[#C93832] hover:bg-[#2B1919] items-center justify-center shrink-0"
                 >
-                  <Text class="text-[12px] leading-[16px] font-bold text-white">■ 停止</Text>
+                  <Text class="text-[12px] leading-[16px] font-bold text-[#F08A86]">■ 停止</Text>
                 </Button>
               </If>
             </View>
@@ -276,24 +276,24 @@ export function LimbusHome() {
                 <View class="flex-row items-center gap-2 min-w-0">
                   <View
                     class={`w-[3px] h-[14px] shrink-0 ${
-                      taskStatus().running ? "bg-[#6B9F55]" : "bg-[#D4A94E]"
+                      taskStatus().running ? "bg-[#5E9960]" : "bg-[#C93832]"
                     }`}
                   />
-                  <Text class="text-[13px] leading-[17px] font-bold text-[#EDE6D6]" style={{ numberOfLines: 1 }}>
+                  <Text class="text-[13px] leading-[17px] font-bold text-[#F0EAE0]" style={{ numberOfLines: 1 }}>
                     {taskStatus().running ? taskStatus().taskName : nextTeam()?.name ?? "今日执勤简报"}
                   </Text>
                 </View>
                 <View class="flex-row items-center gap-1.5 shrink-0">
                   <Button onPress={selectStats} class="px-1 hover:opacity-80 shrink-0">
-                    <Text class="text-[11px] text-[#E8C670]">档案 ›</Text>
+                    <Text class="text-[11px] text-[#DDA6A2]">档案 ›</Text>
                   </Button>
                   <Button
                     testID="home-collapse-panel-btn"
                     accessibilityLabel="收起执勤面板"
                     onPress={toggleLimbusHomePanel}
-                    class="h-[20px] px-1.5 rounded-[2px] bg-[#261E16]/80 hover:bg-[#352A1D] items-center justify-center shrink-0 transition-colors"
+                    class="h-[20px] px-1.5 rounded-[2px] bg-[#252429]/85 hover:bg-[#333238] items-center justify-center shrink-0 transition-colors"
                   >
-                    <Text class="text-[10.5px] leading-[12px] text-[#CFC3AE]" style={{ numberOfLines: 1 }}>
+                    <Text class="text-[10.5px] leading-[12px] text-[#CFC9C0]" style={{ numberOfLines: 1 }}>
                       收起 ›
                     </Text>
                   </Button>
@@ -301,12 +301,12 @@ export function LimbusHome() {
               </View>
 
               <View class="flex-row items-stretch gap-2">
-                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
-                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">
+                <View class="flex-1 rounded-[2px] bg-[#101013]/65 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#9E9890]">
                     {taskStatus().running ? "当前楼层" : "今日镜牢"}
                   </Text>
                   <Text
-                    class="text-[16px] leading-[21px] font-bold text-[#F0CF7A]"
+                    class="text-[16px] leading-[21px] font-bold text-[#F5EFE6]"
                     style={{ fontVariant: ["tabular-nums"] }}
                   >
                     {taskStatus().running
@@ -314,19 +314,19 @@ export function LimbusHome() {
                       : `${todayMirror()} 次`}
                   </Text>
                 </View>
-                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
-                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">本周 / XP</Text>
+                <View class="flex-1 rounded-[2px] bg-[#101013]/65 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#9E9890]">本周 / XP</Text>
                   <Text
-                    class="text-[16px] leading-[21px] font-bold text-[#EDE6D6]"
+                    class="text-[16px] leading-[21px] font-bold text-[#E8E2D8]"
                     style={{ fontVariant: ["tabular-nums"] }}
                   >
                     {`${weekMirror()} · ${todayCoins()}`}
                   </Text>
                 </View>
-                <View class="flex-1 rounded-[2px] bg-[#0F0C09]/60 px-2.5 py-1.5">
-                  <Text class="text-[9.5px] leading-[12px] text-[#A4957D]">通关率</Text>
+                <View class="flex-1 rounded-[2px] bg-[#101013]/65 px-2.5 py-1.5">
+                  <Text class="text-[9.5px] leading-[12px] text-[#9E9890]">通关率</Text>
                   <Text
-                    class="text-[16px] leading-[21px] font-bold text-[#9BD07F]"
+                    class="text-[16px] leading-[21px] font-bold text-[#8AC28C]"
                     style={{ fontVariant: ["tabular-nums"] }}
                   >
                     {`${overallPassRate()}%`}
@@ -337,14 +337,14 @@ export function LimbusHome() {
               <If when={lastMirror() !== null}>
                 <View class="gap-1">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[10.5px] text-[#A4957D]" style={{ fontVariant: ["tabular-nums"] }}>
+                    <Text class="text-[10.5px] text-[#9E9890]" style={{ fontVariant: ["tabular-nums"] }}>
                       {`上次 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`}
                     </Text>
-                    <Text class="text-[10.5px] text-[#A4957D]" style={{ fontVariant: ["tabular-nums"] }}>
+                    <Text class="text-[10.5px] text-[#9E9890]" style={{ fontVariant: ["tabular-nums"] }}>
                       {`商店 ${formatElapsed(lastMirror()!.shopSeconds)}`}
                     </Text>
                   </View>
-                  <View class="w-full h-1.5 rounded-[1px] overflow-hidden flex-row bg-[#261F18]">
+                  <View class="w-full h-1.5 rounded-[1px] overflow-hidden flex-row bg-[#242327]">
                     <Each of={MINI_PHASES} key={(p) => p.key}>
                       {(phase) => {
                         const pct = () =>
@@ -364,7 +364,7 @@ export function LimbusHome() {
             {/* Queue Panel (tonal bands, no heavy horizontal hairlines) */}
             <LimbusPanel translucent class="overflow-hidden">
               <View class="px-3 pt-2.5 pb-1.5 flex-row items-center justify-between gap-2">
-                <Text class="text-[12px] font-semibold text-[#E8D8B8]">
+                <Text class="text-[12px] font-semibold text-[#E8E2D8]">
                   {`执勤队列（${enabledCount()}/${queueTasks().length}）`}
                 </Text>
                 <View class="flex-row items-center gap-1">
@@ -381,7 +381,7 @@ export function LimbusHome() {
                       <View
                         class={`flex-row items-center justify-between gap-2.5 px-2 py-1.5 rounded-[2px] ${
                           isActive()
-                            ? "bg-[#382A16]/85"
+                            ? "bg-[#321C1C]/85"
                             : idx() % 2 === 1
                               ? "bg-[#FFFFFF]/[0.025]"
                               : "bg-transparent"
@@ -400,19 +400,19 @@ export function LimbusHome() {
                         >
                           <View class="flex-1 min-w-0">
                             <Text
-                              class="text-[12.5px] leading-[16px] font-medium text-[#EDE6D6]"
+                              class="text-[12.5px] leading-[16px] font-medium text-[#E8E2D8]"
                               style={{ numberOfLines: 1 }}
                             >
                               {task().name}
                             </Text>
                             <Text
-                              class="text-[10.5px] leading-[14px] text-[#A4957D]"
+                              class="text-[10.5px] leading-[14px] text-[#9E9890]"
                               style={{ numberOfLines: 1 }}
                             >
                               {taskSummaryLine(task())}
                             </Text>
                           </View>
-                          <Text class="text-[11px] text-[#C8A152] shrink-0">配置 ›</Text>
+                          <Text class="text-[11px] text-[#B8B1A7] shrink-0">配置 ›</Text>
                         </Button>
                       </View>
                     );
@@ -420,8 +420,8 @@ export function LimbusHome() {
                 </Each>
               </View>
 
-              <View class="px-3 py-2 flex-row items-center justify-between gap-2 bg-[#0E0B08]/55">
-                <Text class="text-[11px] text-[#A4957D] flex-1" style={{ numberOfLines: 1 }}>
+              <View class="px-3 py-2 flex-row items-center justify-between gap-2 bg-[#0E0E10]/55">
+                <Text class="text-[11px] text-[#9E9890] flex-1" style={{ numberOfLines: 1 }}>
                   {`完成后：${afterCompletionSummary()}`}
                 </Text>
                 <ActionButton
@@ -435,11 +435,11 @@ export function LimbusHome() {
             </LimbusPanel>
           </Scroll>
 
-          {/* Primary dispatch CTA strip (clean bold brass button + understated hazard accent) */}
+          {/* Primary dispatch CTA strip (Limbus crimson button + understated caution stripe) */}
           <View
             class="rounded-[2px] overflow-hidden shrink-0"
             style={{
-              backgroundColor: "rgba(17, 13, 10, 0.85)",
+              backgroundColor: "rgba(18, 18, 21, 0.88)",
               boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
             }}
           >
@@ -448,9 +448,9 @@ export function LimbusHome() {
               <Button
                 accessibilityLabel="打开远程窗口"
                 onPress={openViewer}
-                class="h-[34px] px-3 rounded-[2px] bg-[#261E16] hover:bg-[#33281C] items-center justify-center shrink-0 transition-colors"
+                class="h-[34px] px-3 rounded-[2px] bg-[#252429] hover:bg-[#323037] items-center justify-center shrink-0 transition-colors"
               >
-                <Text class="text-[12.5px] leading-[16px] text-[#EDE6D6]">远程窗口</Text>
+                <Text class="text-[12.5px] leading-[16px] text-[#E8E2D8]">远程窗口</Text>
               </Button>
               <If
                 when={taskStatus().running}
@@ -461,12 +461,12 @@ export function LimbusHome() {
                     onPress={startQueue}
                     class="flex-1 h-[34px] rounded-[2px] items-center justify-center transition-all active:scale-[0.985]"
                     style={{
-                      backgroundColor: "#C89B3C",
-                      backgroundImage: "linear-gradient(180deg, #E2B857 0%, #B48428 100%)",
+                      backgroundColor: "#B02A26",
+                      backgroundImage: "linear-gradient(180deg, #C2342E 0%, #91201C 100%)",
                     }}
                   >
                     <Text
-                      class="text-[13px] leading-[16px] font-bold text-[#140E08]"
+                      class="text-[13px] leading-[16px] font-bold text-[#F7F1E8]"
                       style={{ letterSpacing: 1 }}
                     >
                       {`▶ 出发（${enabledCount()}）`}
@@ -477,9 +477,9 @@ export function LimbusHome() {
                 <Button
                   accessibilityLabel="停止当前任务"
                   onPress={() => stopTask()}
-                  class="flex-1 h-[34px] rounded-[2px] bg-[#B92626] hover:bg-[#CC2E2E] items-center justify-center transition-all active:scale-[0.985]"
+                  class="flex-1 h-[34px] rounded-[2px] bg-[#1C1B20] border border-[#C93832] hover:bg-[#2B1919] items-center justify-center transition-all active:scale-[0.985]"
                 >
-                  <Text class="text-[13px] leading-[16px] font-bold text-white" style={{ letterSpacing: 1 }}>
+                  <Text class="text-[13px] leading-[16px] font-bold text-[#F08A86]" style={{ letterSpacing: 1 }}>
                     ■ 停止任务
                   </Text>
                 </Button>
