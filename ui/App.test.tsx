@@ -19,16 +19,16 @@ import { decodeTeamCode, encodeTeamCode } from "./src/teamCode";
 const DESKTOP = { width: 740, height: 615, platform: "windows" as const };
 const WIDE = { width: 1120, height: 720, platform: "windows" as const };
 
-test("renders the Neo Limbus shell and mock home overview", async () => {
+test("renders the Neo Limbus shell in default Limbus theme", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  expect(app.texts()).toContain("Neo Limbus");
+  expect(app.texts()).toContain("NEO LIMBUS");
   expect(app.texts()).toContain("PC");
-  expect(app.texts()).toContain("今日与本周概览");
+  expect(app.texts()).toContain("MEPHISTOPHELES · 05:00 RESET");
 });
 
 test("switches between task config and monitor tabs in default 740x615 window", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:pin-task-item-mirror_dungeon");
+  await app.press("id:dock-drive-btn");
   await app.waitFor("任务配置");
   await app.waitFor("运行监控");
   await app.waitFor("轮次");
@@ -39,7 +39,7 @@ test("switches between task config and monitor tabs in default 740x615 window", 
 
 test("shows three-column split when window is wide (>= 960px)", async () => {
   const app = await open("./App.tsx", WIDE);
-  await app.press("id:pin-task-item-mirror_dungeon");
+  await app.press("id:dock-drive-btn");
   await app.waitFor("轮次");
   await app.waitFor("运行日志");
   expect(app.texts()).not.toContain("任务配置");
@@ -47,7 +47,7 @@ test("shows three-column split when window is wide (>= 960px)", async () => {
 
 test("navigates to teams, opens 4-tab inline editor, rotation, daily mapping, theme packs, stats, and settings", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:nav-teams-btn");
+  await app.press("id:dock-teams-btn");
   await app.waitFor("队伍编成");
   await app.waitFor("镜牢轮换");
   await app.waitFor("日常映射");
@@ -67,15 +67,15 @@ test("navigates to teams, opens 4-tab inline editor, rotation, daily mapping, th
   await app.press("日常映射");
   await app.waitFor("日常本按属性 / 星期配队");
 
-  await app.press("id:nav-packs-btn");
+  await app.press("id:dock-packs-btn");
   await app.waitFor("总权重");
   await app.waitFor("震荡回响");
 
-  await app.press("id:nav-stats-btn");
+  await app.press("id:dock-stats-btn");
   await app.waitFor("通关率");
   await app.waitFor("每日统计");
 
-  await app.press("id:nav-settings-btn");
+  await app.press("id:dock-settings-btn");
   await app.waitFor("运行环境与设备");
   await app.waitFor("PC 子会话");
   await app.waitFor("MuMu 模拟器");
@@ -84,7 +84,7 @@ test("navigates to teams, opens 4-tab inline editor, rotation, daily mapping, th
 
 test("starts mock task and shows global status bar outside monitor view", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:pin-task-item-mirror_dungeon");
+  await app.press("id:dock-drive-btn");
   await app.waitFor("任务配置");
   await app.press("id:task-start-btn");
   await app.waitFor("停止");
@@ -102,7 +102,7 @@ test("opens after-completion dialog cleanly from home", async () => {
 
 test("shows humanizer controls in system settings and rerolls persona", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:nav-settings-btn");
+  await app.press("id:dock-settings-btn");
   await app.waitFor("运行环境与设备");
   await app.press("系统与防护");
   await app.waitFor("拟人化输入");
@@ -125,7 +125,7 @@ test("shows humanizer controls in system settings and rerolls persona", async ()
 
 test("shows in-app update panel in settings", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:nav-settings-btn");
+  await app.press("id:dock-settings-btn");
   await app.press("更新与源配置");
   await app.waitFor("关于与更新");
   await app.waitFor("应用内更新");
@@ -134,7 +134,7 @@ test("shows in-app update panel in settings", async () => {
 
 test("switches between PC child session and MuMu emulator in settings", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:nav-settings-btn");
+  await app.press("id:dock-settings-btn");
   await app.waitFor("运行环境与设备");
   await app.press("MuMu 模拟器");
   await app.waitFor("模拟器实例");
@@ -145,7 +145,7 @@ test("switches between PC child session and MuMu emulator in settings", async ()
 
 test("renders 6x2 sinner formation editor inline, picks identity and ego, and validates strategy", async () => {
   const app = await open("./App.tsx", WIDE);
-  await app.press("id:nav-teams-btn");
+  await app.press("id:dock-teams-btn");
   await app.waitFor("蜘蛛巢全家桶（普牢）");
   await app.waitFor("游戏内 6×2 编队面板");
   await app.waitFor("蜘蛛巢之刃");
@@ -179,7 +179,7 @@ test("renders 6x2 sinner formation editor inline, picks identity and ego, and va
 
 test("opens real built-in presets dialog and applies spiderweb exp preset", async () => {
   const app = await open("./App.tsx", WIDE);
-  await app.press("id:nav-teams-btn");
+  await app.press("id:dock-teams-btn");
   await app.press("日常映射");
   await app.waitFor("日常本按属性 / 星期配队");
   await app.waitFor("经验采光（按属性）");
@@ -196,7 +196,7 @@ test("opens real built-in presets dialog and applies spiderweb exp preset", asyn
 
 test("applies full 9-dimension preset, switches route/opening tabs, checks 15F ignoreShop, and runs JSON export/import", async () => {
   const app = await open("./App.tsx", WIDE);
-  await app.press("id:nav-teams-btn");
+  await app.press("id:dock-teams-btn");
   await app.press("id:preset-new-btn");
   await app.waitFor("从内置预设新建（共 17 套）");
   await app.press("id:preset-card-hos_ryoshu_solo_hard");
@@ -261,7 +261,7 @@ test("supports custom FIFO rotation ordering independent of team number and dete
 
 test("switches stats views (runs/days/teams), opens run detail dialog, and confirms clear", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:nav-stats-btn");
+  await app.press("id:dock-stats-btn");
   await app.waitFor("通关率");
   await app.waitFor("均值 / P50");
   await app.waitFor("1–5 层平均耗时（含商店）");
@@ -375,12 +375,8 @@ test("validates all 17 presets, 14 routes, embedded team codes, strategies, and 
   ).toBe(false);
 });
 
-test("switches to Limbus theme, navigates bottom dock, toggles showcase variant, and opens picker", async () => {
+test("defaults to Limbus theme, toggles panel/variant/picker, and switches cleanly to Fluent", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.press("id:theme-menu-trigger");
-  await app.waitFor("界面主题");
-  await app.waitFor("明暗模式");
-  await app.press("边狱巴士");
   await app.waitFor("MEPHISTOPHELES · 05:00 RESET");
   await app.waitFor("更换看板");
   await app.waitFor("车窗");

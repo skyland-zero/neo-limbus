@@ -445,11 +445,11 @@ export function SafeImage(props: {
   );
 }
 
-export function ToastHost() {
+export function ToastHost(props: { class?: string }) {
   return (
     <If when={toasts().length > 0}>
       <View
-        class="absolute right-3 bottom-11 gap-1.5 items-end"
+        class={`absolute right-3 gap-1.5 items-end ${props.class ?? "bottom-11"}`}
         style={{ pointerEvents: "box-none" }}
       >
         <Each of={toasts()} key={(item) => item.id}>

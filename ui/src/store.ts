@@ -94,7 +94,7 @@ export const sidebarWidth = signal(168);
 export const monitorWidth = signal(310);
 export const collapsedGroups = signal<Record<string, boolean>>({});
 export const colorSchemePref = signal<ColorSchemePref>("light");
-export const uiTheme = signal<UiThemeId>("fluent");
+export const uiTheme = signal<UiThemeId>("limbus");
 export const limbusBackdrop = signal<LimbusBackdropId>("mephi");
 export const limbusHomePanelCollapsed = signal<boolean>(false);
 export const showcaseMode = signal<ShowcaseMode>("leader");
@@ -210,6 +210,7 @@ function hydrateUiPrefsObject(raw: Record<string, unknown>): void {
 export async function initUiPrefs(): Promise<void> {
   if (uiPrefsLoaded) return;
   uiPrefsLoaded = true;
+  applyUiTheme(uiTheme(), false);
   try {
     const text = await Storage.getItem(UI_PREFS_STORAGE_KEY);
     if (text) {

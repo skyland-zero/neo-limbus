@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "build": 1,
   "icon": "../assets/branding/app_icon_1024.png",
-  "appearance": "light",
+  "appearance": "dark",
   "theme": {
     "cssVars": {
       "theme": {

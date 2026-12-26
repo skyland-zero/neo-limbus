@@ -83,7 +83,7 @@ export function MonitorPane(props: {
       <View class="flex-1 min-h-0 p-3 gap-2.5 flex-col">
         {/* 16:9 WGC preview card */}
         <View class={`${GROUP_CARD_CLASS} p-2 gap-2 shrink-0`}>
-          <View class="w-full aspect-video rounded-[6px] overflow-hidden bg-[#020617] border border-border/80">
+          <View class="w-full max-h-[240px] aspect-video rounded-[6px] overflow-hidden bg-[#020617] border border-border/80">
             <If when={dataMode() === "real"}>
               <Preview
                 ref={(node) => bindPreviewRef(node)}
@@ -96,7 +96,7 @@ export function MonitorPane(props: {
             </If>
 
             <If when={dataMode() === "mock" || !isConnected()}>
-              <View class="absolute inset-0 bg-[#EEF1F5] dark:bg-[#14171C] items-center justify-center gap-1.5 px-4">
+              <View class="absolute inset-0 bg-muted items-center justify-center gap-1.5 px-4">
                 <Text
                   class="text-[13px] leading-[18px] font-medium text-foreground text-center"
                   style={{ fontVariant: ["tabular-nums"] }}

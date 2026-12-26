@@ -336,7 +336,7 @@ function WorkbenchShell() {
         <ExitDialog />
         <AfterCompletionDialog />
         <LogDetailsDialog />
-        <ToastHost />
+        <ToastHost class="bottom-[102px]" />
       </View>
     </If>
   );
@@ -356,7 +356,7 @@ function Root() {
         id="main"
         title="Neo Limbus"
         titleBar={{ style: "hidden", height: 36 }}
-        backdrop="sidebar"
+        backdrop={uiTheme() === "limbus" ? "none" : "sidebar"}
         defaultSize={{ width: 740, height: 615 }}
         defaultPosition="center"
         minSize={{ width: 520, height: 460 }}
