@@ -8,6 +8,7 @@ const api = @import("../protocol/api.zig");
 const config = @import("config.zig");
 const manifest_mod = @import("manifest.zig");
 const pkg = @import("package.zig");
+const patch_mod = @import("patch.zig");
 
 pub const State = enum {
     idle,
@@ -20,11 +21,11 @@ pub const State = enum {
     err,
 };
 
-const Asset = struct {
+const CandidateAsset = struct {
+    kind: manifest_mod.UpdateKind,
     url: []u8,
     size: u64,
     sha256: [32]u8,
-    is_delta: bool,
 };
 
 pub const Service = struct {
@@ -43,7 +44,9 @@ pub const Service = struct {
     available_version: []u8 = &.{},
     available_build: u64 = 0,
     notes: []u8 = &.{},
-    asset: ?Asset = null,
+    candidates: std.ArrayList(CandidateAsset) = .empty,
+    active_candidate_idx: usize = 0,
+    full_size: u64 = 0,
     last_update_ok: bool = true,
     last_update_version: []u8 = &.{},
     last_update_error: []u8 = &.{},
@@ -142,10 +145,29 @@ pub const Service = struct {
     }
 
     fn clearAssetLocked(self: *Service) void {
-        if (self.asset) |a| {
-            self.allocator.free(a.url);
-            self.asset = null;
+        for (self.candidates.items) |c| {
+            self.allocator.free(c.url);
         }
+        self.candidates.clearRetainingCapacity();
+        self.active_candidate_idx = 0;
+        self.full_size = 0;
+    }
+
+    fn activeAssetLocked(self: *const Service) ?CandidateAsset {
+        if (self.active_candidate_idx >= self.candidates.items.len) return null;
+        return self.candidates.items[self.active_candidate_idx];
+    }
+
+    fn pushCandidateLocked(self: *Service, kind: manifest_mod.UpdateKind, raw_asset: manifest_mod.Asset) !void {
+        const abs_url = manifest_mod.resolveAssetUrl(self.allocator, self.manifest_url, raw_asset.url) catch return error.OutOfMemory;
+        errdefer self.allocator.free(abs_url);
+        if (!config.isAllowedFeedUrl(abs_url)) return error.InvalidAssetUrl;
+        try self.candidates.append(self.allocator, .{
+            .kind = kind,
+            .url = abs_url,
+            .size = raw_asset.size,
+            .sha256 = raw_asset.sha256,
+        });
     }
 
     fn fetchBytes(self: *Service, url: []const u8, limit: usize) ![]u8 {
@@ -199,20 +221,36 @@ pub const Service = struct {
             self.setOwned(&self.notes, "");
             return;
         }
-        const is_delta = m.isDelta(self.current_version);
-        const chosen = m.assetFor(self.current_version);
-        const abs_url = manifest_mod.resolveAssetUrl(self.allocator, self.manifest_url, chosen.url) catch return error.OutOfMemory;
-        if (!config.isAllowedFeedUrl(abs_url)) {
-            self.allocator.free(abs_url);
-            return error.InvalidAssetUrl;
-        }
         self.clearAssetLocked();
-        self.asset = .{ .url = abs_url, .size = chosen.size, .sha256 = chosen.sha256, .is_delta = is_delta };
+        errdefer self.clearAssetLocked();
+
+        // If the previous apply attempt failed for this exact target version, skip incremental
+        // tiers and go straight to the full package so we never get stuck in a retry loop.
+        const force_full = !self.last_update_ok and
+            self.last_update_version.len > 0 and
+            std.mem.eql(u8, self.last_update_version, m.version);
+        const max_tier: manifest_mod.UpdateKind = if (force_full) .full else .patch;
+
+        const best = m.selectBest(self.current_version, max_tier);
+        try self.pushCandidateLocked(best.kind, best.asset);
+        // Build monotonic fallback chain: patch -> delta (if smaller than full) -> full.
+        if (best.kind == .patch) {
+            const d_sel = m.selectBest(self.current_version, .delta);
+            if (d_sel.kind == .delta) {
+                self.pushCandidateLocked(.delta, d_sel.asset) catch {};
+            }
+        }
+        if (best.kind != .full) {
+            try self.pushCandidateLocked(.full, m.full);
+        }
+
+        self.full_size = m.full.size;
+        self.active_candidate_idx = 0;
         self.setOwned(&self.available_version, m.version);
         self.available_build = m.build;
         self.setOwned(&self.notes, m.notes);
         self.progress_received.store(0, .release);
-        self.progress_total.store(chosen.size, .release);
+        self.progress_total.store(best.asset.size, .release);
         self.state = .available;
     }
 
@@ -222,7 +260,11 @@ pub const Service = struct {
             self.mutex.unlock(self.io);
             return error.Busy;
         }
-        if (self.asset == null or (self.state != .available and self.state != .err)) {
+        const cur = self.activeAssetLocked() orelse {
+            self.mutex.unlock(self.io);
+            return error.NoUpdate;
+        };
+        if (self.state != .available and self.state != .err) {
             self.mutex.unlock(self.io);
             return error.NoUpdate;
         }
@@ -230,7 +272,7 @@ pub const Service = struct {
         self.setOwned(&self.error_msg, "");
         self.cancel_flag.store(false, .release);
         self.progress_received.store(0, .release);
-        self.progress_total.store(self.asset.?.size, .release);
+        self.progress_total.store(cur.size, .release);
         self.mutex.unlock(self.io);
 
         const th = std.Thread.spawn(.{ .stack_size = 1024 * 1024 }, downloadWorker, .{self}) catch {
@@ -244,9 +286,10 @@ pub const Service = struct {
         self.cancel_flag.store(true, .release);
     }
 
-    fn cachePaths(self: *Service, version: []const u8, is_delta: bool) !struct { cache_dir: []u8, final: []u8, part: []u8, stage: []u8 } {
+    fn cachePaths(self: *Service, version: []const u8, kind: manifest_mod.UpdateKind) !struct { cache_dir: []u8, final: []u8, part: []u8, stage: []u8 } {
         const cache_dir = try std.fs.path.join(self.allocator, &.{ self.root_dir, "updates", "cache" });
-        const fname = try std.fmt.allocPrint(self.allocator, "{s}-{s}.nfpkg", .{ version, if (is_delta) "delta" else "full" });
+        const ext = if (kind == .patch) "nfpch" else "nfpkg";
+        const fname = try std.fmt.allocPrint(self.allocator, "{s}-{s}.{s}", .{ version, kind.label(), ext });
         defer self.allocator.free(fname);
         const final = try std.fs.path.join(self.allocator, &.{ cache_dir, fname });
         const part = try std.fmt.allocPrint(self.allocator, "{s}.part", .{final});
@@ -257,11 +300,12 @@ pub const Service = struct {
     pub fn apply(self: *Service) !void {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
-        if (self.state != .ready or self.asset == null) return error.NotReady;
+        const active = self.activeAssetLocked() orelse return error.NotReady;
+        if (self.state != .ready) return error.NotReady;
         if (!self.can_update) return error.UpdateUnavailable;
         const version = self.available_version;
         const build = self.available_build;
-        const is_delta = self.asset.?.is_delta;
+        const plan_mode = if (active.kind == .full) "full" else "delta";
         const stage = std.fs.path.join(self.allocator, &.{ self.root_dir, "updates", "stage", version }) catch return error.OutOfMemory;
         defer self.allocator.free(stage);
         std.Io.Dir.cwd().access(self.io, stage, .{}) catch return error.NotReady;
@@ -278,7 +322,7 @@ pub const Service = struct {
                 .build = build,
                 .install_root = self.root_dir,
                 .stage_dir = stage,
-                .mode = if (is_delta) "delta" else "full",
+                .mode = plan_mode,
                 .remove_list = &[_][]const u8{},
                 .relaunch = "Neo Limbus.exe",
             }, .{}, &aw.writer) catch return error.OutOfMemory;
@@ -322,6 +366,7 @@ pub const Service = struct {
     pub fn statusJson(self: *Service, allocator: std.mem.Allocator) ![]u8 {
         self.mutex.lockUncancelable(self.io);
         defer self.mutex.unlock(self.io);
+        const active = self.activeAssetLocked();
         const st = api.UpdateStatus{
             .installed = self.installed,
             .can_update = self.can_update,
@@ -339,7 +384,10 @@ pub const Service = struct {
             },
             .version = self.available_version,
             .notes = self.notes,
-            .is_delta = if (self.asset) |a| a.is_delta else false,
+            .is_delta = if (active) |a| a.kind.isIncremental() else false,
+            .update_kind = if (active) |a| a.kind.label() else "full",
+            .download_size = if (active) |a| a.size else 0,
+            .full_size = self.full_size,
             .progress = .{
                 .received = self.progress_received.load(.acquire),
                 .total = self.progress_total.load(.acquire),
@@ -544,78 +592,139 @@ fn downloadToFile(svc: *Service, url: []const u8, part_path: []const u8, expecte
 fn downloadWorker(svc: *Service) void {
     const alloc = svc.allocator;
     svc.mutex.lockUncancelable(svc.io);
-    const asset = svc.asset orelse {
+    const total_candidates = svc.candidates.items.len;
+    if (total_candidates == 0 or svc.active_candidate_idx >= total_candidates) {
         svc.mutex.unlock(svc.io);
         svc.setError("没有可用的更新包");
         return;
-    };
-    const url = svc.allocator.dupe(u8, asset.url) catch {
-        svc.mutex.unlock(svc.io);
-        svc.setError("内存不足");
-        return;
-    };
-    const sha = asset.sha256;
-    const size = asset.size;
-    const is_delta = asset.is_delta;
+    }
+    const start_idx = svc.active_candidate_idx;
     const version = svc.allocator.dupe(u8, svc.available_version) catch {
         svc.mutex.unlock(svc.io);
         svc.setError("内存不足");
         return;
     };
     svc.mutex.unlock(svc.io);
-    defer alloc.free(url);
     defer alloc.free(version);
 
-    const paths = svc.cachePaths(version, is_delta) catch {
-        svc.setError("路径分配失败");
-        return;
-    };
-    defer alloc.free(paths.cache_dir);
-    defer alloc.free(paths.final);
-    defer alloc.free(paths.part);
-    defer alloc.free(paths.stage);
-    std.Io.Dir.cwd().createDirPath(svc.io, paths.cache_dir) catch {};
-
-    downloadToFile(svc, url, paths.part, size, sha) catch |err| {
-        if (err == error.Canceled) {
-            svc.mutex.lockUncancelable(svc.io);
-            svc.cancel_flag.store(false, .release);
-            svc.setOwned(&svc.error_msg, "已取消");
-            svc.state = if (svc.asset != null) .available else .idle;
+    var idx = start_idx;
+    var last_err_name: []const u8 = "DownloadFailed";
+    while (idx < total_candidates) : (idx += 1) {
+        svc.mutex.lockUncancelable(svc.io);
+        if (idx >= svc.candidates.items.len) {
             svc.mutex.unlock(svc.io);
-            return;
+            break;
         }
-        svc.setError(@errorName(err));
-        return;
-    };
-
-    std.Io.Dir.cwd().deleteFile(svc.io, paths.final) catch {};
-    std.Io.Dir.cwd().rename(paths.part, std.Io.Dir.cwd(), paths.final, svc.io) catch {
-        // Fallback copy if rename across devices fails.
-        copyFileRaw(svc.io, alloc, paths.part, paths.final) catch {
-            svc.setError("无法保存更新包");
+        const cand = svc.candidates.items[idx];
+        const url = alloc.dupe(u8, cand.url) catch {
+            svc.mutex.unlock(svc.io);
+            svc.setError("内存不足");
             return;
         };
-        std.Io.Dir.cwd().deleteFile(svc.io, paths.part) catch {};
-    };
+        const sha = cand.sha256;
+        const size = cand.size;
+        const kind = cand.kind;
+        svc.active_candidate_idx = idx;
+        svc.progress_received.store(0, .release);
+        svc.progress_total.store(size, .release);
+        svc.mutex.unlock(svc.io);
+        defer alloc.free(url);
 
-    // Extract to stage dir.
-    std.Io.Dir.cwd().deleteTree(svc.io, paths.stage) catch {};
-    var archive = pkg.open(alloc, svc.io, paths.final, .{}) catch |err| {
-        svc.setError(@errorName(err));
+        const paths = svc.cachePaths(version, kind) catch {
+            svc.setError("路径分配失败");
+            return;
+        };
+        defer alloc.free(paths.cache_dir);
+        defer alloc.free(paths.final);
+        defer alloc.free(paths.part);
+        defer alloc.free(paths.stage);
+        std.Io.Dir.cwd().createDirPath(svc.io, paths.cache_dir) catch {};
+
+        const dl_ok = blk: {
+            downloadToFile(svc, url, paths.part, size, sha) catch |err| {
+                if (err == error.Canceled) {
+                    svc.mutex.lockUncancelable(svc.io);
+                    svc.cancel_flag.store(false, .release);
+                    svc.setOwned(&svc.error_msg, "已取消");
+                    svc.state = if (svc.candidates.items.len > 0) .available else .idle;
+                    svc.mutex.unlock(svc.io);
+                    return;
+                }
+                last_err_name = @errorName(err);
+                std.Io.Dir.cwd().deleteFile(svc.io, paths.part) catch {};
+                break :blk false;
+            };
+            break :blk true;
+        };
+
+        if (!dl_ok) {
+            if (idx + 1 < total_candidates) {
+                std.debug.print("[update] {s} download failed ({s}), falling back to next tier\n", .{ kind.label(), last_err_name });
+                continue;
+            }
+            svc.setError(last_err_name);
+            return;
+        }
+
+        std.Io.Dir.cwd().deleteFile(svc.io, paths.final) catch {};
+        std.Io.Dir.cwd().rename(paths.part, std.Io.Dir.cwd(), paths.final, svc.io) catch {
+            copyFileRaw(svc.io, alloc, paths.part, paths.final) catch {
+                last_err_name = "CacheWriteFailed";
+                if (idx + 1 < total_candidates) continue;
+                svc.setError("无法保存更新包");
+                return;
+            };
+            std.Io.Dir.cwd().deleteFile(svc.io, paths.part) catch {};
+        };
+
+        // Stage into updates/stage/<version> (never touches install_root directly).
+        std.Io.Dir.cwd().deleteTree(svc.io, paths.stage) catch {};
+        const stage_ok = blk: {
+            if (kind == .patch) {
+                var parch = patch_mod.open(alloc, svc.io, paths.final) catch |err| {
+                    last_err_name = @errorName(err);
+                    break :blk false;
+                };
+                defer parch.deinit();
+                _ = patch_mod.apply(&parch, svc.io, svc.root_dir, paths.stage, null) catch |err| {
+                    last_err_name = @errorName(err);
+                    break :blk false;
+                };
+            } else {
+                var archive = pkg.open(alloc, svc.io, paths.final, .{}) catch |err| {
+                    last_err_name = @errorName(err);
+                    break :blk false;
+                };
+                defer archive.deinit();
+                _ = pkg.extract(&archive, svc.io, paths.stage, null) catch |err| {
+                    last_err_name = @errorName(err);
+                    break :blk false;
+                };
+            }
+            break :blk true;
+        };
+
+        if (!stage_ok) {
+            std.Io.Dir.cwd().deleteFile(svc.io, paths.final) catch {};
+            std.Io.Dir.cwd().deleteTree(svc.io, paths.stage) catch {};
+            if (idx + 1 < total_candidates) {
+                std.debug.print("[update] {s} stage failed ({s}), falling back to next tier\n", .{ kind.label(), last_err_name });
+                continue;
+            }
+            svc.setError(last_err_name);
+            return;
+        }
+
+        svc.mutex.lockUncancelable(svc.io);
+        svc.cancel_flag.store(false, .release);
+        svc.state = .ready;
+        svc.setOwned(&svc.error_msg, "");
+        svc.progress_received.store(size, .release);
+        svc.progress_total.store(size, .release);
+        svc.mutex.unlock(svc.io);
         return;
-    };
-    defer archive.deinit();
-    _ = pkg.extract(&archive, svc.io, paths.stage, null) catch |err| {
-        svc.setError(@errorName(err));
-        return;
-    };
-    svc.mutex.lockUncancelable(svc.io);
-    svc.cancel_flag.store(false, .release);
-    svc.state = .ready;
-    svc.setOwned(&svc.error_msg, "");
-    svc.progress_received.store(size, .release);
-    svc.mutex.unlock(svc.io);
+    }
+    svc.setError(last_err_name);
 }
 
 pub fn copyFileRaw(io: std.Io, alloc: std.mem.Allocator, src: []const u8, dst: []const u8) !void {

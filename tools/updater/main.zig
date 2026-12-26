@@ -271,6 +271,20 @@ fn writeInstallJson(io: std.Io, alloc: std.mem.Allocator, root: []const u8, plan
     const f = try std.Io.Dir.cwd().createFile(io, path, .{});
     defer f.close(io);
     try f.writeStreamingAll(io, aw.written());
+
+    // Keep version.json consistent with the applied plan even if a custom delta omitted it.
+    const ver_path = try std.fs.path.join(alloc, &.{ root, "version.json" });
+    defer alloc.free(ver_path);
+    var vaw: std.Io.Writer.Allocating = .init(alloc);
+    defer vaw.deinit();
+    try std.json.Stringify.value(.{
+        .version = plan.version,
+        .build = plan.build,
+    }, .{}, &vaw.writer);
+    try vaw.writer.writeByte('\n');
+    const vf = try std.Io.Dir.cwd().createFile(io, ver_path, .{});
+    defer vf.close(io);
+    try vf.writeStreamingAll(io, vaw.written());
 }
 
 fn writeStatusFile(io: std.Io, alloc: std.mem.Allocator, root: []const u8, ok: bool, version: []const u8, err_msg: []const u8) void {

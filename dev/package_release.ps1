@@ -284,8 +284,9 @@ Neo Limbus v$Version (Windows x64)
   & $tool make-installer $stub $pkgPath $setupPath
   if ($LASTEXITCODE -ne 0) { throw 'release_tool make-installer failed' }
 
-  # 5. Deltas from previous full packages
+  # 5. Deltas (NFPKG01 file-level) + binary patches (NFPCH01 Gear-CDC) from previous full packages
   $deltasManifest = [ordered]@{}
+  $patchesManifest = [ordered]@{}
   $deltaReports = New-Object System.Collections.Generic.List[object]
   foreach ($spec in $Previous) {
     $eq = $spec.IndexOf('=')
@@ -303,6 +304,8 @@ Neo Limbus v$Version (Windows x64)
       $rel = $pf.FullName.Substring($prevPrefixLen).Replace('\', '/')
       $prevHashes[$rel] = Get-Sha256Hex $pf.FullName
     }
+
+    # 5a. File-level delta (backward compatible with v1 clients)
     $deltaStage = Join-Path $work ("delta-" + $prevVer)
     New-Item -ItemType Directory -Force -Path $deltaStage | Out-Null
     [int]$changed = 0
@@ -329,13 +332,76 @@ Neo Limbus v$Version (Windows x64)
     if ($LASTEXITCODE -ne 0) { throw "release_tool pack (delta $prevVer) failed" }
     $deltaHash = Get-Sha256Hex $deltaPath
     $deltaSize = (Get-Item $deltaPath).Length
-    $deltasManifest[$prevVer] = [ordered]@{ url = $deltaName; size = $deltaSize; sha256 = $deltaHash }
+    $keepDelta = ($deltaSize * 100) -lt ($fullSize * 85)
+    if ($keepDelta) {
+      $deltasManifest[$prevVer] = [ordered]@{ url = $deltaName; size = $deltaSize; sha256 = $deltaHash }
+    } else {
+      Remove-Item -Force $deltaPath -ErrorAction SilentlyContinue
+      Write-Host ("[release] skipped oversized delta {0} -> {1}: {2:N2} MB vs full {3:N2} MB" -f $prevVer, $Version, ($deltaSize / 1MB), ($fullSize / 1MB))
+    }
+
+    # 5b. Binary Gear-CDC patch (NFPCH01) + mandatory roundtrip SHA-256 verification
+    $patchName = "pkg-$Version-patch-$prevVer.nfpch"
+    $patchPath = Join-Path $verOut $patchName
+    $patchVerify = Join-Path $work ("patch-verify-" + $prevVer)
+    $patchSize = 0
+    $patchHash = ''
+    $keepPatch = $false
+    & $tool make-patch $prevDir $stage $patchPath --sevenzip $SevenZip
+    if ($LASTEXITCODE -ne 0) { throw "release_tool make-patch ($prevVer) failed" }
+    $patchSize = (Get-Item $patchPath).Length
+    $compareRef = if ($keepDelta) { $deltaSize * 90 } else { $fullSize * 85 }
+    if (($patchSize * 100) -lt $compareRef -and ($patchSize * 100) -lt ($fullSize * 85)) {
+      & $tool apply-patch $patchPath $prevDir $patchVerify
+      if ($LASTEXITCODE -ne 0) { throw "patch roundtrip verification failed ($prevVer -> $Version)" }
+      $rebuilt = @{}
+      foreach ($pKey in $prevHashes.Keys) { $rebuilt[$pKey] = $prevHashes[$pKey] }
+      $verifyPrefixLen = $patchVerify.Length + 1
+      foreach ($vf in @(Get-ChildItem $patchVerify -Recurse -File)) {
+        $vrel = $vf.FullName.Substring($verifyPrefixLen).Replace('\', '/')
+        if ($vrel -eq 'remove.txt') {
+          foreach ($rline in (Get-Content $vf.FullName)) {
+            $rt = $rline.Trim()
+            if ($rt) { [void]$rebuilt.Remove($rt) }
+          }
+          continue
+        }
+        $vhash = Get-Sha256Hex $vf.FullName
+        if (-not $currentHashes.ContainsKey($vrel) -or $currentHashes[$vrel] -ne $vhash) {
+          throw "patch verify mismatch for '$vrel' ($prevVer -> $Version)"
+        }
+        $rebuilt[$vrel] = $vhash
+      }
+      if ($rebuilt.Count -ne $currentHashes.Count) {
+        throw "patch verify file count mismatch: rebuilt=$($rebuilt.Count) expected=$($currentHashes.Count)"
+      }
+      foreach ($ck in $currentHashes.Keys) {
+        if (-not $rebuilt.ContainsKey($ck) -or $rebuilt[$ck] -ne $currentHashes[$ck]) {
+          throw "patch verify final hash mismatch for '$ck' ($prevVer -> $Version)"
+        }
+      }
+      $patchHash = Get-Sha256Hex $patchPath
+      $patchesManifest[$prevVer] = [ordered]@{ url = $patchName; size = $patchSize; sha256 = $patchHash }
+      $keepPatch = $true
+      Write-Host ("[release] patch {0} -> {1}: {2:N2} MB (verified, {3:N1}% of full)" -f $prevVer, $Version, ($patchSize / 1MB), (($patchSize * 100.0) / $fullSize))
+    } else {
+      Remove-Item -Force $patchPath -ErrorAction SilentlyContinue
+      Write-Host ("[release] skipped patch {0} -> {1}: {2:N2} MB (not meaningfully smaller)" -f $prevVer, $Version, ($patchSize / 1MB))
+    }
+
     $deltaReports.Add([ordered]@{
-      from = $prevVer; file = $deltaName; size = $deltaSize; sha256 = $deltaHash;
-      changed_or_new_files = $changed; removed_files = $removed
+      from = $prevVer
+      delta_file = if ($keepDelta) { $deltaName } else { $null }
+      delta_size = if ($keepDelta) { $deltaSize } else { 0 }
+      delta_sha256 = if ($keepDelta) { $deltaHash } else { $null }
+      patch_file = if ($keepPatch) { $patchName } else { $null }
+      patch_size = if ($keepPatch) { $patchSize } else { 0 }
+      patch_sha256 = if ($keepPatch) { $patchHash } else { $null }
+      changed_or_new_files = $changed
+      removed_files = $removed
     })
-    Write-Host ("[release] delta {0} -> {1}: {2} changed, {3} removed, {4:N1} MB" -f $prevVer, $Version, $changed, $removed, ($deltaSize / 1MB))
-    Remove-Item -Recurse -Force $prevDir, $deltaStage
+    Write-Host ("[release] delta {0} -> {1}: {2} changed, {3} removed, delta={4:N2} MB (kept={5})" -f $prevVer, $Version, $changed, $removed, ($deltaSize / 1MB), $keepDelta)
+    Remove-Item -Recurse -Force $prevDir, $deltaStage, $patchVerify -ErrorAction SilentlyContinue
   }
 
   # 6. Signed manifest
@@ -346,6 +412,7 @@ Neo Limbus v$Version (Windows x64)
     full = [ordered]@{ url = $pkgName; size = $fullSize; sha256 = $fullHash }
   }
   if ($deltasManifest.Count -gt 0) { $manifest['deltas'] = $deltasManifest }
+  if ($patchesManifest.Count -gt 0) { $manifest['patches'] = $patchesManifest }
   $manifestPath = Join-Path $verOut 'latest.json'
   Write-Utf8 $manifestPath (($manifest | ConvertTo-Json -Depth 8 -Compress) + "`n")
   $sigPath = Join-Path $verOut 'latest.json.sig'
@@ -371,10 +438,11 @@ Neo Limbus v$Version (Windows x64)
   Write-Host ("  {0}  {1:N1} MB" -f $pkgName, ($fullSize / 1MB))
   Write-Host ("  {0}  {1:N1} MB" -f $setupName, ($setupSize / 1MB))
   foreach ($d in $deltaReports) {
-    Write-Host ("  {0}  {1:N1} MB (from {2})" -f $d.file, ($d.size / 1MB), $d.from)
+    if ($d.delta_file) { Write-Host ("  {0}  {1:N2} MB (delta from {2})" -f $d.delta_file, ($d.delta_size / 1MB), $d.from) }
+    if ($d.patch_file) { Write-Host ("  {0}  {1:N2} MB (patch from {2})" -f $d.patch_file, ($d.patch_size / 1MB), $d.from) }
   }
   Write-Host "  files-$Version.json / report-$Version.json"
-  Write-Host 'Upload latest.json, latest.json.sig, full/delta packages and the setup exe to the GitHub Release.'
+  Write-Host 'Upload latest.json, latest.json.sig, full/delta/patch packages and the setup exe to the GitHub Release.'
 } finally {
   if (Test-Path $work) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
 }

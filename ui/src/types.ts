@@ -559,6 +559,9 @@ export interface UpdateStatus {
   version: string;
   notes: string;
   is_delta: boolean;
+  update_kind?: "full" | "delta" | "patch";
+  download_size?: number;
+  full_size?: number;
   progress: UpdateProgress;
   error: string;
   last_update_ok: boolean;

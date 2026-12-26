@@ -226,6 +226,10 @@ pub const UpdateStatus = struct {
     version: []const u8 = "",
     notes: []const u8 = "",
     is_delta: bool = false,
+    /// "full" | "delta" | "patch"
+    update_kind: []const u8 = "full",
+    download_size: u64 = 0,
+    full_size: u64 = 0,
     progress: UpdateProgress = .{},
     @"error": []const u8 = "",
     last_update_ok: bool = true,

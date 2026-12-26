@@ -18,6 +18,29 @@ pub const AssetPack = struct {
     count: u64 = 0,
 };
 
+pub const UpdateKind = enum {
+    full,
+    delta,
+    patch,
+
+    pub fn label(self: UpdateKind) []const u8 {
+        return switch (self) {
+            .full => "full",
+            .delta => "delta",
+            .patch => "patch",
+        };
+    }
+
+    pub fn isIncremental(self: UpdateKind) bool {
+        return self != .full;
+    }
+};
+
+pub const Selection = struct {
+    kind: UpdateKind,
+    asset: Asset,
+};
+
 pub const Manifest = struct {
     arena: std.heap.ArenaAllocator,
     raw: []const u8,
@@ -27,6 +50,7 @@ pub const Manifest = struct {
     notes_en: []const u8,
     full: Asset,
     deltas: std.StringHashMapUnmanaged(Asset),
+    patches: std.StringHashMapUnmanaged(Asset) = .empty,
     asset_packs: []const AssetPack = &.{},
 
     pub fn deinit(self: *Manifest) void {
@@ -34,13 +58,29 @@ pub const Manifest = struct {
         self.* = undefined;
     }
 
+    /// Selects the smallest valid candidate allowed by `max_tier`
+    /// (`patch` -> `delta` -> `full`). Ensures a larger patch/delta never beats a smaller one.
+    pub fn selectBest(self: *const Manifest, current_version: []const u8, max_tier: UpdateKind) Selection {
+        var best: Selection = .{ .kind = .full, .asset = self.full };
+        if (max_tier == .delta or max_tier == .patch) {
+            if (self.deltas.get(current_version)) |d| {
+                if (d.size < best.asset.size) best = .{ .kind = .delta, .asset = d };
+            }
+        }
+        if (max_tier == .patch) {
+            if (self.patches.get(current_version)) |p| {
+                if (p.size < best.asset.size) best = .{ .kind = .patch, .asset = p };
+            }
+        }
+        return best;
+    }
+
     pub fn assetFor(self: *const Manifest, current_version: []const u8) Asset {
-        if (self.deltas.get(current_version)) |a| return a;
-        return self.full;
+        return self.selectBest(current_version, .patch).asset;
     }
 
     pub fn isDelta(self: *const Manifest, current_version: []const u8) bool {
-        return self.deltas.contains(current_version);
+        return self.selectBest(current_version, .patch).kind.isIncremental();
     }
 
     pub fn findAssetPack(self: *const Manifest, id: []const u8) ?AssetPack {
@@ -182,6 +222,17 @@ pub fn parse(allocator: std.mem.Allocator, manifest_bytes: []const u8) !Manifest
         },
         else => {},
     };
+    var patches: std.StringHashMapUnmanaged(Asset) = .empty;
+    if (obj.get("patches")) |pv| switch (pv) {
+        .object => |pobj| {
+            var it = pobj.iterator();
+            while (it.next()) |e| {
+                const asset = parseAsset(a, e.value_ptr.*) catch continue;
+                try patches.put(a, try a.dupe(u8, e.key_ptr.*), asset);
+            }
+        },
+        else => {},
+    };
     var asset_packs: std.ArrayList(AssetPack) = .empty;
     if (obj.get("asset_packs")) |pv| switch (pv) {
         .array => |arr| {
@@ -201,6 +252,7 @@ pub fn parse(allocator: std.mem.Allocator, manifest_bytes: []const u8) !Manifest
         .notes_en = notes_en,
         .full = full,
         .deltas = deltas,
+        .patches = patches,
         .asset_packs = try asset_packs.toOwnedSlice(a),
     };
 }
@@ -316,4 +368,55 @@ pub fn hexDigest(digest: [32]u8, out: *[64]u8) void {
         out[i * 2] = hex[b >> 4];
         out[i * 2 + 1] = hex[b & 0xf];
     }
+}
+
+test "manifest parses patches and selects smallest allowed tier" {
+    const alloc = std.testing.allocator;
+    const sha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const json =
+        \\{"version":"1.2.0","build":42,"notes":{"zh-CN":"更新"},
+        \\"full":{"url":"pkg-1.2.0-full.nfpkg","size":1000,"sha256":"
+    ++ sha ++
+        \\"},
+        \\"deltas":{"1.1.0":{"url":"pkg-1.2.0-delta-1.1.0.nfpkg","size":400,"sha256":"
+    ++ sha ++
+        \\"},"1.0.0":{"url":"pkg-1.2.0-delta-1.0.0.nfpkg","size":1200,"sha256":"
+    ++ sha ++
+        \\"}},
+        \\"patches":{"1.1.0":{"url":"pkg-1.2.0-patch-1.1.0.nfpch","size":120,"sha256":"
+    ++ sha ++
+        \\"}}}
+    ;
+    var m = try parse(alloc, json);
+    defer m.deinit();
+
+    const s_patch = m.selectBest("1.1.0", .patch);
+    try std.testing.expectEqual(UpdateKind.patch, s_patch.kind);
+    try std.testing.expectEqual(@as(u64, 120), s_patch.asset.size);
+
+    const s_delta = m.selectBest("1.1.0", .delta);
+    try std.testing.expectEqual(UpdateKind.delta, s_delta.kind);
+    try std.testing.expectEqual(@as(u64, 400), s_delta.asset.size);
+
+    const s_full = m.selectBest("1.1.0", .full);
+    try std.testing.expectEqual(UpdateKind.full, s_full.kind);
+    try std.testing.expectEqual(@as(u64, 1000), s_full.asset.size);
+
+    // Oversized delta for 1.0.0 must never beat full package.
+    const s_oversized = m.selectBest("1.0.0", .patch);
+    try std.testing.expectEqual(UpdateKind.full, s_oversized.kind);
+    try std.testing.expectEqual(@as(u64, 1000), s_oversized.asset.size);
+}
+
+test "manifest stays backward compatible without patches" {
+    const alloc = std.testing.allocator;
+    const sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const json =
+        \\{"version":"2.0.0","build":7,"full":{"url":"full.nfpkg","size":500,"sha256":"
+    ++ sha ++ \\"}}
+    ;
+    var m = try parse(alloc, json);
+    defer m.deinit();
+    try std.testing.expectEqual(UpdateKind.full, m.selectBest("1.9.0", .patch).kind);
+    try std.testing.expect(!m.isDelta("1.9.0"));
 }

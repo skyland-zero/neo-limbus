@@ -54,8 +54,24 @@ export function UpdateSettings() {
         return "正在检查更新…";
       case "up_to_date":
         return `已是最新版本（v${s.current_version}）`;
-      case "available":
-        return `发现新版本 v${s.version}${s.is_delta ? "（增量包）" : "（完整包）"}`;
+      case "available": {
+        const dlSize = s.download_size ?? s.progress.total ?? 0;
+        const fullSize = s.full_size ?? 0;
+        const kind =
+          s.update_kind === "patch"
+            ? "二进制补丁"
+            : s.update_kind === "delta" || s.is_delta
+              ? "文件增量"
+              : "完整包";
+        const isInc = s.update_kind === "patch" || s.update_kind === "delta" || s.is_delta;
+        const sizeMeta =
+          dlSize > 0
+            ? isInc && fullSize > dlSize
+              ? ` · ${fmtMb(dlSize)}，省 ${Math.round(((fullSize - dlSize) / fullSize) * 100)}%`
+              : ` · ${fmtMb(dlSize)}`
+            : "";
+        return `发现新版本 v${s.version}（${kind}${sizeMeta}）`;
+      }
       case "downloading": {
         const pct =
           s.progress.total > 0
@@ -162,7 +178,7 @@ export function UpdateSettings() {
       return "点击“安装并重启”后应用会退出，更新助手会备份旧文件、原子替换并自动重启。";
     }
     if (s.state === "available") {
-      return "下载完成后会自动校验 SHA-256 与包内文件哈希，再交由更新助手应用。";
+      return "优先下载最小增量补丁并校验 SHA-256；若本地文件差异导致校验不通过，会自动回退文件增量或完整包。";
     }
     return "更新包使用 Ed25519 签名清单校验来源，替换失败会自动回滚。";
   };

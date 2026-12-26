@@ -27,7 +27,7 @@ on:
         type: string
         default: ""
       previous_tag:
-        description: "可选：上一个 Release tag（如 v0.1.0），用于生成增量包"
+        description: "可选：基准 Release tag（逗号分隔，如 v0.1.0,v0.2.0）；留空则自动取最近 3 个正式版"
         required: false
         type: string
         default: ""
@@ -174,23 +174,56 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'nsh check failed' }
           } finally { Pop-Location }
 
-      - name: Download previous release full package (optional delta)
+      - name: Download previous release full packages (auto delta/patch)
         id: prev
-        if: steps.meta.outputs.prev_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          PREV_TAG: ${{ steps.meta.outputs.prev_tag }}
+          PREV_TAGS_INPUT: ${{ steps.meta.outputs.prev_tag }}
+          CURRENT_TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          $prevDir = Join-Path $env:RUNNER_TEMP 'prev-pkg'
-          New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
-          & gh release download $env:PREV_TAG -p 'pkg-*-full.nfpkg' -D $prevDir
-          if ($LASTEXITCODE -ne 0) { throw "无法下载历史包: $($env:PREV_TAG)" }
-          $pkg = Get-ChildItem $prevDir -Filter 'pkg-*-full.nfpkg' | Select-Object -First 1
-          if (-not $pkg) { throw "未在 $($env:PREV_TAG) 找到 pkg-*-full.nfpkg" }
-          if ($pkg.Name -notmatch '^pkg-(.+)-full\.nfpkg$') { throw "无法解析历史版本号: $($pkg.Name)" }
-          $prevVer = $Matches[1]
-          "spec=$prevVer=$($pkg.FullName)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "[delta] using $prevVer from $($pkg.FullName)"
+          $ErrorActionPreference = 'Stop'
+          $tags = New-Object System.Collections.Generic.List[string]
+          $raw = [string]$env:PREV_TAGS_INPUT
+          if ($raw.Trim()) {
+            foreach ($t in ($raw -split ',')) {
+              $tt = $t.Trim()
+              if ($tt -and $tt -ne $env:CURRENT_TAG -and -not $tags.Contains($tt)) { $tags.Add($tt) }
+            }
+          } else {
+            $json = & gh release list --exclude-drafts --exclude-pre-releases --limit 10 --json tagName 2>$null
+            if ($LASTEXITCODE -eq 0 -and $json) {
+              $items = $json | ConvertFrom-Json
+              foreach ($it in $items) {
+                $tn = [string]$it.tagName
+                if (-not $tn -or $tn -eq $env:CURRENT_TAG) { continue }
+                if (-not $tags.Contains($tn)) { $tags.Add($tn) }
+                if ($tags.Count -ge 3) { break }
+              }
+            }
+          }
+
+          $prevRoot = Join-Path $env:RUNNER_TEMP 'prev-pkgs'
+          New-Item -ItemType Directory -Force -Path $prevRoot | Out-Null
+          $specs = New-Object System.Collections.Generic.List[string]
+          foreach ($t in $tags) {
+            $dir = Join-Path $prevRoot ($t -replace '[^0-9A-Za-z._-]', '_')
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            & gh release download $t -p 'pkg-*-full.nfpkg' -D $dir 2>$null
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "[delta] skipped $t (no pkg-*-full.nfpkg or download failed)"
+              continue
+            }
+            $pkg = Get-ChildItem $dir -Filter 'pkg-*-full.nfpkg' | Select-Object -First 1
+            if (-not $pkg -or $pkg.Name -notmatch '^pkg-(.+)-full\.nfpkg$') { continue }
+            $prevVer = $Matches[1]
+            $specs.Add("$prevVer=$($pkg.FullName)")
+            Write-Host "[delta] queued $prevVer from $t ($($pkg.FullName))"
+          }
+
+          $specListPath = Join-Path $env:RUNNER_TEMP 'prev-specs.txt'
+          [System.IO.File]::WriteAllText($specListPath, ($specs -join "`n"), [System.Text.UTF8Encoding]::new($false))
+          "specs_file=$specListPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "count=$($specs.Count)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Package installer and signed manifest
         env:
@@ -199,18 +232,20 @@ jobs:
           REL_NOTES_PATH: ${{ steps.meta.outputs.notes_path }}
           REL_KEY_PATH: ${{ steps.meta.outputs.key_path }}
           REL_SEVENZIP: ${{ steps.meta.outputs.sevenzip }}
-          REL_PREV_SPEC: ${{ steps.prev.outputs.spec }}
+          REL_PREV_SPECS_FILE: ${{ steps.prev.outputs.specs_file }}
         run: |
-          $psArgs = @(
-            '-NoProfile', '-File', 'dev/package_release.ps1',
-            '-Version', $env:REL_VERSION,
-            '-Build', $env:REL_BUILD,
-            '-NotesFile', $env:REL_NOTES_PATH,
-            '-Key', $env:REL_KEY_PATH,
-            '-SevenZip', $env:REL_SEVENZIP
-          )
-          if ($env:REL_PREV_SPEC) { $psArgs += @('-Previous', $env:REL_PREV_SPEC) }
-          & pwsh @psArgs
+          $ErrorActionPreference = 'Stop'
+          $prevSpecs = @()
+          if ($env:REL_PREV_SPECS_FILE -and (Test-Path $env:REL_PREV_SPECS_FILE)) {
+            $prevSpecs = @(Get-Content $env:REL_PREV_SPECS_FILE | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          }
+          & ./dev/package_release.ps1 `
+            -Version $env:REL_VERSION `
+            -Build ([int]$env:REL_BUILD) `
+            -NotesFile $env:REL_NOTES_PATH `
+            -Key $env:REL_KEY_PATH `
+            -SevenZip $env:REL_SEVENZIP `
+            -Previous $prevSpecs
           if ($LASTEXITCODE -ne 0) { throw 'package_release.ps1 failed' }
 
       - name: Publish GitHub Release
@@ -228,6 +263,7 @@ jobs:
             release/v${{ steps.meta.outputs.version }}/pkg-${{ steps.meta.outputs.version }}-full.nfpkg
             release/v${{ steps.meta.outputs.version }}/NEO-LIMBUS-Setup-${{ steps.meta.outputs.version }}.exe
             release/v${{ steps.meta.outputs.version }}/pkg-${{ steps.meta.outputs.version }}-delta-*.nfpkg
+            release/v${{ steps.meta.outputs.version }}/pkg-${{ steps.meta.outputs.version }}-patch-*.nfpch
             release/v${{ steps.meta.outputs.version }}/files-${{ steps.meta.outputs.version }}.json
             release/v${{ steps.meta.outputs.version }}/report-${{ steps.meta.outputs.version }}.json
 

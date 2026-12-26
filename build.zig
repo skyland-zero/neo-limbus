@@ -428,6 +428,25 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    const updater_manifest_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("framework/updater/manifest.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const updater_patch_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("framework/updater/patch.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_upd_manifest_tests = b.addRunArtifact(updater_manifest_tests);
+    const run_upd_patch_tests = b.addRunArtifact(updater_patch_tests);
+    const updater_test_step = b.step("test-updater", "Run unit tests for updater manifest and NFPCH01 patch engine");
+    updater_test_step.dependOn(&run_upd_manifest_tests.step);
+    updater_test_step.dependOn(&run_upd_patch_tests.step);
 
     // release-tool：Ed25519 密钥/签名、NFPKG 打包、安装包载荷拼接、版本文件生成。
     const release_tool_mod = b.createModule(.{

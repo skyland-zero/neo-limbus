@@ -77,10 +77,17 @@ function setStatus(st: UpdateStatus): void {
   ensurePolling();
 }
 
+function updateKindLabel(st: UpdateStatus): string {
+  if (st.update_kind === "patch") return "二进制补丁";
+  if (st.update_kind === "delta" || st.is_delta) return "文件增量";
+  return "完整包";
+}
+
 function showUpdateToast(st: UpdateStatus): void {
   const preview = firstNotesLine(st.notes);
   const suffix = preview ? ` · ${preview.slice(0, 36)}` : "";
-  const delta = st.is_delta ? "（增量包）" : "";
+  const isInc = st.update_kind === "patch" || st.update_kind === "delta" || st.is_delta;
+  const delta = isInc ? `（${updateKindLabel(st)}）` : "";
   if (st.can_update) {
     pushToast(`发现新版本 v${st.version}${delta}${suffix}，可在设置 → 更新与源配置中安装`, "info");
   } else {
@@ -93,6 +100,11 @@ function progressToastText(st: UpdateStatus): string {
     st.progress.total > 0
       ? Math.min(100, Math.round((st.progress.received / st.progress.total) * 100))
       : 0;
+  if (pct < toastPct) {
+    // Tier fallback restarted progress against a larger candidate (patch -> delta -> full).
+    toastPct = pct;
+    return `增量包不可用，已切换${updateKindLabel(st)}继续下载 v${st.version}`;
+  }
   if (pct === toastPct) return "";
   if (pct !== 100 && pct - toastPct < 20) return "";
   toastPct = pct;

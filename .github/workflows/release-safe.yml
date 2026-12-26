@@ -41,4 +41,4 @@ jobs:
         run: zig build -Doptimize=ReleaseSafe install release-tool updater-tool installer-tool launcher-tool
 
       - name: Unit tests (ReleaseSafe)
-        run: zig build test-humanizer -Doptimize=ReleaseSafe
+        run: zig build test-humanizer test-updater -Doptimize=ReleaseSafe
