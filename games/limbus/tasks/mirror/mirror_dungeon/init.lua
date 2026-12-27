@@ -140,7 +140,7 @@ local function build_args(opts)
             "use_starlight", "starlight_auto_tier", "opening_items", "skill_replacement",
             "observe_ego_gift", "use_team_code", "re_formation_each_floor",
             "second_system", "reward_cards", "after_level_IV", "shopping_strategy",
-            "shop_allow_starlight_fuse",
+            "shop_allow_starlight_fuse", "allow_coin_power_trial",
         }) do
             if opts[tbk] ~= nil then
                 t[tbk] = to_bool(opts[tbk])
@@ -160,7 +160,7 @@ local function build_args(opts)
                 if n ~= nil then t[tik] = math.floor(n) end
             end
         end
-        for _, tsk in ipairs({ "route_id", "skill_replacement_plan", "fallback_strategy_id" }) do
+        for _, tsk in ipairs({ "route_id", "skill_replacement_plan", "fallback_strategy_id", "trial_strategy", "achievement_mode" }) do
             if type(opts[tsk]) == "string" and opts[tsk] ~= "" then
                 t[tsk] = opts[tsk]
             end

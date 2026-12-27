@@ -27,12 +27,18 @@ InfiniteBattleRunner.__index = InfiniteBattleRunner
 
 function InfiniteBattleRunner.new(opts)
     local req = opts or {}
+    local use_damage_p = bool_opt(req.use_damage_p, false)
+    local battle = battle_mod.Battle.new(true)
+    battle.use_damage_p = use_damage_p
     return setmetatable({
         defense = bool_opt(req.defense, false),
         defense_on_turn1 = bool_opt(req.defense_on_turn1, false),
         choice_event_handling = bool_opt(req.choice_event_handling, true),
+        use_damage_p = use_damage_p,
+        prioritize_skill_3 = bool_opt(req.prioritize_skill_3, false),
+        avoid_skill_3 = bool_opt(req.avoid_skill_3, false),
         initialized = false,
-        battle = battle_mod.Battle.new(true),
+        battle = battle,
         background_click = cfg.background_click,
     }, InfiniteBattleRunner)
 end
@@ -76,6 +82,9 @@ function InfiniteBattleRunner:run(opts)
         defense_on_turn1 = self.defense_on_turn1,
         defense_all_time = self.defense,
         choice_event_handling = self.choice_event_handling,
+        use_damage_p = self.use_damage_p,
+        prioritize_skill_3 = self.prioritize_skill_3,
+        avoid_skill_3 = self.avoid_skill_3,
     })
 end
 

@@ -8,6 +8,7 @@ local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
 local K = require("shared.mirror.mirror_const")
 local core = require("shared.mirror.core")
+local trials = require("shared.mirror.trials")
 local retry_mod = require("shared.system.retry")
 
 local M = {}
@@ -23,6 +24,155 @@ local function error_text(err)
         return stripped
     end
     return s
+end
+
+local function read_card_trial_text(bbox)
+    if type(bbox) ~= "table" or #bbox < 4 then return "" end
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local crop = {
+        math.max(0, math.floor(bbox[1])),
+        math.max(0, math.floor(bbox[2])),
+        math.min(w, math.ceil(bbox[3])),
+        math.min(h, math.ceil(bbox[4])),
+    }
+    if type(Auto.ocr_canvas) == "function" then
+        local ok, res = pcall(Auto.ocr_canvas, { crop = crop, invert = false })
+        if not ok then
+            if util.is_cancel(res) then error(res, 0) end
+        elseif type(res) == "table" then
+            local joined = table.concat(res.txts or res, " ")
+            if joined ~= "" then return joined end
+        elseif type(res) == "string" and res ~= "" then
+            return res
+        end
+    end
+    if type(Auto.get_text_from_screenshot) == "function" then
+        local ok, res = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
+        if not ok then
+            if util.is_cancel(res) then error(res, 0) end
+        elseif type(res) == "table" then
+            return table.concat(res.txts or res, " ")
+        elseif type(res) == "string" then
+            return res
+        end
+    end
+    return ""
+end
+
+local function rank_gift_candidates(self, acquire_card, my_scale)
+    local strategy = trials.resolve_strategy(self.trial_strategy, {
+        hard_mode = self.hard_mode,
+        floor = self.floor,
+        defense_for_solo = self.defense_for_solo,
+        strategy_id = self.strategy_id,
+        route_id = self.route_id,
+        achievement_mode = self.achievement_mode,
+    })
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local candidates = {}
+    local any_trials = false
+    local owned_gifts = 0
+
+    for idx, button in ipairs(acquire_card) do
+        local bbox = {
+            math.max(0, button[1] - 50 * my_scale),
+            math.max(0, button[2] - 300 * my_scale),
+            math.min(w, button[1] + 450 * my_scale),
+            math.min(h, button[2] + 350 * my_scale),
+        }
+        local skip = false
+        if not cfg.not_skip_whitegossypium then
+            local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
+            if ocr_result ~= false and ocr_result ~= nil then
+                skip = true
+            end
+        end
+        if not skip then
+            local owned_res = Auto.find_language_text("已持有", "Owned", bbox)
+            local is_owned = owned_res ~= false and owned_res ~= nil
+            if is_owned then owned_gifts = owned_gifts + 1 end
+            local sys_match = Auto.find_element(
+                "mirror/road_in_mir/acquire_ego_gift/" .. tostring(self.system) .. ".png",
+                { my_crop = bbox, threshold = 0.85 }
+            ) ~= nil
+            local sec_match = false
+            if (not sys_match) and self.second_system
+                and (
+                    self.second_system_setting == 0
+                    or (self.second_system_setting == 1 and self.shop and self.shop.fuse_IV)
+                )
+            then
+                local second_name = K.all_systems[self.second_system_select + 1]
+                sec_match = Auto.find_element(
+                    "mirror/road_in_mir/acquire_ego_gift/" .. tostring(second_name) .. ".png",
+                    { my_crop = bbox, threshold = 0.85 }
+                ) ~= nil
+            end
+            -- Read expanded lower band for Mounting Trial / Adversity text.
+            local trial_bbox = {
+                math.max(0, button[1] - 60 * my_scale),
+                math.max(0, button[2] + 40 * my_scale),
+                math.min(w, button[1] + 460 * my_scale),
+                math.min(h, button[2] + 540 * my_scale),
+            }
+            local trial_text = read_card_trial_text(trial_bbox)
+            local parsed = trials.parse_trials(trial_text)
+            if #parsed > 0 then any_trials = true end
+            local score = trials.score_card({
+                parsed = parsed,
+                is_owned = is_owned,
+                system_match = sys_match,
+                secondary_match = sec_match,
+            }, strategy, { allow_coin_power = self.allow_coin_power_trial })
+            local tier_tie = (sys_match and 2 or (sec_match and 1 or 0))
+            candidates[#candidates + 1] = {
+                idx = idx,
+                button = button,
+                is_owned = is_owned,
+                sys_match = sys_match,
+                sec_match = sec_match,
+                parsed = parsed,
+                score = score,
+                tier_tie = tier_tie,
+            }
+        end
+    end
+
+    if any_trials then
+        table.sort(candidates, function(a, b)
+            if a.score ~= b.score then return a.score > b.score end
+            if a.tier_tie ~= b.tier_tie then return a.tier_tie > b.tier_tie end
+            if a.is_owned ~= b.is_owned then return not a.is_owned end
+            return a.idx < b.idx
+        end)
+        local parts = {}
+        for i = 1, #candidates do
+            local c = candidates[i]
+            parts[i] = string.format(
+                "#%d[sys=%s owned=%s score=%.1f trials='%s']",
+                c.idx, tostring(c.sys_match), tostring(c.is_owned), c.score, trials.format_summary(c.parsed)
+            )
+        end
+        log.info(string.format(
+            "[trial] 苦难选卡(strategy=%s): %s -> 选 #%d",
+            tostring(strategy), table.concat(parts, " "), candidates[1] and candidates[1].idx or 0
+        ))
+    else
+        table.sort(candidates, function(a, b)
+            if a.is_owned ~= b.is_owned then return not a.is_owned end
+            if a.tier_tie ~= b.tier_tie then return a.tier_tie > b.tier_tie end
+            return a.idx < b.idx
+        end)
+    end
+
+    if owned_gifts > 0 then
+        log.debug("检测到" .. tostring(owned_gifts) .. "个已持有EGO饰品，已降低选择优先级")
+    end
+    local buttons = {}
+    for i = 1, #candidates do buttons[i] = candidates[i].button end
+    return buttons, candidates
 end
 
 local function acquire_ego_gift(self, gift_type)
@@ -57,33 +207,9 @@ local function acquire_ego_gift(self, gift_type)
         }) or {}
         local my_list = {}
         if #acquire_card == 2 then
-            local gift_candidates = {}
-            for _, button in ipairs(acquire_card) do
-                local bbox = {
-                    button[1] - 50 * my_scale,
-                    button[2] - 300 * my_scale,
-                    button[1] + 450 * my_scale,
-                    button[2] + 350 * my_scale,
-                }
-                local skip = false
-                if not cfg.not_skip_whitegossypium then
-                    local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
-                    if ocr_result ~= false and ocr_result ~= nil then
-                        skip = true
-                    end
-                end
-                if not skip then
-                    local owned_res = Auto.find_language_text("已持有", "Owned", bbox)
-                    local is_owned = owned_res ~= false and owned_res ~= nil
-                    gift_candidates[#gift_candidates + 1] = { is_owned, button }
-                end
-            end
-
-            if #gift_candidates > 0 then
-                gift_candidates = util.sorted(gift_candidates, function(gift)
-                    return gift[1] and 1 or 0
-                end)
-                local button = gift_candidates[1][2]
+            my_list = rank_gift_candidates(self, acquire_card, my_scale)
+            if #my_list > 0 then
+                local button = my_list[1]
                 Auto.mouse_click({ button[1], button[2] })
                 Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
                 Auto.sleep(2)
@@ -124,70 +250,7 @@ local function acquire_ego_gift(self, gift_type)
                 return "return"
             end
         else
-            local system_nums = 0
-            for _, button in ipairs(acquire_card) do
-                local bbox = {
-                    button[1] - 50 * my_scale,
-                    button[2] - 300 * my_scale,
-                    button[1] + 450 * my_scale,
-                    button[2] + 350 * my_scale,
-                }
-                local skip = false
-                if not cfg.not_skip_whitegossypium then
-                    local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
-                    if ocr_result ~= false and ocr_result ~= nil then
-                        skip = true
-                    end
-                end
-                if not skip then
-                    local owned_res = Auto.find_language_text("已持有", "Owned", bbox)
-                    local is_owned = owned_res ~= false and owned_res ~= nil
-                    local gift_candidate = { is_owned, button }
-                    if Auto.find_element("mirror/road_in_mir/acquire_ego_gift/" .. tostring(self.system) .. ".png", {
-                        my_crop = bbox,
-                        threshold = 0.85,
-                    }) then
-                        table.insert(my_list, 1, gift_candidate)
-                        system_nums = system_nums + 1
-                    else
-                        local second_match = false
-                        if self.second_system
-                            and (
-                                self.second_system_setting == 0
-                                or (self.second_system_setting == 1 and self.shop.fuse_IV)
-                            ) then
-                            local second_name = K.all_systems[self.second_system_select + 1]
-                            if Auto.find_element(
-                                "mirror/road_in_mir/acquire_ego_gift/" .. tostring(second_name) .. ".png",
-                                { my_crop = bbox, threshold = 0.85 }
-                            ) then
-                                table.insert(my_list, system_nums + 1, gift_candidate)
-                                second_match = true
-                            end
-                        end
-                        if not second_match then
-                            my_list[#my_list + 1] = gift_candidate
-                        end
-                    end
-                end
-            end
-            my_list = util.sorted(my_list, function(gift)
-                return gift[1] and 1 or 0
-            end)
-            local owned_gifts = 0
-            for _, gift in ipairs(my_list) do
-                if gift[1] then
-                    owned_gifts = owned_gifts + 1
-                end
-            end
-            local buttons = {}
-            for i = 1, #my_list do
-                buttons[i] = my_list[i][2]
-            end
-            my_list = buttons
-            if owned_gifts > 0 then
-                log.debug("检测到" .. tostring(owned_gifts) .. "个已持有EGO饰品，已降低选择优先级")
-            end
+            my_list = rank_gift_candidates(self, acquire_card, my_scale)
         end
 
         local select_bbox = Auto.get_bbox("mirror/road_in_mir/ego_gift_get_bbox.png")

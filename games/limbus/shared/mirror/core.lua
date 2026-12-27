@@ -14,6 +14,7 @@ local pseudo_solo = require("shared.battle.pseudo_solo")
 local in_shop_mod = require("shared.mirror.in_shop")
 local search_road_mod = require("shared.mirror.search_road")
 local strategies = require("shared.battle.strategies")
+local trials = require("shared.mirror.trials")
 
 local M = {}
 
@@ -124,7 +125,20 @@ function Mirror.new(team_setting, team_num)
         ts.observe_ego_gift_selected
     )
 
-    return setmetatable({
+    local trial_strategy = ts.trial_strategy
+    if (trial_strategy == nil or trial_strategy == "") and type(ts.mirror) == "table" then
+        trial_strategy = ts.mirror.trialStrategy
+    end
+    local achievement_mode = ts.achievement_mode
+    if (achievement_mode == nil or achievement_mode == "") and type(ts.mirror) == "table" then
+        achievement_mode = ts.mirror.achievementMode
+    end
+    local allow_coin_power_trial = ts.allow_coin_power_trial
+    if allow_coin_power_trial == nil and type(ts.mirror) == "table" then
+        allow_coin_power_trial = ts.mirror.allowCoinPowerTrial
+    end
+
+    local inst = setmetatable({
         team_order = team_num,
         sinner_team = ts.sinner_order,
         team_number = ts.team_number,
@@ -132,6 +146,9 @@ function Mirror.new(team_setting, team_num)
         system = K.all_systems[ts.team_system + 1],
         strategy_id = strat.id,
         route_id = route_id,
+        trial_strategy = (trial_strategy ~= nil and trial_strategy ~= "") and tostring(trial_strategy) or "auto",
+        achievement_mode = trials.normalize_achievement_mode(achievement_mode),
+        allow_coin_power_trial = is_enabled(allow_coin_power_trial),
         use_damage_p = strat.use_damage_p,
         avoid_skill_3 = strat.avoid_skill_3,
         prioritize_skill_3 = strat.prioritize_skill_3,
@@ -192,6 +209,14 @@ function Mirror.new(team_setting, team_num)
         pass_coins = nil,
         bequest_from_the_previous_game = false,
     }, Mirror)
+    local applied_ach = trials.apply_achievement_mode(inst)
+    if applied_ach ~= "none" then
+        log.info(string.format(
+            "[achievement] 启用镜牢成就模式=%s trial_strategy=%s reward_cards_select=%s",
+            tostring(applied_ach), tostring(inst.trial_strategy), tostring(inst.reward_cards_select)
+        ))
+    end
+    return inst
 end
 
 function Mirror:_time_call(fn, ...)

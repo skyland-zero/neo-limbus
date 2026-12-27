@@ -447,6 +447,103 @@ local function test_run12_log_optimizations(check, set_responder)
     set_responder(function() return { ok = true } end)
 end
 
+local function test_mirror_trials(check, set_responder)
+    local trials = require("shared.mirror.trials")
+    local reward_mod = require("shared.mirror.reward")
+    local stp = require("shared.mirror.select_theme_pack")
+
+    -- 1) Parsing ZH / EN / fullwidth modifiers
+    local p_zh = trials.parse_trials("硬币威力提升 +１ 体力上限 +20%")
+    check(#p_zh == 2 and p_zh[1].kind == "coin_power" and p_zh[1].value == 1 and p_zh[2].kind == "max_hp" and p_zh[2].value == 20, "trials parse zh coin_power + max_hp")
+    local p_en = trials.parse_trials("Offense Level +6, Defense Level +3, Damage Taken -15%")
+    check(#p_en == 3, "trials parse en offense/defense/damage_taken")
+    local p_bp = trials.parse_trials("Base Power +2 / Final Power +1 / Clash Power +1")
+    check(#p_bp == 3 and p_bp[1].kind == "base_power" and p_bp[1].value == 2, "trials parse base/final/clash power")
+
+    -- 2) Strategy resolution
+    check(trials.resolve_strategy("auto", { hard_mode = false, floor = 3 }) == "speed", "auto resolves normal 5F to speed")
+    check(trials.resolve_strategy("auto", { hard_mode = true, floor = 12 }) == "safe", "auto resolves hard 12F to safe")
+    check(trials.resolve_strategy("auto", { defense_for_solo = true }) == "evade_solo", "auto resolves solo to evade_solo")
+    check(trials.resolve_strategy("auto", { route_id = "rupture_thrill_route" }) == "true_damage", "auto resolves rupture route to true_damage")
+    check(trials.resolve_strategy("auto", { achievement_mode = "collect_gifts" }) == "achievement_collect", "auto resolves collect_gifts")
+
+    -- 3) Scoring priority guarantees
+    local s_coin_sys = trials.score_card({ text = "硬币威力 +1", is_owned = false, system_match = true }, "safe")
+    local s_hp_neu = trials.score_card({ text = "体力上限 +25%", is_owned = false, system_match = false }, "safe")
+    check(s_hp_neu > s_coin_sys, "safe avoids Coin Power +1 even when system matches")
+
+    local s_td_hp = trials.score_card({ text = "Max HP +35%, Defense Level +6", is_owned = false }, "true_damage")
+    local s_td_off = trials.score_card({ text = "Offense Level +3", is_owned = false }, "true_damage")
+    check(s_td_hp > s_td_off, "true_damage prefers HP/Def over Offense Level")
+
+    local s_evade_off = trials.score_card({ text = "Offense Level +3", is_owned = false }, "evade_solo")
+    local s_safe_off = trials.score_card({ text = "Offense Level +3", is_owned = false }, "safe")
+    check(s_evade_off < s_safe_off, "evade_solo penalizes Offense Level harder than safe")
+
+    local s_ach_new = trials.score_card({ text = "体力上限 +20%", is_owned = false }, "achievement_collect")
+    local s_ach_owned = trials.score_card({ text = "体力上限 +20%", is_owned = true }, "achievement_collect")
+    local s_ach_coin = trials.score_card({ text = "硬币威力 +1", is_owned = false }, "achievement_collect")
+    local s_ach_coin_ok = trials.score_card({ text = "硬币威力 +1", is_owned = false }, "achievement_collect", { allow_coin_power = true })
+    check(s_ach_new > s_ach_owned and s_ach_new > s_ach_coin and s_ach_coin_ok > s_ach_coin, "achievement_collect favors unowned and respects coin guard")
+
+    -- 4) Achievement mode overrides
+    local m_noshop = { achievement_mode = "no_shop_refresh", shop = { max_keyword_refresh = 2, max_normal_refresh = 2, do_not_fuse = false, fuse_switch = true, fuse_aggressive_switch = true } }
+    trials.apply_achievement_mode(m_noshop)
+    check(m_noshop.shop.max_keyword_refresh == 0 and m_noshop.shop.max_normal_refresh == 0 and m_noshop.shop.do_not_fuse == true, "no_shop_refresh locks refreshes and fusion")
+
+    local m_col = { achievement_mode = "collect_gifts", trial_strategy = "auto", shop = { do_not_buy = true } }
+    trials.apply_achievement_mode(m_col)
+    check(m_col.trial_strategy == "achievement_collect" and m_col.reward_cards_select == 3 and m_col.shop.do_not_buy == false, "collect_gifts prioritizes unowned and gain_ego")
+
+    local m_hoard = { achievement_mode = "cost_hoard_3000", shop = { ignore_shop = { 0, 0, 0, 0, 0 }, do_not_buy = true, do_not_fuse = false, do_not_enhance = false, do_not_sell = false } }
+    trials.apply_achievement_mode(m_hoard)
+    check(m_hoard.reward_cards_select == 2 and m_hoard.shop.ignore_shop[1] == 1 and m_hoard.shop.ignore_shop[4] == 0 and m_hoard.shop.do_not_enhance == true, "cost_hoard_3000 skips F1-3 shops and picks cost cards")
+
+    -- 5) High-floor (>=10 hard) dangerous pack avoidance
+    local ov_zh12, ov_en12 = stp._build_route_pack_overrides("hos_ryoshu_solo_route", 12, true)
+    check(ov_zh12 ~= nil and ov_zh12["电羊"] == -5 and ov_zh12["不思观望"] == -5 and ov_en12["electric sheep"] == -5, "hard F12 avoids electric sheep and unthinking packs")
+
+    -- 6) reward.acquire_ego_gift selects safe neutral card over Coin Power +1 system card
+    local clicked_pts = {}
+    local fake_mirror = {
+        system = "poise",
+        second_system = false,
+        trial_strategy = "safe",
+        hard_mode = true,
+        floor = 11,
+        allow_coin_power_trial = false,
+        shop = { fuse_IV = false },
+    }
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "get_bbox" then return { found = true, bbox = { 1400, 900, 1700, 1000 } } end
+        if op == "find_element" then
+            if type(a.target) == "string" and a.target:find("acquire_ego_gift_card.png", 1, true) then
+                return { found = true, items = { { 300, 400 }, { 850, 400 }, { 1400, 400 } } }
+            end
+            if type(a.target) == "string" and a.target:find("poise.png", 1, true) then
+                if a.my_crop and a.my_crop[1] < 400 then return { found = true, x = 350, y = 300 } end
+                return { found = false }
+            end
+            return { found = false }
+        end
+        if op == "find_language_text" then return { found = false } end
+        if op == "find_text_element" then return { found = true, text = "0/1" } end
+        if op == "ocr_canvas" then
+            local c = a.crop or { 0, 0, 0, 0 }
+            if c[1] < 400 then return { ok = true, txts = { "硬币威力 +1" } } end
+            if c[1] < 1000 then return { ok = true, txts = { "基础威力 +2" } } end
+            return { ok = true, txts = { "体力上限 +20%" } }
+        end
+        if op == "mouse_click" then clicked_pts[#clicked_pts + 1] = { a.x, a.y }; return { ok = true } end
+        return { ok = true }
+    end)
+    reward_mod.acquire_ego_gift(fake_mirror, 1)
+    check(#clicked_pts >= 1 and clicked_pts[1][1] == 1400, "acquire_ego_gift picks safe card #3 over Coin/Base Power trials")
+
+    set_responder(function() return { ok = true } end)
+end
+
 local function run_tests()
     -- util
     local full_ws = string.char(0xE3, 0x80, 0x80) -- U+3000
@@ -540,20 +637,38 @@ local function run_tests()
     check(type(bim.back_init_menu) == "function" and bim.LOOP_COUNT == 30, "back_init_menu export")
 
     -- retry
-    local retry = require("shared.system.retry")
-    check(type(retry.retry) == "function" and type(retry.check_times) == "function" and type(retry.kill_game) == "function", "retry exports")
-    check(type(retry.ensure_simulator_game_started) == "function" and type(retry.click_title_screen_safely) == "function", "retry more exports")
-    check(retry.get_task_stall_timeout() == 90, "retry stall timeout default")
-    check(retry.check_times(1767225600, 90, false) == false, "retry check_times fresh")
-    local orig_kill, orig_restart = retry.kill_game, retry.restart_game
-    local killed, restarted = false, false
-    retry.kill_game = function() killed = true end
-    retry.restart_game = function() restarted = true end
-    check(retry.check_times(1767225600 - 100, 90, false) == true and killed and restarted, "retry check_times timeout")
-    retry.kill_game, retry.restart_game = orig_kill, orig_restart
-    rpc_calls = {}
-    retry.click_title_screen_safely()
-    check(#rpc_calls >= 1 and rpc_calls[#rpc_calls].op == "mouse_click_blank", "retry title tap pc path")
+    do
+        local retry = require("shared.system.retry")
+        check(type(retry.retry) == "function" and type(retry.check_times) == "function" and type(retry.kill_game) == "function", "retry exports")
+        check(type(retry.ensure_simulator_game_started) == "function" and type(retry.click_title_screen_safely) == "function", "retry more exports")
+        check(retry.get_task_stall_timeout() == 90, "retry stall timeout default")
+        check(retry.check_times(1767225600, 90, false) == false, "retry check_times fresh")
+        retry.reset_restart_guard()
+        local orig_kill, orig_restart = retry.kill_game, retry.restart_game
+        local killed, restarted = false, false
+        retry.kill_game = function() killed = true end
+        retry.restart_game = function() restarted = true end
+        check(retry.check_times(1767225600 - 100, 90, false) == true and killed and restarted, "retry check_times timeout")
+        -- Rolling window guard: second restart allowed, third blocked; re-entrancy blocked.
+        local killed2, restarted2 = false, false
+        retry.kill_game = function() killed2 = true end
+        retry.restart_game = function() restarted2 = true end
+        check(retry.check_times(1767225600 - 100, 90, false) == true and killed2 and restarted2, "retry check_times allows 2nd restart")
+        local killed3, restarted3 = false, false
+        retry.kill_game = function() killed3 = true end
+        retry.restart_game = function() restarted3 = true end
+        check(retry.check_times(1767225600 - 100, 90, false) == true and not killed3 and not restarted3, "retry check_times blocks 3rd restart in window")
+        retry.reset_restart_guard()
+        retry._in_recovery = true
+        local ok_rec, reason_rec = retry.can_auto_restart(1767225600)
+        check(ok_rec == false and reason_rec == "in_recovery", "retry blocks recursive restart during recovery")
+        retry.reset_restart_guard()
+        retry.kill_game, retry.restart_game = orig_kill, orig_restart
+        rpc_calls = {}
+        retry._last_title_screen_tap_time = 0
+        retry.click_title_screen_safely()
+        check(#rpc_calls >= 1 and rpc_calls[#rpc_calls].op == "mouse_click" and rpc_calls[#rpc_calls].args.y > 700, "retry title tap pc clicks TOUCH TO START")
+    end
 
     -- task_hooks
     local th = require("shared.runtime.task_hooks")
@@ -647,7 +762,7 @@ local function run_tests()
     local h = require("shared.runtime.limbus_util").mod("shared.mirror.search_road")
     check(h == sr, "util.mod returns registered module")
     check(type(bim.set_reward_card_handler) == "function", "back_init_menu reward_card hook")
-    check(type(retry.set_recovery_handler) == "function", "retry recovery hook")
+    check(type(require("shared.system.retry").set_recovery_handler) == "function", "retry recovery hook")
 
     -- in_shop
     local defs = require("shared.runtime.cfg_defaults")
@@ -802,9 +917,17 @@ local function run_tests()
 
     -- tool runners (AALC tasks/tools)
     local ib = require("shared.battle.infinite_battle")
-    local runner = ib.InfiniteBattleRunner.new({ defense = true, defense_on_turn1 = true, choice_event_handling = false })
+    local runner = ib.InfiniteBattleRunner.new({ defense = true, defense_on_turn1 = true, choice_event_handling = false, prioritize_skill_3 = true })
     check(runner.defense == true and runner.defense_on_turn1 == true and runner.choice_event_handling == false, "InfiniteBattleRunner options")
-    check(runner.battle ~= nil and runner.battle.is_tool == true, "InfiniteBattleRunner tool battle")
+    check(runner.use_damage_p == false and runner.prioritize_skill_3 == true and runner.avoid_skill_3 == false, "InfiniteBattleRunner defaults winrate P and forwards skill flags")
+    check(runner.battle ~= nil and runner.battle.is_tool == true and runner.battle.use_damage_p == false, "InfiniteBattleRunner tool battle")
+    local captured_fight_opts = nil
+    local orig_fight = runner.battle.fight
+    runner.initialized = true
+    runner.battle.fight = function(_, opts) captured_fight_opts = opts end
+    runner:run()
+    runner.battle.fight = orig_fight
+    check(captured_fight_opts ~= nil and captured_fight_opts.infinite_battle == true and captured_fight_opts.use_damage_p == false and captured_fight_opts.prioritize_skill_3 == true and captured_fight_opts.avoid_skill_3 == false, "InfiniteBattleRunner forwards battle opts to fight")
     runner:stop()
     check(runner.battle.running == false, "InfiniteBattleRunner stop")
     local shot = require("shared.tools.screenshot_tool")
@@ -818,6 +941,7 @@ local function run_tests()
     -- regression tests: lock down core behavior before syntax refactor
     -- 1) retry stall timeout parsing & loop exit
     do
+        local retry = require("shared.system.retry")
         local saved_timeout = rawget(cfg_mod.cfg, "task_stall_timeout")
         rawset(cfg_mod.cfg, "task_stall_timeout", "45")
         check(retry.get_task_stall_timeout() == 45, "retry timeout string parse")
@@ -1530,6 +1654,165 @@ local function run_tests()
         -- Mandatory spiderweb acquisition & hard-gate tests
         test_spiderweb_gate(check, prep, obs_mod, function(fn) rpc_responder = fn end)
         test_run12_log_optimizations(check, function(fn) rpc_responder = fn end)
+        test_mirror_trials(check, function(fn) rpc_responder = fn end)
+
+        -- Event stages (BokGak / Intervallo) pure helpers & safety guards
+        do
+            local ev = require("shared.event.event_stages")
+            check(ev.parse_stage_code("8.5-1 家主的证明") == "8.5-1", "event parse_stage_code 8.5-1")
+            check(ev.parse_stage_code("8.5-12 证明") == "8.5-12", "event parse_stage_code 8.5-12")
+            check(ev.parse_stage_code("B.5-I") == "8.5-1", "event parse_stage_code ocr typo B.5-I")
+            check(ev.parse_stage_code("48.5-1") == "8.5-1", "event parse_stage_code strips icon digit 48.5-1")
+            check(ev.parse_stage_code("8,5-5") == "8.5-5", "event parse_stage_code comma 8,5-5")
+            check(ev.parse_stage_code("8.5-S") == "8.5-5", "event parse_stage_code ocr typo 8.5-S")
+            check(ev.parse_stage_code("3-14") == "3-14", "event parse_stage_code 3-14")
+            check(ev.parse_stage_order("8.5-3") > ev.parse_stage_order("8.5-2"), "event stage order 8.5-3 > 8.5-2")
+            check(ev.parse_stage_order("8.5-12") > ev.parse_stage_order("8.5-3"), "event stage order 8.5-12 > 8.5-3")
+            check(ev.parse_stage_code("no code here") == nil, "event parse_stage_code nil")
+
+            check(ev.classify_popup("服务器发生错误。请稍后再试。") == "server_error", "event classify server_error zh")
+            check(ev.classify_popup("Server error, please try again later") == "server_error", "event classify server_error en")
+            check(ev.classify_popup("狂气不足，是否购买") == "stamina_guard", "event classify stamina_guard lunacy")
+            check(ev.classify_popup("Not enough Enkephalin. Refill?") == "stamina_guard", "event classify stamina_guard en")
+            check(ev.classify_popup("服务器发生错误 狂气") == "server_error", "event server error wins over stamina")
+            check(ev.classify_popup("是否跳过剧情？") == "skip_confirm", "event classify skip_confirm")
+            check(ev.classify_popup("已领取奖励 40 确认") == "reward_modal", "event classify reward_modal zh")
+            check(ev.classify_popup("Rewards Obtained") == "reward_modal", "event classify reward_modal en")
+            check(ev.classify_popup("所有课程都结束了。成长记录将被覆盖。") == "minigame_reset_confirm", "event classify minigame_reset_confirm")
+            check(ev.classify_popup("正常文本") == "none", "event classify none")
+
+            check(ev.is_event_home_text("奖励兑换 480 活动加成角色") == true, "event home text zh")
+            check(ev.is_event_home_text("Reward Exchange") == true, "event home text en")
+            check(ev.is_event_home_text("玻璃窗 罪人 驾驶席 放映室 提取 自动贩卖") == false, "event home rejects lobby nav bar")
+            check(ev.is_event_home_text("镜像迷宫") == false, "event home text negative")
+            check(ev.is_drive_screen_text("采光 镜像迷宫 折射轨道") == true, "event drive screen text zh")
+            check(ev.is_drive_screen_text("布隆布隆，可以吗？ SEASON 7") == false, "event drive screen rejects lobby")
+
+            check(ev.is_minigame_text("三十日课程 确认成长") == true, "event minigame text zh")
+            check(ev.is_minigame_text("Ordinary Battle") == false, "event minigame text negative")
+
+            local nx, ny = ev.pick_difficulty_ratio("normal")
+            local hx, hy = ev.pick_difficulty_ratio("hard")
+            local ax, ay = ev.pick_difficulty_ratio("auto")
+            check(nx ~= nil and hx ~= nil and hx > nx and ny == hy, "event difficulty toggle coords")
+            check(ax == nil and ay == nil, "event difficulty auto ratio nil")
+
+            local runner = ev.new({ difficulty = "hard", max_stages = 99, team_number = 0 })
+            check(runner.difficulty == "hard" and runner.max_stages == 50 and runner.team_number == 1, "event runner clamps opts")
+            check(runner.use_damage_p == false and runner.skip_story == true and runner.claim_ex_rewards == true, "event runner defaults")
+
+            -- Guard check: stamina/lunacy popup stops without confirming
+            local clicked = {}
+            rpc_responder = function(op, a)
+                if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+                if op == "get_text_from_screenshot" then return { ok = true, items = { "狂气不足", "是否消耗狂气补充" } } end
+                if op == "find_language_text" then return { ok = true, found = true, x = 700, y = 700, lang = "zh_cn" } end
+                if op == "click" or op == "mouse_click" then
+                    clicked[#clicked + 1] = a
+                    return { ok = true }
+                end
+                return { ok = true }
+            end
+            local res = runner:check_blocking_popup()
+            check(res == "stop" and runner.stopped_reason == "stamina_guard", "event runner stops on stamina_guard")
+            -- Ensure is_in_battle forward declarations work and reject stage map
+            rpc_responder = function(op)
+                if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+                if op == "get_text_from_screenshot" then return { ok = true, items = { "NORMAL", "HARD" } } end
+                if op == "find_element" then return { ok = true, found = true, x = 100, y = 100 } end
+                return { ok = true }
+            end
+            check(ev.is_in_battle(1920, 1080) == false, "event is_in_battle rejects stage map")
+            local tb = require("shared.battle.battle_parts.to_battle")
+            check(tb.is_underleveled_battle_popup("当前编队的平均等级低于推荐配置。是否进行战斗？") == true, "to_battle detects underleveled popup zh")
+            check(tb.is_underleveled_battle_popup("Average level is lower than recommended.") == true, "to_battle detects underleveled popup en")
+            check(tb.is_underleveled_battle_popup("当前编队已准备就绪") == false, "to_battle rejects unrelated text")
+            rpc_responder = function() return { ok = true } end
+        end
+
+        -- Event reward exchange (pure planning, classification, parsers)
+        do
+            local ex = require("shared.event.event_exchange")
+            check(ex.parse_price_text("x1000") == 1000, "exchange parse_price x1000")
+            check(ex.parse_price_text("×25") == 25, "exchange parse_price ×25")
+            check(ex.parse_price_text("750") == 750, "exchange parse_price bare 750")
+            check(ex.parse_price_text("abc") == nil, "exchange parse_price nil")
+
+            local r1, c1 = ex.parse_remaining_text("剩余 6/6")
+            check(r1 == 6 and c1 == 6, "exchange parse_remaining 6/6")
+            local r2 = ex.parse_remaining_text("剩余兑换次数 1")
+            check(r2 == 1, "exchange parse_remaining modal single")
+
+            check(ex.parse_balance("1,240") == 1240, "exchange parse_balance comma")
+            check(ex.classify_item("黑兽 - 酉 辛克莱") == "welfare_id", "exchange classify welfare id")
+            check(ex.classify_item("脑啡肽盒子") == "enkephalin_box", "exchange classify enkephalin")
+            check(ex.classify_item("提取券") == "extraction_ticket", "exchange classify ticket")
+            check(ex.classify_item("切磋琢春特别票券装饰") == "cosmetic", "exchange classify ticket deco as cosmetic")
+            check(ex.classify_item("切琢春-特别车票") == "cosmetic", "exchange classify special ticket as cosmetic")
+            check(ex.classify_item("切磋琢春横幅") == "cosmetic", "exchange classify banner")
+            check(ex.classify_item("自选自我碎片箱") == "shard_crate_select", "exchange classify shard select")
+
+            local sample = {
+                { name = "黑兽 - 酉 辛克莱", cost = 1000, remaining = 1, page = 1, row = 1, col = 1 },
+                { name = "脑啡肽盒子", cost = 25, remaining = 6, page = 1, row = 2, col = 3 },
+                { name = "提取券", cost = 20, remaining = 20, page = 1, row = 2, col = 4 },
+                { name = "切磋琢春横幅", cost = 200, remaining = 1, page = 1, row = 2, col = 2 },
+            }
+            local p_hold, reason_hold, wf = ex.plan_purchases(sample, 480, { priority_mode = "practical", reserve_for_welfare = true })
+            check(reason_hold == "reserved_for_welfare" and #p_hold == 0 and wf ~= nil and wf.cost == 1000, "exchange reserves for welfare id")
+
+            local p_buy, reason_buy = ex.plan_purchases(sample, 480, { priority_mode = "practical", reserve_for_welfare = false, skip_cosmetics = true })
+            check(reason_buy == "ok" and #p_buy == 2, "exchange buys boxes + tickets when reserve off")
+            check(p_buy[1].name == "脑啡肽盒子" and p_buy[1].qty == 6 and p_buy[1].total_cost == 150, "exchange prioritizes enkephalin boxes x6")
+            check(p_buy[2].name == "提取券" and p_buy[2].qty == 16 and p_buy[2].total_cost == 320, "exchange fills remaining with tickets x16")
+
+            local p_floor = ex.plan_purchases(sample, 200, { priority_mode = "resources_only", reserve_for_welfare = false, reserve_currency = 100 })
+            check(#p_floor == 1 and p_floor[1].qty == 4, "exchange respects reserve_currency floor")
+
+            local p_cos = ex.plan_purchases(sample, 260, { priority_mode = "cosmetics_first", reserve_for_welfare = false, skip_cosmetics = false })
+            check(p_cos[1].name == "切磋琢春横幅", "exchange cosmetics_first picks banner first")
+        end
+
+        -- Spring Cultivation (8.5-4) guide heuristics & combo engine
+        do
+            local cult = require("shared.event.spring_cultivation")
+            check(#cult.COMBOS == 19, "cultivation embeds all 19 verified combos")
+            check(cult.parse_day("第1天") == 1 and cult.parse_day("第30天") == 30, "cultivation parse_day zh")
+            check(cult.parse_day("Day 12") == 12, "cultivation parse_day en")
+            local sv, sc = cult.parse_stat_pair("420/1000")
+            check(sv == 420 and sc == 1000, "cultivation parse_stat_pair 420/1000")
+            check(cult.identify_sinner("黑兽良秀") == "ryoshu", "cultivation identify_sinner zh")
+            check(cult.identify_sinner("Hong Lu") == "honglu", "cultivation identify_sinner en")
+
+            -- High morale picks Omniscient Artist (Hong Lu + Ryoshu) + Courage (Yi Sang + Hong Lu)
+            local high_triple, high_hits = cult.choose_best_triple(
+                { "honglu", "ryoshu", "yisang", "outis", "meursault" },
+                { zhi = 200, yong = 200, ren = 200, morale = 90, combos_seen = {} },
+                "balanced_900"
+            )
+            local has_hr = false
+            for _, cid in ipairs(high_hits) do
+                if cid == "omniscient_artist" then has_hr = true end
+            end
+            check(#high_triple == 3 and has_hr == true, "cultivation high morale picks HongLu+Ryoshu +50% burst")
+
+            -- Low morale (<45) prioritizes morale-recovery combos (e.g. Gregor+Outis / Heathcliff+Ryoshu)
+            local low_triple, low_hits = cult.choose_best_triple(
+                { "gregor", "outis", "ryoshu", "faust", "yisang" },
+                { zhi = 200, yong = 200, ren = 200, morale = 25, combos_seen = {} },
+                "balanced_900"
+            )
+            local has_heal = false
+            for _, cid in ipairs(low_hits) do
+                if cid == "drill_sergeants" or cid == "hotboxed" then has_heal = true end
+            end
+            check(#low_triple == 3 and has_heal == true, "cultivation low morale prioritizes recovery combos")
+
+            -- combo_collect boosts unseen combo heavily
+            local unseen_score = cult.score_combo(cult.COMBOS[1], { morale = 80, combos_seen = {} }, "combo_collect")
+            local seen_score = cult.score_combo(cult.COMBOS[1], { morale = 80, combos_seen = { [cult.COMBOS[1].id] = true } }, "combo_collect")
+            check(unseen_score > seen_score + 80, "cultivation combo_collect boosts unseen combo")
+        end
     end
 
     return failed

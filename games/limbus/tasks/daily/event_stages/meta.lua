@@ -1,0 +1,25 @@
+return {
+    id = "event_stages",
+    name = "活动推图 (BokGak)",
+    description = "自动推进当前复刻/间章活动关卡（支持 NORMAL/HARD 切换、自动领 EX 奖励、剧情跳过、防狂气误耗与养成小游戏安全暂停）",
+    group = "日常",
+    phase = "Limbus",
+    options = {
+        {
+            key = "difficulty",
+            label = "难度",
+            type = "select",
+            default = "hard",
+            choices = { "hard", "normal", "auto" },
+        },
+        { key = "team_number", label = "编队编号", type = "number", default = "1" },
+        { key = "max_stages", label = "单轮最大关卡数", type = "number", default = "15" },
+        { key = "skip_story", label = "自动跳过剧情", type = "bool", default = "true" },
+        { key = "claim_ex_rewards", label = "顺便领取EX进度奖励", type = "bool", default = "true" },
+        { key = "auto_exchange", label = "结束后按优先级兑换商店", type = "bool", default = "false" },
+        { key = "use_damage_p", label = "使用伤害P（默认胜率P）", type = "bool", default = "false", advanced = true },
+        { key = "defense_first_round", label = "首回合守备", type = "bool", default = "false", advanced = true },
+        { key = "prioritize_skill_3", label = "优先三技能", type = "bool", default = "false", advanced = true },
+        { key = "avoid_skill_3", label = "避免三技能", type = "bool", default = "false", advanced = true },
+    },
+}

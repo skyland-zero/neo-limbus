@@ -193,25 +193,48 @@ local function is_ascii_key(s)
     return type(s) == "string" and string.match(s, "^[%w%s_%.'-]+$") ~= nil
 end
 
-local function build_route_pack_overrides(route_id, floor)
+local HIGH_FLOOR_AVOID_PACKS_ZH = {
+    ["电羊"] = -5,
+    ["電羊"] = -5,
+    ["不思观望"] = -5,
+    ["不思觀望"] = -5,
+}
+
+local HIGH_FLOOR_AVOID_PACKS_EN = {
+    ["electric sheep"] = -5,
+    unthinking = -5,
+}
+
+local function build_route_pack_overrides(route_id, floor, hard_mode)
     local packs = routes_data.get_floor_packs(route_id, floor)
-    if #packs == 0 then return nil, nil end
-    local ov_zh, ov_en = {}, {}
-    for idx, p in ipairs(packs) do
-        local w = idx <= 2 and 3 or 2
-        if is_ascii_key(p) then
-            ov_en[p] = w
-        else
-            ov_zh[p] = w
+    local ov_zh, ov_en = nil, nil
+    if #packs > 0 then
+        ov_zh, ov_en = {}, {}
+        for idx, p in ipairs(packs) do
+            local w = idx <= 2 and 3 or 2
+            if is_ascii_key(p) then
+                ov_en[p] = w
+            else
+                ov_zh[p] = w
+            end
         end
     end
     if route_id == "hos_ryoshu_solo_normal_route" then
+        ov_zh = ov_zh or {}
+        ov_en = ov_en or {}
         for k, v in pairs(FAST_NORMAL_PACK_OVERRIDES_ZH) do
             if ov_zh[k] == nil or v < 0 then ov_zh[k] = v end
         end
         for k, v in pairs(FAST_NORMAL_PACK_OVERRIDES_EN) do
             if ov_en[k] == nil or v < 0 then ov_en[k] = v end
         end
+    end
+    -- F10–F15 extreme/high-adversity: avoid zero-frame unclashable AoE wipe packs.
+    if is_enabled(hard_mode) and (tonumber(floor) or 0) >= 10 then
+        ov_zh = ov_zh or {}
+        ov_en = ov_en or {}
+        for k, v in pairs(HIGH_FLOOR_AVOID_PACKS_ZH) do ov_zh[k] = v end
+        for k, v in pairs(HIGH_FLOOR_AVOID_PACKS_EN) do ov_en[k] = v end
     end
     return ov_zh, ov_en
 end
@@ -233,7 +256,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
         theme_pack_list_en = theme_list.get_effective_theme_pack_list(hard_mode, "en", team_num, use_custom_theme_pack_weight)
     end
     local min_preferred = util.to_int(theme_list.preferred_thresholds)
-    local ov_zh, ov_en = build_route_pack_overrides(route_id, floor)
+    local ov_zh, ov_en = build_route_pack_overrides(route_id, floor, hard_mode)
     if ov_zh ~= nil then
         theme_pack_list_zh = apply_pack_overrides(theme_pack_list_zh, ov_zh)
         theme_pack_list_en = apply_pack_overrides(theme_pack_list_en, ov_en)

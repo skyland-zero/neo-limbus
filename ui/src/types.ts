@@ -23,7 +23,7 @@ export interface HumanPersonaSummary {
   sampleHz: number;
 }
 
-export type TaskGroup = "镜牢与战斗" | "日常与资源" | "工具与控制";
+export type TaskGroup = "战斗" | "日常" | "工具";
 
 export type OptionKind = "select" | "switch" | "number" | "text";
 

@@ -15,12 +15,46 @@ M._last_title_screen_tap_time = 0.0
 M._last_simulator_alive_check_time = 0.0
 M.DEFAULT_TASK_STALL_TIMEOUT = 90
 M.MIN_TASK_STALL_TIMEOUT = 30
+M.MAX_AUTO_RESTARTS_PER_WINDOW = 2
+M.RESTART_WINDOW_SECONDS = 600
+M._in_recovery = false
+M._restart_timestamps = {}
 
 local DEFAULT_TASK_STALL_TIMEOUT = M.DEFAULT_TASK_STALL_TIMEOUT
 local MIN_TASK_STALL_TIMEOUT = M.MIN_TASK_STALL_TIMEOUT
 
 local is_enabled = util.is_enabled
 local recovery_handler = nil
+
+local function can_auto_restart(now_s)
+    local now = now_s or time.wall_s()
+    local kept = {}
+    local window = M.RESTART_WINDOW_SECONDS or 600
+    for _, ts in ipairs(M._restart_timestamps) do
+        if now - ts < window then
+            kept[#kept + 1] = ts
+        end
+    end
+    M._restart_timestamps = kept
+    if M._in_recovery then
+        return false, "in_recovery"
+    end
+    if #kept >= (M.MAX_AUTO_RESTARTS_PER_WINDOW or 2) then
+        return false, "restart_limit"
+    end
+    return true, nil
+end
+M.can_auto_restart = can_auto_restart
+
+local function record_auto_restart(now_s)
+    M._restart_timestamps[#M._restart_timestamps + 1] = now_s or time.wall_s()
+end
+
+local function reset_restart_guard()
+    M._in_recovery = false
+    M._restart_timestamps = {}
+end
+M.reset_restart_guard = reset_restart_guard
 
 local function set_recovery_handler(fn)
     recovery_handler = fn
@@ -33,13 +67,8 @@ local game_processes = lifecycle._game_processes
 local kill_game = lifecycle.kill_game
 
 local function click_title_screen_safely()
-    if not is_enabled(cfg.simulator) then
-        Auto.mouse_click_blank({ times = 1 })
-        return
-    end
-
     local now = time.wall_s()
-    if now - M._last_title_screen_tap_time < 15 then
+    if now - M._last_title_screen_tap_time < 8 then
         return
     end
     M._last_title_screen_tap_time = now
@@ -50,18 +79,36 @@ local function click_title_screen_safely()
     end
     local height = util.to_int(win_size)
     local width = util.to_int(height * 16 / 9)
+    if not is_enabled(cfg.simulator) then
+        -- Click the center-lower TOUCH TO START banner (well away from Clear Cache / Custom Language at bottom-left).
+        Auto.mouse_click({ util.to_int(width * 0.50), util.to_int(height * 0.72) })
+        return
+    end
+
     local tap_points = { { 0.86, 0.80 }, { 0.74, 0.83 }, { 0.91, 0.58 } }
     local point = tap_points[(math.floor(now / 10) % #tap_points) + 1]
     Auto.mouse_click({ util.to_int(width * point[1]), util.to_int(height * point[2]) })
 end
 
 local function restart_game()
-    lifecycle.init_game()
-    Auto.sleep(3)
-    if recovery_handler ~= nil then
-        return recovery_handler()
+    if M._in_recovery then
+        log.warning("已在重启恢复流程中，跳过递归重启")
+        return false
     end
-    return true
+    M._in_recovery = true
+    local ok, res = pcall(function()
+        lifecycle.init_game()
+        Auto.sleep(3)
+        if recovery_handler ~= nil then
+            return recovery_handler()
+        end
+        return true
+    end)
+    M._in_recovery = false
+    if not ok then
+        error(res, 0)
+    end
+    return res
 end
 
 local function parse_int_value(raw)
@@ -115,6 +162,15 @@ local function check_times(start_time, timeout, logs)
         Auto.sleep(1)
     end
     if now_time - start_time > timeout then
+        local allowed, reason = can_auto_restart(now_time)
+        if not allowed then
+            log.warning(string.format(
+                "已卡死超过%s秒，但触发防循环重启保护(%s)，不再强杀重启游戏",
+                tostring(timeout), tostring(reason)
+            ))
+            return true
+        end
+        record_auto_restart(now_time)
         log.info("已卡死超过" .. tostring(timeout) .. "秒，尝试关闭重启游戏")
         M.kill_game()
         M.restart_game()
@@ -152,6 +208,7 @@ local function retry()
                 return false
             end
             if Auto.take_screenshot() == nil or Auto.find_element("base/connecting_assets.png") then
+                Auto.sleep(0.5)
                 keep_going = true
                 break
             end
