@@ -173,7 +173,7 @@ local function select_observe_ego_gift(self)
 
     local first_point = nil
     local second_point = nil
-    for _ = 1, 5 do
+    for attempt = 1, 6 do
         if first_point and second_point then
             break
         end
@@ -198,6 +198,9 @@ local function select_observe_ego_gift(self)
                 Auto.mouse_click({ point[1], point[2] })
                 Auto.sleep(0.5)
             end
+        end
+        if (not first_point or not second_point) and attempt < 6 then
+            Auto.sleep(0.35)
         end
     end
 

@@ -497,7 +497,7 @@ local function run(self)
             return "continue"
         end
 
-        if (not self.observe_done) and (not self.spiderweb_confirmed)
+        if self.observe_ego_gift and (not self.observe_done) and (not self.spiderweb_confirmed)
             and (Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
             or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })) then
             preparing = true

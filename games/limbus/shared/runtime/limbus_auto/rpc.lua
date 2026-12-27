@@ -208,6 +208,7 @@ function M.log(level, msg, extra)
     if level == "warning" then level = "warn" end
     local s = type(msg) == "string" and msg or tostring(msg)
     if extra ~= nil then s = s .. " " .. tostring(extra) end
+    if s == "" then return end
     call("log", { msg = s, level = level or "info" })
 end
 

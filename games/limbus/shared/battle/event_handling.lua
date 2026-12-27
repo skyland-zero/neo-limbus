@@ -231,7 +231,21 @@ function is_edit_distance_one(s1, s2)
     return (len2 - j + 1) <= 1
 end
 
-local EXACT_MATCH = { { "low", "low" } }
+local EXACT_MATCH = {
+    { "不可选中", "unavailable" },
+    { "不可選中", "unavailable" },
+    { "不可选", "unavailable" },
+    { "极高", "very high" },
+    { "極高", "very high" },
+    { "极低", "very low" },
+    { "極低", "very low" },
+    { "普通", "normal" },
+    { "一般", "normal" },
+    { "中等", "normal" },
+    { "高", "high" },
+    { "低", "low" },
+    { "low", "low" },
+}
 local FUZZY_MATCH = {
     { "veryhigh", "very high" },
     { "high", "high" },

@@ -83,7 +83,8 @@
     },
     "clipboard": true,
     "picker": true,
-    "windows": true
+    "windows": true,
+    "application": true
   },
   "dependencies": {
     "neo-limbus-native": {

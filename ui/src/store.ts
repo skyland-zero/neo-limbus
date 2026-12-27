@@ -1256,6 +1256,16 @@ export function logoffChild(): void {
   sendReal("logoff");
 }
 
+export function restoreMainWindow(): void {
+  suppressViewFocus.set(false);
+  if (!desktopAvailable) return;
+  const win = Window.get("main");
+  if (!win) return;
+  win.show();
+  win.restore();
+  win.focus();
+}
+
 export function keepRunningOnExit(): void {
   exitRequested.set(false);
   exitError.set("");
@@ -1263,11 +1273,21 @@ export function keepRunningOnExit(): void {
   suppressViewFocus.set(true);
   if (dataMode() === "mock") {
     if (childStage() === "connected") viewMode.set("parked");
-    Window.get("main")?.minimize();
+    if (desktopAvailable && appSettings().minimizeToTray) {
+      Application.setQuitMode("explicit");
+      Window.get("main")?.hide();
+    } else {
+      Window.get("main")?.minimize();
+    }
     return;
   }
   sendReal("park", { offscreen: true });
-  Window.get("main")?.minimize();
+  if (desktopAvailable && appSettings().minimizeToTray) {
+    Application.setQuitMode("explicit");
+    Window.get("main")?.hide();
+  } else {
+    Window.get("main")?.minimize();
+  }
 }
 
 export function stopAndLogoffOnExit(): void {

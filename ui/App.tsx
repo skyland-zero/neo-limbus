@@ -1,6 +1,7 @@
 import { createMotion, effect, Image, mount, nativeComponent, signal, Text, View, windowSize, type ImageAsset, type JSX } from "nsh";
 import { Button, Progress, ResizablePanel, ResizablePanelGroup } from "nsh/base";
-import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
+import { Application, isAvailable as desktopAvailable, Tray, Window } from "nsh/desktop";
+import appIcon from "./assets/app_icon.png";
 import {
   AfterCompletionDialog,
   CredsDialog,
@@ -42,6 +43,7 @@ import {
   pendingQuit,
   resolvedShowcase,
   resolveShowcaseArtUrl,
+  restoreMainWindow,
   runMetrics,
   runningSummary,
   selectedTaskId,
@@ -398,9 +400,16 @@ function LimbusShellBackdrop() {
   );
 }
 
+let reopenListenerRegistered = false;
+
 function WorkbenchShell() {
   initAppUpdater();
   void initUiPrefs();
+  if (desktopAvailable && !reopenListenerRegistered) {
+    reopenListenerRegistered = true;
+    Application.setQuitMode("explicit");
+    Application.on("reopen", () => restoreMainWindow());
+  }
   const width = () => windowSize().width || 740;
   const compactSidebar = () => width() < 660;
   const wideSplit = () => width() >= WIDE_SPLIT_WIDTH;
@@ -421,6 +430,36 @@ function WorkbenchShell() {
       Application.quit();
     }
   });
+
+  if (desktopAvailable) {
+    effect(() => {
+      const st = taskStatus();
+      const tooltip = st.running ? `Neo Limbus · 正在运行 ${st.taskName}` : "Neo Limbus";
+      Tray.set({
+        icon: appIcon,
+        tooltip,
+        onClick: () => restoreMainWindow(),
+        menu: [
+          { label: "显示主窗口", onSelect: () => restoreMainWindow() },
+          {
+            label: "打开实时预览",
+            onSelect: () => {
+              restoreMainWindow();
+              selectTask("preview");
+            },
+          },
+          { type: "separator" },
+          {
+            label: "退出…",
+            onSelect: () => {
+              restoreMainWindow();
+              exitRequested.set(true);
+            },
+          },
+        ],
+      });
+    });
+  }
 
   return (
     <If
@@ -536,6 +575,7 @@ function Root() {
         defaultSize={{ width: 680, height: 476 }}
         defaultPosition="center"
         minSize={{ width: 520, height: 460 }}
+        maximizable={false}
         closeOnPress={false}
         progress={windowProgress()}
         onClosePress={() => {

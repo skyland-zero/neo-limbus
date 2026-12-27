@@ -157,7 +157,7 @@ export function ExitDialog() {
           </Text>
           <Text class="text-[12px] leading-[17px] text-muted-foreground">
             {deviceTargetMode() === "pc"
-              ? "保持挂机会最小化窗口并保留远程子会话运行；停止并注销会结束游戏和子会话（真实模式需要管理员权限）。"
+              ? "保持挂机会最小化到系统托盘并保留远程子会话运行；停止并注销会结束游戏和子会话（真实模式需要管理员权限）。"
               : "退出后将停止当前任务（模拟器本身不会被关闭）。"}
           </Text>
         </View>
@@ -189,7 +189,7 @@ export function ExitDialog() {
               onPress={stopAndLogoffOnExit}
             />
             <ActionButton
-              label="保持挂机（最小化）"
+              label="保持挂机（最小化到托盘）"
               variant="primary"
               disabled={pendingQuit()}
               onPress={keepRunningOnExit}

@@ -1584,6 +1584,7 @@ pub const Engine = struct {
 
     /// UI 通道日志：写日志文件 + 事件环 + UI 日志环，触发通知；仅进度/成功/失败等用户日志。
     pub fn publishLog(self: *Engine, level: []const u8, message: []const u8) void {
+        if (message.len == 0) return;
         var tbuf: [32]u8 = undefined;
         const now = self.nowRfc(&tbuf);
         self.writeLogFile(level, now, message);
