@@ -140,6 +140,59 @@ local function get_current_enkephalin()
     return nil
 end
 
+local function parse_modules_text(text)
+    if type(text) ~= "string" then return nil end
+    local clean = string.gsub(util.to_ascii_digits(text), "%s+", "")
+    if string.match(clean, "^%d%d?%d?%d?$") then
+        return tonumber(clean)
+    end
+    return nil
+end
+
+local function get_current_modules()
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local box_pos = Auto.find_element("home/enkephalin_box_assets.png", { threshold = 0.72, take_screenshot = true })
+    if not box_pos then
+        return nil
+    end
+    local mod_bbox = {
+        math.floor(w * 0.330),
+        math.floor(h * 0.872),
+        math.floor(w * 0.378),
+        math.floor(h * 0.913),
+    }
+    for _ = 1, 2 do
+        local ok, val = pcall(function()
+            if Auto.take_screenshot() == nil then return nil end
+            local res = Auto.ocr_canvas({ crop = mod_bbox, invert = false })
+            local txts = (type(res) == "table" and (res.txts or res)) or {}
+            local joined = {}
+            for i = 1, #txts do joined[i] = tostring(txts[i]) end
+            return parse_modules_text(table.concat(joined, ""))
+        end)
+        if not ok then
+            if util.is_cancel(val) then error(val, 0) end
+        elseif val ~= nil then
+            return val
+        end
+    end
+    return nil
+end
+
+local function required_mirror_modules(hard_mode, no_weekly_bonuses, hard_single_bonus, save_rewards)
+    if is_enabled(hard_mode) and is_enabled(save_rewards) then
+        return 0
+    end
+    if is_enabled(no_weekly_bonuses) then
+        return 5
+    end
+    if is_enabled(hard_mode) then
+        return is_enabled(hard_single_bonus) and 6 or 18
+    end
+    return 5
+end
+
 local function make_enkephalin_module(opts)
     local req = opts or {}
     local cancel = req.cancel ~= false
@@ -327,6 +380,9 @@ end
 
 M.get_the_timing = get_the_timing
 M.get_current_enkephalin = get_current_enkephalin
+M.get_current_modules = get_current_modules
+M._parse_modules_text = parse_modules_text
+M.required_mirror_modules = required_mirror_modules
 M.make_enkephalin_module = make_enkephalin_module
 M.lunacy_to_enkephalin = lunacy_to_enkephalin
 

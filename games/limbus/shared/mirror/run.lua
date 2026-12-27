@@ -48,6 +48,31 @@ local function run(self)
         Auto.sleep(0.5)
         local mk_t0 = Auto.wall_s()
         make_enkephalin_mod.make_enkephalin_module()
+        local req_mod = make_enkephalin_mod.required_mirror_modules(
+            self.hard_mode,
+            cfg.no_weekly_bonuses,
+            cfg.hard_mirror_single_bonuses,
+            cfg.save_rewards
+        )
+        if req_mod > 0 and type(make_enkephalin_mod.get_current_modules) == "function" then
+            local m1 = make_enkephalin_mod.get_current_modules()
+            if m1 ~= nil then
+                log.info(string.format("[enkephalin] 当前脑啡肽模块(饼)=%d 需要>=%d", m1, req_mod))
+                if m1 < req_mod then
+                    Auto.sleep(0.3)
+                    local m2 = make_enkephalin_mod.get_current_modules()
+                    local stamina = make_enkephalin_mod.get_current_enkephalin()
+                    if m2 ~= nil and m2 < req_mod and (stamina == nil or stamina < 20) then
+                        local msg = string.format(
+                            "脑啡肽模块(饼)不足：当前=%d 需要>=%d（体力=%s），已停止刷镜牢",
+                            m2, req_mod, tostring(stamina)
+                        )
+                        log.error("[enkephalin] " .. msg)
+                        error(core.cannotOperateGameError(msg), 0)
+                    end
+                end
+            end
+        end
         add_phase("prep", Auto.wall_s() - mk_t0, 0)
     end
 

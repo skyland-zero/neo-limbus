@@ -2257,6 +2257,18 @@ local function run_tests()
             check(w_ok == true and confirm_hits == 1, "reward _wait_after_gift_select dismisses confirm popup and exits")
             Auto_r.click_element = saved_click_el
             Auto_r.now_s = saved_now
+
+            -- Module (饼) shortage detection helpers: never forfeit and stop cleanly
+            local mk = require("shared.daily.make_enkephalin_module")
+            check(mk._parse_modules_text("8") == 8 and mk._parse_modules_text(" 123 ") == 123 and mk._parse_modules_text("13/136") == nil, "parse_modules_text parses strict module integers only")
+            check(mk.required_mirror_modules(false, false, false, false) == 5, "normal MD requires 5 modules")
+            check(mk.required_mirror_modules(true, false, false, false) == 18, "hard MD weekly requires 18 modules")
+            check(mk.required_mirror_modules(true, false, true, false) == 6, "hard MD single bonus requires 6 modules")
+            check(mk.required_mirror_modules(true, true, false, false) == 5, "hard MD no weekly requires 5 modules")
+            check(mk.required_mirror_modules(true, false, false, true) == 0, "hard MD save_rewards skips module gate")
+            local cl = require("shared.mirror.claim")
+            check(cl._is_insufficient_module_text("脑啡肽模块不足，无法领取") == true and cl._is_insufficient_module_text("Not enough Enkephalin Modules") == true, "claim detects zh/en insufficient module popups")
+            check(cl._is_insufficient_module_text("获得 30 通行证经验") == false, "claim ignores normal reward text")
         end)
         rpc_responder = saved_resp
         Auto_r.find_element = saved_find

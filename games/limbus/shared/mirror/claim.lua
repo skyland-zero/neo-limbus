@@ -92,6 +92,60 @@ local function format_history(history, order)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
+local function is_insufficient_module_text(text)
+    if type(text) ~= "string" or text == "" then return false end
+    local lower = string.lower(text)
+    if string.find(text, "模块不足", 1, true)
+        or string.find(text, "模組不足", 1, true)
+        or string.find(text, "脑啡肽不足", 1, true)
+        or string.find(text, "腦啡肽不足", 1, true)
+        or string.find(text, "脑啡肽模块不足", 1, true)
+        or string.find(text, "不足以领取", 1, true)
+        or string.find(text, "无法领取", 1, true)
+        or string.find(text, "数量不足", 1, true)
+    then
+        return true
+    end
+    if string.find(lower, "not enough enkephalin", 1, true)
+        or string.find(lower, "insufficient enkephalin", 1, true)
+        or string.find(lower, "not enough module", 1, true)
+        or string.find(lower, "insufficient module", 1, true)
+    then
+        return true
+    end
+    return false
+end
+
+local function check_insufficient_modules_popup()
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local crop = {
+        math.floor(w * 0.25),
+        math.floor(h * 0.25),
+        math.floor(w * 0.75),
+        math.floor(h * 0.75),
+    }
+    local ok, res = pcall(function()
+        return Auto.get_text_from_screenshot(crop, { only_text = true })
+    end)
+    if not ok then
+        if util.is_cancel(res) then error(res, 0) end
+        return false
+    end
+    local raw = ""
+    if type(res) == "table" then
+        raw = table.concat(res.txts or res, " ")
+    elseif type(res) == "string" then
+        raw = res
+    end
+    if is_insufficient_module_text(raw) then
+        local msg = "脑啡肽模块(饼)不足，无法领取镜牢奖励；已保留当前进度并停止刷镜牢（不放弃领奖）"
+        log.error("[claim] " .. msg .. " raw='" .. string.sub(raw, 1, 80) .. "'")
+        error(core.cannotOperateGameError(msg), 0)
+    end
+    return false
+end
+
 local function _run_reward_phase(self, run_start_time)
     log.info("开始进行镜牢奖励领取")
     local claim_t0 = Auto.wall_s()
@@ -291,6 +345,7 @@ local function _run_reward_phase(self, run_start_time)
                     take_screenshot = true,
                 }) then
                     Auto.sleep(1)
+                    check_insufficient_modules_popup()
                 end
                 call_retry()
                 return "continue"
@@ -298,7 +353,11 @@ local function _run_reward_phase(self, run_start_time)
         end
         if Auto.click_element("mirror/claim_reward/use_enkephalin_assets.png", { threshold = 0.75 }) then -- 降低识别阈值
             Auto.sleep(1)
+            check_insufficient_modules_popup()
             return "continue"
+        end
+        if main_loop_count % 3 == 0 then
+            check_insufficient_modules_popup()
         end
         -- 处理周年活动与每日签到弹窗
         if Auto.click_element("home/close_anniversary_event_assets.png")
@@ -494,6 +553,7 @@ local function _run_reward_phase(self, run_start_time)
 
     return true
 end
+M._is_insufficient_module_text = is_insufficient_module_text
 M._run_reward_phase = _run_reward_phase
 
 return M
