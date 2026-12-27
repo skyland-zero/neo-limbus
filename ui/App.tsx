@@ -40,6 +40,7 @@ import {
   resolvedShowcase,
   resolveShowcaseArtUrl,
   runMetrics,
+  runningSummary,
   selectedTaskId,
   selectTask,
   showcaseFocus,
@@ -61,6 +62,7 @@ function TaskStatusBar() {
   const recentLogs = () => logs().slice(-4);
   const m = () => runMetrics();
   const st = () => taskStatus();
+  const rs = () => runningSummary();
 
   const openMonitor = () => {
     const runningId = st().taskId;
@@ -97,11 +99,19 @@ function TaskStatusBar() {
           >
             {st().taskName || "任务执行中"}
           </Text>
+          <If when={rs().isQueue}>
+            <Text
+              class="text-[12px] leading-[16px] font-medium text-muted-foreground shrink-0"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {rs().queueLabel}
+            </Text>
+          </If>
           <Text
             class="text-[12px] leading-[16px] font-semibold text-primary shrink-0"
             style={{ fontVariant: ["tabular-nums"] }}
           >
-            {`第 ${m().floor}/${m().maxFloor} 层`}
+            {rs().compactMetric}
           </Text>
           <Text
             class="text-[12px] leading-[16px] text-muted-foreground shrink-0"
@@ -130,7 +140,9 @@ function TaskStatusBar() {
             onPress={() => stopTask()}
             class="h-[22px] px-2 rounded-[5px] border border-[#DC2626]/30 bg-[#FEF2F2] hover:bg-[#FEE2E2] dark:bg-[#DC2626]/15 dark:hover:bg-[#DC2626]/25 items-center justify-center transition-colors"
           >
-            <Text class="text-[11px] leading-[14px] font-medium text-[#DC2626]">停止</Text>
+            <Text class="text-[11px] leading-[14px] font-medium text-[#DC2626]">
+              {rs().isQueue ? "停止队列" : "停止"}
+            </Text>
           </Button>
           <Button
             testID="runbar-monitor-btn"
@@ -306,6 +318,15 @@ function LimbusShellBackdrop() {
     if (limbusBackdrop() === "mephi") return LIMBUS_ASSETS.mephiBus;
     return null;
   };
+  const artMotion = createMotion();
+  let lastArtKey = "";
+  effect(() => {
+    const key = artKey();
+    if (lastArtKey && key !== lastArtKey) {
+      void artMotion.play("fadeIn", { duration: 360, easing: "easeOut" });
+    }
+    lastArtKey = key;
+  });
 
   return (
     <View
@@ -320,16 +341,18 @@ function LimbusShellBackdrop() {
           fadeDuration={0}
         />
       </If>
-      <Image
-        src={artSrc()}
-        class="absolute inset-0 w-full h-full"
-        style={{
-          objectFit: "cover",
-          objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
-        }}
-        fadeDuration={0}
-        onError={() => artFailedKey.set(artKey())}
-      />
+      <View class="absolute inset-0" style={artMotion.style}>
+        <Image
+          src={artSrc()}
+          class="w-full h-full"
+          style={{
+            objectFit: "cover",
+            objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
+          }}
+          fadeDuration={0}
+          onError={() => artFailedKey.set(artKey())}
+        />
+      </View>
     </View>
   );
 }

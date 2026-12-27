@@ -11,12 +11,23 @@ export type ShowcaseKind = "identity" | "ego" | "custom";
 export type ShowcaseVariant = "normal" | "gacksung" | "cg";
 export type ShowcaseFocus = "left" | "center" | "right";
 export type ShowcaseDim = "light" | "medium" | "heavy";
+export type ShowcaseRotateOrder = "sequential" | "random";
 
 export interface ShowcaseFavorite {
   kind: "identity" | "ego";
   id: string;
   variant: ShowcaseVariant;
 }
+
+export const SHOWCASE_INTERVAL_OPTIONS: readonly { value: string; label: string; seconds: number }[] = [
+  { value: "0", label: "仅手动", seconds: 0 },
+  { value: "15", label: "15 秒", seconds: 15 },
+  { value: "30", label: "30 秒", seconds: 30 },
+  { value: "60", label: "1 分钟", seconds: 60 },
+  { value: "300", label: "5 分钟", seconds: 300 },
+  { value: "900", label: "15 分钟", seconds: 900 },
+  { value: "1800", label: "30 分钟", seconds: 1800 },
+];
 
 export const LIMBUS_ASSETS = {
   mephiBus: mephiBusImg,

@@ -3,14 +3,30 @@ import { TEAM_PRESETS } from "./src/mockData";
 import { MIRROR_ROUTES, OBSERVE_GIFTS } from "./src/presets.generated";
 import {
   applyPresetToDraft,
+  clearShowcaseFavorites,
+  cycleShowcaseFavorite,
   exportTeamsJson,
   importTeamsJson,
   moveRotationTeam,
+  moveShowcaseFavorite,
   orderedRotationTeams,
   pinRotationTeamFirst,
+  removeShowcaseFavoriteAt,
   rotateQueueOnce,
   rotationOverlaps,
+  runningSummary,
+  setShowcaseMode,
+  setShowcaseRotateIntervalSec,
+  setShowcaseRotateOrder,
+  showcaseFavoriteIdx,
+  showcaseFavorites,
+  showcaseRotateIntervalSec,
+  showcaseRotateOrder,
+  startTask,
+  stopShowcaseRotationTimer,
+  stopTask,
   teams,
+  toggleShowcaseFavorite,
   toggleTeamRotation,
 } from "./src/store";
 import { BUILTIN_STRATEGIES, validateTeamForStrategy } from "./src/strategies";
@@ -391,7 +407,7 @@ test("defaults to Limbus theme, toggles panel/variant/picker, and switches clean
   ).toBe(false);
   await app.press("id:limbus-season-badge");
   await app.waitFor("id:limbus-season-detail");
-  await app.waitFor("更换看板");
+  await app.waitFor("id:home-open-showcase-picker-btn");
   await app.waitFor("车窗");
   await app.waitFor("驾驶");
   await app.waitFor("罪人");
@@ -399,10 +415,10 @@ test("defaults to Limbus theme, toggles panel/variant/picker, and switches clean
   await app.waitFor("档案");
   await app.waitFor("终端");
 
-  // Toggle normal / gacksung variant on home plaque
-  await app.waitFor("⇄ 同步前");
+  // Toggle normal / gacksung variant via frameless ⇄ icon
+  await app.waitFor("id:home-toggle-variant-btn");
   await app.press("id:home-toggle-variant-btn");
-  await app.waitFor("⇄ 同步后");
+  await app.waitFor("id:home-toggle-variant-btn");
 
   // Toggle collapse / expand right dossier panel on home
   await app.press("id:home-collapse-panel-btn");
@@ -455,4 +471,82 @@ test("resolves current season ignoring Walpurgis codes and falls back for future
   expect(s9.number).toBe(9);
   expect(s9.dayCount).toBe(null);
   expect(s9.badgeText).toBe("SEASON 9");
+});
+
+test("manages showcase rotation pool order, interval, random non-repeat cycle, and cleanup", () => {
+  clearShowcaseFavorites();
+  toggleShowcaseFavorite("identity", "10415", "gacksung");
+  toggleShowcaseFavorite("identity", "11009", "gacksung");
+  toggleShowcaseFavorite("ego", "20108", "cg");
+  expect(showcaseFavorites().length).toBe(3);
+
+  // Move last item to middle
+  moveShowcaseFavorite(2, -1);
+  expect(showcaseFavorites()[1]!.id).toBe("20108");
+
+  // Sequential cycle wraps cleanly
+  setShowcaseMode("favorites");
+  setShowcaseRotateOrder("sequential");
+  setShowcaseRotateIntervalSec(30);
+  expect(showcaseRotateIntervalSec()).toBe(30);
+  expect(showcaseRotateOrder()).toBe("sequential");
+  const start = showcaseFavoriteIdx();
+  cycleShowcaseFavorite(false);
+  expect(showcaseFavoriteIdx()).toBe((start + 1) % 3);
+
+  // Random cycle avoids repeating the same card when pool >= 2
+  setShowcaseRotateOrder("random");
+  const beforeRandom = showcaseFavoriteIdx();
+  cycleShowcaseFavorite(false);
+  expect(showcaseFavoriteIdx()).not.toBe(beforeRandom);
+
+  // Remove middle item and clean up timer
+  removeShowcaseFavoriteAt(1);
+  expect(showcaseFavorites().length).toBe(2);
+  setShowcaseMode("leader");
+  stopShowcaseRotationTimer();
+});
+
+test("distinguishes mirror vs non-mirror status, queue stop label, and switch confirmation", async () => {
+  // Counting task summary uses percentage rather than floor numbers
+  startTask("thread_luxcavation");
+  const countSum = runningSummary();
+  expect(countSum.isMirror).toBe(false);
+  expect(countSum.isCounting).toBe(true);
+  expect(countSum.isQueue).toBe(false);
+  expect(countSum.metricLabel).toBe("当前进度");
+  expect(countSum.metricValue.endsWith("%")).toBe(true);
+  expect(countSum.compactMetric.includes("F")).toBe(false);
+  stopTask(true);
+
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:home-start-queue-btn");
+  await app.waitFor("■ 停止队列");
+  expect(app.texts().some((t) => t.startsWith("F1/"))).toBe(true);
+
+  await app.press("id:dock-drive-btn");
+  await app.press("id:limbus-task-tab-claim_rewards");
+  await app.waitFor("切换并启动");
+
+  // Cancel keeps queue running
+  await app.press("id:task-start-btn");
+  await app.waitFor("切换正在运行的任务？");
+  await app.press("id:switch-task-cancel-btn");
+  await app.waitFor("切换并启动");
+
+  // Confirm switches to single claim_rewards task
+  await app.press("id:task-start-btn");
+  await app.waitFor("切换正在运行的任务？");
+  await app.press("id:switch-task-confirm-btn");
+  await app.waitFor("停止");
+
+  // Home reflects non-mirror single task with one-click stop
+  await app.press("id:dock-home-btn");
+  await app.waitFor("■ 停止任务");
+  expect(app.texts().some((t) => t.startsWith("F0/") || t.startsWith("F1/"))).toBe(false);
+  expect(app.texts().some((t) => t.includes("领取奖励"))).toBe(true);
+
+  await app.press("id:home-stop-btn");
+  await app.waitFor("今日镜牢");
+  expect(app.texts().some((t) => t.startsWith("▶ 出发"))).toBe(true);
 });

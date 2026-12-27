@@ -10,6 +10,7 @@ import {
   type ShowcaseFocus,
   type ShowcaseKind,
   type ShowcaseMode,
+  type ShowcaseRotateOrder,
   type ShowcaseVariant,
   type UiThemeId,
 } from "./themes/limbus";
@@ -109,6 +110,8 @@ export const showcaseFavorites = signal<ShowcaseFavorite[]>([
   { kind: "identity", id: LIMBUS_DEFAULT_IDENTITY_ID, variant: "gacksung" },
 ]);
 export const showcaseFavoriteIdx = signal<number>(0);
+export const showcaseRotateIntervalSec = signal<number>(60);
+export const showcaseRotateOrder = signal<ShowcaseRotateOrder>("sequential");
 export const showcasePickerOpen = signal<boolean>(false);
 export const showcaseCacheStats = signal<ShowcaseCacheStats>({ files: 0, bytes: 0, customName: "" });
 export const showcaseBrokenKeys = signal<Record<string, boolean>>({});
@@ -136,6 +139,8 @@ function serializeUiPrefs(): Record<string, unknown> {
     showcaseFocus: showcaseFocus(),
     showcaseDim: showcaseDim(),
     showcaseFavorites: showcaseFavorites(),
+    showcaseRotateIntervalSec: showcaseRotateIntervalSec(),
+    showcaseRotateOrder: showcaseRotateOrder(),
   };
 }
 
@@ -194,9 +199,19 @@ function hydrateUiPrefsObject(raw: Record<string, unknown>): void {
     }
     if (valid.length > 0) {
       showcaseFavorites.set(valid);
-      showcaseFavoriteIdx.set(Math.floor(Math.random() * valid.length));
+      showcaseFavoriteIdx.set(
+        showcaseRotateOrder() === "random" ? Math.floor(Math.random() * valid.length) : 0,
+      );
     }
   }
+  if (typeof raw.showcaseRotateIntervalSec === "number" && Number.isFinite(raw.showcaseRotateIntervalSec)) {
+    const sec = Math.max(0, Math.min(86400, Math.round(raw.showcaseRotateIntervalSec)));
+    showcaseRotateIntervalSec.set(sec);
+  }
+  if (raw.showcaseRotateOrder === "sequential" || raw.showcaseRotateOrder === "random") {
+    showcaseRotateOrder.set(raw.showcaseRotateOrder);
+  }
+  syncShowcaseRotationTimer();
   if (raw.colorSchemePref === "light" || raw.colorSchemePref === "dark" || raw.colorSchemePref === "system") {
     colorSchemePref.set(raw.colorSchemePref);
   }
@@ -320,9 +335,45 @@ export function setShowcaseDim(next: ShowcaseDim): void {
 export function setShowcaseMode(next: ShowcaseMode): void {
   showcaseMode.set(next);
   if (next === "favorites" && showcaseFavorites().length > 0) {
-    showcaseFavoriteIdx.set(Math.floor(Math.random() * showcaseFavorites().length));
+    const len = showcaseFavorites().length;
+    showcaseFavoriteIdx.set(
+      showcaseRotateOrder() === "random" ? Math.floor(Math.random() * len) : showcaseFavoriteIdx() % len,
+    );
   }
+  syncShowcaseRotationTimer();
   persistUiPrefs();
+}
+
+export function setShowcaseRotateIntervalSec(sec: number): void {
+  const clamped = Math.max(0, Math.min(86400, Math.round(sec)));
+  showcaseRotateIntervalSec.set(clamped);
+  syncShowcaseRotationTimer();
+  persistUiPrefs();
+}
+
+export function setShowcaseRotateOrder(order: ShowcaseRotateOrder): void {
+  showcaseRotateOrder.set(order);
+  persistUiPrefs();
+}
+
+let showcaseRotateTimer: ReturnType<typeof setInterval> | null = null;
+
+export function stopShowcaseRotationTimer(): void {
+  if (showcaseRotateTimer !== null) {
+    clearInterval(showcaseRotateTimer);
+    showcaseRotateTimer = null;
+  }
+}
+
+export function syncShowcaseRotationTimer(): void {
+  stopShowcaseRotationTimer();
+  const intervalSec = showcaseRotateIntervalSec();
+  if (showcaseMode() !== "favorites") return;
+  if (showcaseFavorites().length <= 1) return;
+  if (intervalSec <= 0) return;
+  showcaseRotateTimer = setInterval(() => {
+    cycleShowcaseFavorite(false);
+  }, intervalSec * 1000);
 }
 
 export function setShowcaseSelection(
@@ -335,6 +386,7 @@ export function setShowcaseSelection(
   showcaseId.set(id);
   showcaseVariant.set(variant);
   showcaseMode.set(mode);
+  syncShowcaseRotationTimer();
   persistUiPrefs();
 }
 
@@ -343,6 +395,7 @@ export function setShowcaseCustomImage(localUrl: string, serverName?: string): v
   if (serverName !== undefined) showcaseCustomName.set(serverName);
   showcaseKind.set("custom");
   showcaseMode.set("fixed");
+  syncShowcaseRotationTimer();
   persistUiPrefs();
 }
 
@@ -350,6 +403,17 @@ export function toggleShowcaseVariant(): void {
   const cur = resolvedShowcase();
   if (cur.kind !== "identity") return;
   const nextVar: ShowcaseVariant = cur.variant === "gacksung" ? "normal" : "gacksung";
+  if (showcaseMode() === "favorites" && showcaseFavorites().length > 0) {
+    const idx = showcaseFavoriteIdx() % showcaseFavorites().length;
+    const list = showcaseFavorites().slice();
+    const target = list[idx];
+    if (target && target.kind === "identity") {
+      list[idx] = { ...target, variant: nextVar };
+      showcaseFavorites.set(list);
+      persistUiPrefs();
+      return;
+    }
+  }
   showcaseKind.set("identity");
   showcaseId.set(cur.id);
   showcaseVariant.set(nextVar);
@@ -365,17 +429,79 @@ export function toggleShowcaseFavorite(kind: "identity" | "ego", id: string, var
   const idx = list.findIndex((f) => f.kind === kind && f.id === id && f.variant === variant);
   if (idx >= 0) {
     list.splice(idx, 1);
+    const cur = showcaseFavoriteIdx();
+    if (list.length === 0) showcaseFavoriteIdx.set(0);
+    else if (idx < cur) showcaseFavoriteIdx.set(cur - 1);
+    else if (cur >= list.length) showcaseFavoriteIdx.set(list.length - 1);
   } else {
     list.push({ kind, id, variant });
   }
   showcaseFavorites.set(list);
+  syncShowcaseRotationTimer();
   persistUiPrefs();
 }
 
-export function cycleShowcaseFavorite(): void {
+export function moveShowcaseFavorite(index: number, delta: -1 | 1): void {
+  const list = showcaseFavorites().slice();
+  const target = index + delta;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length) return;
+  const tmp = list[index]!;
+  list[index] = list[target]!;
+  list[target] = tmp;
+  const cur = showcaseFavoriteIdx();
+  if (cur === index) showcaseFavoriteIdx.set(target);
+  else if (cur === target) showcaseFavoriteIdx.set(index);
+  showcaseFavorites.set(list);
+  persistUiPrefs();
+}
+
+export function removeShowcaseFavoriteAt(index: number): void {
+  const list = showcaseFavorites().slice();
+  if (index < 0 || index >= list.length) return;
+  list.splice(index, 1);
+  const cur = showcaseFavoriteIdx();
+  if (list.length === 0) showcaseFavoriteIdx.set(0);
+  else if (index < cur) showcaseFavoriteIdx.set(cur - 1);
+  else if (cur >= list.length) showcaseFavoriteIdx.set(list.length - 1);
+  showcaseFavorites.set(list);
+  syncShowcaseRotationTimer();
+  persistUiPrefs();
+}
+
+export function clearShowcaseFavorites(): void {
+  showcaseFavorites.set([]);
+  showcaseFavoriteIdx.set(0);
+  syncShowcaseRotationTimer();
+  persistUiPrefs();
+}
+
+export function selectShowcaseFavoriteAt(index: number): void {
+  const list = showcaseFavorites();
+  if (index < 0 || index >= list.length) return;
+  showcaseFavoriteIdx.set(index);
+  showcaseMode.set("favorites");
+  syncShowcaseRotationTimer();
+  persistUiPrefs();
+}
+
+export function cycleShowcaseFavorite(resetTimer = true): void {
   const list = showcaseFavorites();
   if (list.length === 0) return;
-  showcaseFavoriteIdx.update((n) => (n + 1) % list.length);
+  if (list.length === 1) {
+    showcaseFavoriteIdx.set(0);
+    return;
+  }
+  const cur = showcaseFavoriteIdx() % list.length;
+  if (showcaseRotateOrder() === "random") {
+    let next = cur;
+    while (next === cur) {
+      next = Math.floor(Math.random() * list.length);
+    }
+    showcaseFavoriteIdx.set(next);
+  } else {
+    showcaseFavoriteIdx.set((cur + 1) % list.length);
+  }
+  if (resetTimer) syncShowcaseRotationTimer();
 }
 
 export function resolvedShowcase(): {
@@ -484,12 +610,12 @@ export function resolveShowcaseArtUrl(
 ): ImageAsset | string {
   if (kind === "custom") {
     if (showcaseCustomLocalUrl()) return showcaseCustomLocalUrl();
-    if (dataMode() === "real" && showcaseCustomName()) {
+    if ((dataMode() === "real" || Boolean(getCatalogHttpBase())) && showcaseCustomName()) {
       return showcaseImageUrl({ kind: "custom", name: showcaseCustomName() });
     }
     return LIMBUS_ASSETS.defaultGacksung;
   }
-  if (dataMode() === "real") {
+  if (dataMode() === "real" || Boolean(getCatalogHttpBase())) {
     return showcaseImageUrl({ kind, id, variant });
   }
   if (kind === "identity" && id === LIMBUS_DEFAULT_IDENTITY_ID) {
@@ -2245,7 +2371,7 @@ export const runMetrics = signal<RunMetrics>({
   startedAtMs: null,
 });
 
-const MOCK_STEP_LOGS = [
+const MIRROR_STEP_LOGS = [
   "扫描局部 ROI 命中 Start_Btn (score=0.02)",
   "正在选择主题包：震荡回响 (权重 9)",
   "进入常规战斗 · 启用伤害 P",
@@ -2255,14 +2381,219 @@ const MOCK_STEP_LOGS = [
   "识别楼层进度更新，继续寻路",
 ];
 
+const COUNTING_TASK_IDS = new Set([
+  "exp_luxcavation",
+  "thread_luxcavation",
+  "event_stages",
+  "spring_cultivation",
+  "enkephalin",
+  "enkephalin_assembly",
+]);
+
+const TASK_STEP_STAGES: Record<string, readonly string[]> = {
+  schemacraft: ["读取图式模板", "放置核心构件", "校验构筑结果"],
+  daily_task: ["检查每日清单", "执行资源本", "结算每日奖励"],
+  claim_rewards: ["打开邮箱与任务", "领取可领奖励", "确认弹窗关闭"],
+  enkephalin: ["打开体力面板", "确认换体次数", "兑换完成"],
+  exp_luxcavation: ["进入经验本", "自动战斗中", "领取经验奖励"],
+  thread_luxcavation: ["进入纽本", "自动战斗中", "领取纺锤奖励"],
+  event_stages: ["进入活动关卡", "自动战斗中", "结算关卡掉落"],
+  event_exchange: ["打开活动商店", "核对兑换库存", "兑换指定奖励"],
+  spring_cultivation: ["进入养成关卡", "执行战斗循环", "结算养成资源"],
+  enkephalin_assembly: ["检查体力余量", "合成脑啡肽模块", "合成完成"],
+  team_formation: ["打开编队界面", "应用目标配队", "确认编队保存"],
+  back_init_menu: ["检测当前界面", "返回主菜单", "确认到达主菜单"],
+  restart_game: ["关闭游戏进程", "重新启动客户端", "等待主界面就绪"],
+  resonance: ["进入共鸣界面", "同步共鸣预设", "确认完成"],
+  infinite_battle: ["检测战斗界面", "自动出牌与 P", "等待回合结算"],
+};
+
+export interface RunningSummary {
+  isMirror: boolean;
+  isCounting: boolean;
+  isQueue: boolean;
+  queueLabel: string;
+  metricLabel: string;
+  metricValue: string;
+  compactMetric: string;
+  stopButtonLabel: string;
+  stopAriaLabel: string;
+}
+
+export function isMirrorTask(taskId: string): boolean {
+  return taskId === "mirror_dungeon";
+}
+
+export function runningSummary(): RunningSummary {
+  const st = taskStatus();
+  const m = runMetrics();
+  const live = statsSummary()?.live ?? null;
+  const mirror = isMirrorTask(st.taskId);
+  const counting = COUNTING_TASK_IDS.has(st.taskId);
+  const isQueue = st.source === "queue" && Boolean(st.queueTotal && st.queueTotal > 0);
+  const queueLabel = isQueue ? `${st.queueIndex ?? 1}/${st.queueTotal}` : "";
+  const pct = st.progress !== null ? `${Math.round(st.progress)}%` : "执行中";
+  const floor = live?.floor ?? m.floor;
+  const metricLabel = mirror ? "当前楼层" : counting ? "当前进度" : "当前状态";
+  const metricValue = mirror
+    ? m.maxFloor > 0
+      ? `F${floor}/${m.maxFloor}`
+      : st.stage || "执行中"
+    : counting
+      ? pct
+      : "执行中";
+  const compactMetric = mirror
+    ? m.maxFloor > 0
+      ? `F${floor}/${m.maxFloor}`
+      : st.stage || "执行中"
+    : st.stage || pct;
+  const stopButtonLabel = isQueue ? "停止队列" : "停止任务";
+  const stopAriaLabel = isQueue
+    ? `停止执行队列（当前：${st.taskName} ${queueLabel}）`
+    : `停止「${st.taskName || "当前任务"}」`;
+
+  return {
+    isMirror: mirror,
+    isCounting: counting,
+    isQueue,
+    queueLabel,
+    metricLabel,
+    metricValue,
+    compactMetric,
+    stopButtonLabel,
+    stopAriaLabel,
+  };
+}
+
 let runnerTimer: ReturnType<typeof setInterval> | null = null;
 let mockTick = 0;
+let activeQueue: { ids: string[]; index: number } | null = null;
 
 export function formatElapsed(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+function clearRunnerTimer(): void {
+  if (runnerTimer !== null) {
+    clearInterval(runnerTimer);
+    runnerTimer = null;
+  }
+}
+
+function launchMockTask(
+  taskId: string,
+  queueMeta?: { index: number; total: number },
+  silentStart = false,
+): void {
+  const target = tasks.find((t) => t.id === taskId) ?? currentTask();
+  clearRunnerTimer();
+  if (childStage() !== "connected") {
+    childStage.set("connected");
+    childSessionId.set(3);
+    if (viewMode() === "none") viewMode.set("parked");
+  }
+  const mirror = isMirrorTask(target.id);
+  const stages = TASK_STEP_STAGES[target.id] ?? ["准备执行", "执行中", "收尾确认"];
+  const targetRuns = mirror
+    ? Number(getTaskOpt("mirror_dungeon", "runs")) || 1
+    : 1;
+  const maxFloor = mirror
+    ? Number(getTaskOpt("mirror_dungeon", "hardTarget")) || 5
+    : 0;
+  const isQueue = Boolean(queueMeta && queueMeta.total > 0);
+  const qIndex = queueMeta ? queueMeta.index + 1 : undefined;
+  const qTotal = queueMeta ? queueMeta.total : undefined;
+  const qTag = isQueue ? `（队列 ${qIndex}/${qTotal}）` : "";
+
+  mockTick = 0;
+  taskStatus.set({
+    running: true,
+    taskId: target.id,
+    taskName: target.name,
+    stage: mirror ? "第 1 层 · 寻路中" : stages[0]!,
+    progress: mirror ? 8 : 16,
+    source: isQueue ? "queue" : "single",
+    queueIndex: qIndex,
+    queueTotal: qTotal,
+  });
+  runMetrics.set({
+    currentRun: 1,
+    targetRuns,
+    floor: mirror ? 1 : 0,
+    maxFloor,
+    turn: mirror ? 1 : 0,
+    elapsedSec: 0,
+    startedAtMs: Date.now(),
+  });
+  appendLog("info", `[启动] Mock：开始运行「${target.name}」${qTag}`);
+  if (!silentStart) {
+    pushToast(
+      isQueue
+        ? `开始执行队列 ${qIndex}/${qTotal}：${target.name}`
+        : `开始模拟运行：${target.name}`,
+      "ok",
+    );
+  }
+
+  runnerTimer = setInterval(() => {
+    mockTick++;
+    const stepPct = mirror ? 8 : 20;
+    const startPct = mirror ? 8 : 16;
+    const pct = Math.min(100, startPct + mockTick * stepPct);
+    const floor = mirror ? Math.min(maxFloor, 1 + Math.floor((pct / 100) * maxFloor)) : 0;
+    const turn = mirror ? 1 + (mockTick % 4) : 0;
+    if (!previewPaused()) shotSeq.update((s) => s + 1);
+    runMetrics.update((m) => ({
+      ...m,
+      floor,
+      turn,
+      elapsedSec: m.elapsedSec + 1,
+    }));
+    const logLine = mirror
+      ? MIRROR_STEP_LOGS[mockTick % MIRROR_STEP_LOGS.length]!
+      : stages[Math.min(stages.length - 1, Math.floor((pct / 100) * stages.length))]!;
+    taskStatus.set({
+      running: true,
+      taskId: target.id,
+      taskName: target.name,
+      stage: mirror ? `第 ${floor}/${maxFloor} 层 · ${logLine.slice(0, 8)}` : logLine,
+      progress: pct,
+      source: isQueue ? "queue" : "single",
+      queueIndex: qIndex,
+      queueTotal: qTotal,
+    });
+    if (mockTick % 2 === 1) appendLog("info", `[${target.name}] ${logLine}`);
+    if (pct >= 100) {
+      appendLog("info", `[完成] Mock：「${target.name}」${qTag}本轮模拟完成`);
+      if (mirror) {
+        dailyStats.update((list) =>
+          list.map((d, i) => (i === 0 ? { ...d, mirror: d.mirror + 1 } : d)),
+        );
+      }
+      if (activeQueue && activeQueue.index + 1 < activeQueue.ids.length) {
+        activeQueue = { ids: activeQueue.ids, index: activeQueue.index + 1 };
+        const nextId = activeQueue.ids[activeQueue.index]!;
+        launchMockTask(
+          nextId,
+          { index: activeQueue.index, total: activeQueue.ids.length },
+          false,
+        );
+        return;
+      }
+      const completedTotal = activeQueue?.ids.length ?? 0;
+      activeQueue = null;
+      stopTask(true);
+      if (completedTotal > 0) {
+        appendLog("info", `[完成] Mock：执勤队列已全部完成（${completedTotal}/${completedTotal}）`);
+        pushToast(`执勤队列已全部完成（${completedTotal}/${completedTotal}）`, "ok");
+      } else {
+        pushToast(`模拟完成：${target.name}`, "ok");
+      }
+    }
+  }, 1000);
 }
 
 export function startTask(taskId?: string): void {
@@ -2275,101 +2606,47 @@ export function startTask(taskId?: string): void {
     pushToast(`已保存模拟截图 #${shotSeq()}`, "ok");
     return;
   }
-  stopTask(true);
-  if (childStage() !== "connected") {
-    childStage.set("connected");
-    childSessionId.set(3);
-    if (viewMode() === "none") viewMode.set("parked");
-  }
-  const targetRuns =
-    target.id === "mirror_dungeon"
-      ? Number(getTaskOpt("mirror_dungeon", "runs")) || 1
-      : 1;
-  const maxFloor =
-    target.id === "mirror_dungeon"
-      ? Number(getTaskOpt("mirror_dungeon", "hardTarget")) || 5
-      : 3;
-  mockTick = 0;
-  taskStatus.set({
-    running: true,
-    taskId: target.id,
-    taskName: target.name,
-    stage: target.id === "mirror_dungeon" ? "第 1 层 · 寻路中" : "执行中",
-    progress: 8,
-  });
-  runMetrics.set({
-    currentRun: 1,
-    targetRuns,
-    floor: 1,
-    maxFloor,
-    turn: 1,
-    elapsedSec: 0,
-    startedAtMs: Date.now(),
-  });
-  appendLog("info", `[启动] Mock：开始运行「${target.name}」`);
-  pushToast(`开始模拟运行：${target.name}`, "ok");
-
-  runnerTimer = setInterval(() => {
-    mockTick++;
-    const pct = Math.min(100, 8 + mockTick * 7);
-    const floor = Math.min(maxFloor, 1 + Math.floor((pct / 100) * maxFloor));
-    const turn = 1 + (mockTick % 4);
-    if (!previewPaused()) shotSeq.update((s) => s + 1);
-    runMetrics.update((m) => ({
-      ...m,
-      floor,
-      turn,
-      elapsedSec: m.elapsedSec + 1,
-    }));
-    const line = MOCK_STEP_LOGS[mockTick % MOCK_STEP_LOGS.length];
-    taskStatus.set({
-      running: true,
-      taskId: target.id,
-      taskName: target.name,
-      stage: target.id === "mirror_dungeon" ? `第 ${floor}/${maxFloor} 层 · ${line.slice(0, 8)}` : line.slice(0, 12),
-      progress: pct,
-    });
-    if (mockTick % 2 === 1) appendLog("info", `[${target.name}] ${line}`);
-    if (pct >= 100) {
-      appendLog("info", `[完成] Mock：「${target.name}」本轮模拟完成`);
-      if (target.id === "mirror_dungeon") {
-        dailyStats.update((list) =>
-          list.map((d, i) => (i === 0 ? { ...d, mirror: d.mirror + 1 } : d)),
-        );
-      }
-      stopTask(true);
-      pushToast(`模拟完成：${target.name}`, "ok");
-    }
-  }, 1000);
+  activeQueue = null;
+  launchMockTask(target.id);
 }
 
 export function startQueue(): void {
-  const first = tasks.find((t) => t.queueable && queueEnabled()[t.id]);
-  if (!first) {
+  const enabledIds = tasks
+    .filter((t) => t.queueable && queueEnabled()[t.id])
+    .map((t) => t.id);
+  if (enabledIds.length === 0) {
     pushToast("请至少勾选一个队列任务", "warn");
     return;
   }
-  selectTask(first.id, true);
-  startTask(first.id);
+  activeQueue = { ids: enabledIds, index: 0 };
+  launchMockTask(enabledIds[0]!, { index: 0, total: enabledIds.length });
 }
 
 export function stopTask(silent = false): void {
-  if (runnerTimer !== null) {
-    clearInterval(runnerTimer);
-    runnerTimer = null;
-  }
-  const prevName = taskStatus().taskName;
+  clearRunnerTimer();
+  const prev = taskStatus();
+  const wasQueue = prev.source === "queue" && Boolean(prev.queueTotal && prev.queueTotal > 0);
+  const qTag = wasQueue ? `${prev.queueIndex ?? 1}/${prev.queueTotal}` : "";
+  activeQueue = null;
   taskStatus.set({
     running: false,
     taskId: "",
     taskName: "",
     stage: "空闲",
     progress: null,
+    source: undefined,
+    queueIndex: undefined,
+    queueTotal: undefined,
   });
   runMetrics.update((m) => ({ ...m, startedAtMs: null }));
-  if (!silent && prevName) {
-    appendLog("warn", `[停止] Mock：已停止「${prevName}」`);
-    pushToast(`已停止：${prevName}`, "warn");
+  if (!silent && prev.taskName) {
+    if (wasQueue) {
+      appendLog("warn", `[停止] Mock：已停止执勤队列（当前：${prev.taskName} ${qTag}）`);
+      pushToast(`已停止队列（当前：${prev.taskName} ${qTag}）`, "warn");
+    } else {
+      appendLog("warn", `[停止] Mock：已停止「${prev.taskName}」`);
+      pushToast(`已停止：${prev.taskName}`, "warn");
+    }
   }
 }
 

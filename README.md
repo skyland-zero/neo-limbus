@@ -42,16 +42,16 @@ Release 版启动至待机实测（对比上游 AALC `V1.0.9`，详见 [benchmar
 > 以下截图为 `mock` 演示模式下的实际窗口画面（`680 × 476`），支持「边狱巴士」专属主题与 Fluent 双主题切换。
 
 <p align="center">
-  <img src="docs/screenshots/home-expanded.jpg" alt="首页与紧凑执勤抽屉" width="760" />
+  <img src="docs/screenshots/home-collapsed.png" alt="满幅看板首页" width="760" />
 </p>
 
-| 满幅看板（收起抽屉） | 罪人编队（6×2 工牌排版） |
+| 执勤抽屉（展开态） | 罪人编队（6×2 工牌排版） |
 | --- | --- |
-| ![满幅看板](docs/screenshots/home-collapsed.jpg) | ![罪人编队](docs/screenshots/teams-grid.jpg) |
+| ![执勤抽屉](docs/screenshots/home-expanded.png) | ![罪人编队](docs/screenshots/teams-grid.png) |
 
 | 任务配置 | 更换首页看板 |
 | --- | --- |
-| ![任务配置](docs/screenshots/tasks-config.jpg) | ![更换首页看板](docs/screenshots/showcase-picker.jpg) |
+| ![任务配置](docs/screenshots/tasks-config.png) | ![更换首页看板](docs/screenshots/showcase-picker.png) |
 
 ---
 

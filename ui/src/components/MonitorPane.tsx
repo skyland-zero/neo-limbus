@@ -19,6 +19,7 @@ import {
   previewPaused,
   quitViewer,
   runMetrics,
+  runningSummary,
   setManualMode,
   shotSeq,
   STAGE_LABEL,
@@ -112,7 +113,7 @@ export function MonitorPane(props: {
                   style={{ fontVariant: ["tabular-nums"] }}
                 >
                   {taskStatus().running
-                    ? `${taskStatus().taskName} · 第 ${runMetrics().floor}/${runMetrics().maxFloor} 层 · ${formatElapsed(runMetrics().elapsedSec)}`
+                    ? `${taskStatus().taskName}${runningSummary().isQueue ? ` (${runningSummary().queueLabel})` : ""} · ${runningSummary().compactMetric} · ${formatElapsed(runMetrics().elapsedSec)}`
                     : previewPaused()
                       ? "预览刷新已暂停 · WGC ≈2s/帧"
                       : "WGC ≈2s/帧 · 点击下方按钮控制远程窗口"}

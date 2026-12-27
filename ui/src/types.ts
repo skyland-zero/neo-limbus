@@ -96,12 +96,17 @@ export interface RunMetrics {
   startedAtMs: number | null;
 }
 
+export type TaskRunSource = "queue" | "single";
+
 export interface TaskStatus {
   running: boolean;
   taskId: string;
   taskName: string;
   stage: string;
   progress: number | null;
+  source?: TaskRunSource;
+  queueIndex?: number;
+  queueTotal?: number;
 }
 
 export type TeamPurpose = "mirror" | "luxcavation" | "general";

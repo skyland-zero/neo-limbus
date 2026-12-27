@@ -11,6 +11,7 @@ import {
   openViewer,
   queueEnabled,
   runMetrics,
+  runningSummary,
   selectStats,
   selectTask,
   setAllQueueTasks,
@@ -72,6 +73,7 @@ export function HomeOverview() {
     return Math.round((ok / eligible.length) * 100);
   };
   const liveStat = () => summary()?.live ?? null;
+  const rs = () => runningSummary();
   const lastTotal = () => Math.max(1, lastMirror()?.totalSeconds ?? 1);
   const resetNote = () => summary()?.reset_note ?? "游戏日按 05:00 (UTC+8) 重置";
 
@@ -130,26 +132,26 @@ export function HomeOverview() {
           </View>
           <View class="flex-1 min-w-[130px] gap-0.5">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">
-              {taskStatus().running ? "当前楼层 / 用时" : `镜牢（本周 ${weekMirror()}）`}
+              {taskStatus().running ? `${rs().metricLabel} / 用时` : `镜牢（本周 ${weekMirror()}）`}
             </Text>
             <Text
               class="text-[20px] leading-[26px] font-semibold text-foreground"
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {taskStatus().running
-                ? `${liveStat()?.floor ?? runMetrics().floor}/${runMetrics().maxFloor}`
+                ? rs().metricValue
                 : `${todayMirror()}`}
               <Text class="text-[11px] font-normal text-muted-foreground">
                 {taskStatus().running
-                  ? ` · ${formatElapsed(liveStat()?.elapsed_s ?? runMetrics().elapsedSec)}`
+                  ? ` · ${formatElapsed(rs().isMirror ? liveStat()?.elapsed_s ?? runMetrics().elapsedSec : runMetrics().elapsedSec)}`
                   : ` 次 · ${todayCoins()} XP`}
               </Text>
             </Text>
           </View>
         </View>
 
-        {/* Live in-flight phase timers when running */}
-        <If when={taskStatus().running && liveStat() !== null}>
+        {/* Live in-flight phase timers when running mirror dungeon */}
+        <If when={taskStatus().running && rs().isMirror && liveStat() !== null}>
           <View class="px-2.5 py-2 rounded-[7px] bg-[#0067C0]/[0.06] dark:bg-[#3B82F6]/[0.12] flex-row flex-wrap items-center justify-between gap-2">
             <View class="flex-row items-center gap-1.5">
               <StatusBadge
@@ -224,7 +226,7 @@ export function HomeOverview() {
               }
             >
               <ActionButton
-                label="停止任务"
+                label={rs().stopButtonLabel}
                 size="sm"
                 variant="destructive"
                 onPress={() => stopTask()}

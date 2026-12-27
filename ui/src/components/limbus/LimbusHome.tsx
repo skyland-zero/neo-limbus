@@ -1,19 +1,23 @@
-import { createMotion, Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
+import { createMotion, effect, Scroll, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
-import { CATALOG_EGOS, CATALOG_IDENTITIES, identityImageUrl } from "../../catalog";
+import { CATALOG_EGOS, CATALOG_IDENTITIES } from "../../catalog";
 import {
+  activePage,
   afterCompletionOpen,
   afterCompletionSummary,
+  compactTab,
   cycleShowcaseFavorite,
   dailyStats,
   formatElapsed,
   limbusHomePanelCollapsed,
+  logs,
   mirrorHistory,
   openViewer,
   orderedRotationTeams,
   queueEnabled,
   resolvedShowcase,
   runMetrics,
+  runningSummary,
   selectStats,
   selectTask,
   setAllQueueTasks,
@@ -35,8 +39,8 @@ import {
   LIMBUS_DIM_OVERLAY,
   resolveCurrentSeason,
 } from "../../themes/limbus";
-import { ActionButton, MiniSwitch, SafeImage } from "../ui";
-import { ClockWatermark, HazardStripe, LimbusPanel } from "./LimbusFrame";
+import { ActionButton, MiniSwitch } from "../ui";
+import { ClockWatermark, HazardStripe } from "./LimbusFrame";
 
 const MINI_PHASES = [
   { key: "battleSeconds" as const, bar: "bg-chart-1" },
@@ -61,6 +65,132 @@ function LimbusEnter(props: {
     <View style={motion.style} class={props.class}>
       {props.children}
     </View>
+  );
+}
+
+function stripLogPrefix(message: string, taskName: string): string {
+  const trimmed = message.trim();
+  if (taskName) {
+    const prefix = `[${taskName}]`;
+    if (trimmed.startsWith(prefix)) {
+      return trimmed.slice(prefix.length).trim();
+    }
+  }
+  return trimmed;
+}
+
+function RunningStatusPill() {
+  let rowRef: ViewRef | null = null;
+  const st = () => taskStatus();
+  const rs = () => runningSummary();
+  const badgeText = () => {
+    if (rs().isMirror) return rs().compactMetric;
+    if (rs().isCounting) return rs().metricValue;
+    return "";
+  };
+  const tickerText = () => {
+    const list = logs();
+    if (list.length > 0) {
+      const cleaned = stripLogPrefix(list[list.length - 1]!.message, st().taskName);
+      if (cleaned) return cleaned;
+    }
+    return st().stage || "执行中";
+  };
+
+  const taskMotion = createMotion();
+  const tickerMotion = createMotion();
+  let lastTaskKey = "";
+  let lastTicker = "";
+
+  effect(() => {
+    const key = `${st().taskId}|${rs().isQueue ? "q" : "s"}|${Boolean(badgeText())}`;
+    if (lastTaskKey && key !== lastTaskKey) {
+      rowRef?.animateLayout({ type: "spring", springDamping: 0.88, duration: 220 });
+      void taskMotion.play("fadeIn", { duration: 180, easing: "easeOut" });
+    }
+    lastTaskKey = key;
+  });
+
+  effect(() => {
+    const text = tickerText();
+    if (lastTicker && text !== lastTicker) {
+      void tickerMotion.play("fadeInUp", { duration: 200, easing: "easeOut" });
+    }
+    lastTicker = text;
+  });
+
+  return (
+    <LimbusEnter preset="fadeInDown" duration={160} class="w-full max-w-[390px]">
+      <Button
+        testID="home-running-status-pill"
+        accessibilityLabel="查看运行中任务监控"
+        onPress={() => {
+          const runningId = st().taskId;
+          if (runningId) selectTask(runningId, true);
+          else activePage.set("task");
+          compactTab.set("monitor");
+        }}
+        class="w-full px-2 py-1 rounded-[2px] bg-[#2E2621]/78 hover:bg-[#42362F]/86 flex-row items-center gap-1.5 overflow-hidden transition-colors duration-150 ease-out active:scale-[0.98]"
+        style={{
+          backdropFilter: "blur(20px) saturate(1.18)",
+          backgroundImage:
+            "linear-gradient(180deg, rgba(255, 248, 240, 0.06) 0%, rgba(255, 248, 240, 0) 60%)",
+          boxShadow:
+            "inset 0 1px 0 rgba(255, 248, 240, 0.16), inset 0 0 0 1px rgba(255, 248, 240, 0.07), 0 4px 12px rgba(20, 14, 10, 0.30)",
+        }}
+      >
+        <View
+          ref={(node) => {
+            rowRef = node;
+          }}
+          class="flex-1 min-w-0 flex-row items-center gap-1.5 overflow-hidden"
+        >
+          <View class="size-1.5 rounded-full bg-[#67A86A] shrink-0" />
+          <View style={taskMotion.style} class="flex-row items-center gap-1.5 shrink-0">
+            <Text
+              class="text-[11px] leading-[14px] font-medium text-[#F0EAE1] shrink-0"
+              style={{ numberOfLines: 1 }}
+            >
+              {st().taskName || "任务执行中"}
+            </Text>
+            <If when={rs().isQueue}>
+              <Text
+                class="text-[11px] leading-[14px] font-medium text-[#DDA6A2] shrink-0"
+                style={{ fontVariant: ["tabular-nums"] }}
+              >
+                {rs().queueLabel}
+              </Text>
+            </If>
+            <If when={Boolean(badgeText())}>
+              <Text
+                class="text-[11px] leading-[14px] font-medium text-[#8AC28C] shrink-0"
+                style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}
+              >
+                {badgeText()}
+              </Text>
+            </If>
+          </View>
+          <Text
+            class="text-[11px] leading-[14px] text-[#C7BCB0] shrink-0"
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
+            {formatElapsed(runMetrics().elapsedSec)}
+          </Text>
+          <View class="w-px h-2.5 bg-[#E8E2D8]/16 shrink-0" />
+          <View class="flex-1 min-w-0 overflow-hidden">
+            <View style={tickerMotion.style} class="min-w-0">
+              <Text
+                class="text-[11px] leading-[14px] text-[#D8CEC2]"
+                style={{ numberOfLines: 1 }}
+              >
+                {tickerText()}
+              </Text>
+            </View>
+          </View>
+          <Text class="text-[11px] leading-[14px] text-[#DDA6A2] shrink-0">›</Text>
+        </View>
+      </Button>
+    </LimbusEnter>
   );
 }
 
@@ -91,6 +221,7 @@ export function LimbusHome() {
   const nextTeam = () => orderedRotationTeams()[0] ?? teams()[0] ?? null;
 
   const sc = () => resolvedShowcase();
+  const rs = () => runningSummary();
 
   return (
     <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-transparent">
@@ -117,10 +248,10 @@ export function LimbusHome() {
 
       {/* Foreground interactive stage */}
       <View class="flex-1 min-h-0 flex-row items-stretch justify-between">
-        {/* Left/center window showcase area + bottom nameplate */}
-        <View class="flex-1 min-w-0 justify-between p-3">
+        {/* Left/center window showcase area + single-row bottom strip aligned with right CTA */}
+        <View class="flex-1 min-w-0 justify-between pt-2.5 px-2 pb-1.5">
           {/* Top-left floating current season badge (click to toggle details) */}
-          <View class="gap-1 items-start self-start">
+          <View class="gap-1 items-start self-stretch">
             <Button
               testID="limbus-season-badge"
               accessibilityLabel={`当前赛季 ${seasonInfo.badgeText}，点击${seasonDetailOpen() ? "收起" : "展开"}详情`}
@@ -147,76 +278,65 @@ export function LimbusHome() {
                 </View>
               </LimbusEnter>
             </If>
+
+            {/* Lightweight running task pill (only visible while a task is running) */}
+            <If when={taskStatus().running}>
+              <RunningStatusPill />
+            </If>
           </View>
 
-          {/* Bottom-left showcase card plaque */}
-          <View class="gap-1.5 items-start">
-            <LimbusPanel translucent class="px-2.5 py-2 flex-row items-center gap-2.5 self-start">
-              <If when={sc().kind !== "custom"}>
-                <View class="w-[38px] h-[38px] rounded-[2px] overflow-hidden shrink-0 bg-[#2E2622]">
-                  <SafeImage
-                    src={identityImageUrl(sc().id)}
-                    label={sc().label}
-                    class="w-full h-full"
-                    objectFit="cover"
-                  />
-                </View>
-              </If>
-              <View class="min-w-0 max-w-[190px] gap-0.5">
-                <Text
-                  class="text-[12.5px] leading-[16px] font-bold text-[#F0EAE0]"
-                  style={{ numberOfLines: 1 }}
-                >
-                  {sc().label}
-                </Text>
-                <Text
-                  class="text-[10.5px] leading-[13px] text-[#D89C98]"
-                  style={{ numberOfLines: 1 }}
-                >
-                  {sc().subLabel}
-                </Text>
-              </View>
-            </LimbusPanel>
-
-            <View class="flex-row items-center gap-1.5">
-              <If when={sc().kind === "identity"}>
-                <Button
-                  testID="home-toggle-variant-btn"
-                  accessibilityLabel="切换同步前或同步后卡面"
-                  disabled={sc().isBaseIdentity}
-                  onPress={toggleShowcaseVariant}
-                  class="h-[26px] px-2.5 rounded-[2px] bg-[#3D322C]/88 hover:bg-[#4D4038] disabled:opacity-45 items-center justify-center shrink-0 transition-colors"
-                >
-                  <Text class="text-[11px] leading-[14px] text-[#E8E2D8]" style={{ numberOfLines: 1 }}>
-                    {sc().isBaseIdentity
-                      ? "仅初始卡面"
-                      : sc().variant === "gacksung"
-                        ? "⇄ 同步前"
-                        : "⇄ 同步后"}
-                  </Text>
-                </Button>
-              </If>
-              <Button
-                testID="home-open-showcase-picker-btn"
-                accessibilityLabel="更换看板"
-                onPress={() => showcasePickerOpen.set(true)}
-                class="h-[26px] px-2.5 rounded-[2px] bg-[#5A2D29]/92 hover:bg-[#6E3631] items-center justify-center shrink-0 transition-colors"
-                style={{ boxShadow: "0 2px 10px rgba(24,18,14,0.28)" }}
+          {/* Bottom-left frameless gallery label: click name to change showcase, ⇄ to toggle phase */}
+          <View class="flex-row items-center gap-1 min-w-0 max-w-full">
+            <Button
+              testID="home-open-showcase-picker-btn"
+              accessibilityLabel={`${sc().label}（${sc().subLabel}），点击更换看板`}
+              onPress={() => showcasePickerOpen.set(true)}
+              class="h-[32px] px-1.5 rounded-[2px] bg-transparent hover:bg-[#342A25]/45 flex-row items-center shrink min-w-0 transition-all duration-150 ease-out active:scale-[0.98]"
+            >
+              <Text
+                class="text-[12.5px] leading-[16px] font-bold text-[#F5EFE6] shrink min-w-0"
+                style={{
+                  numberOfLines: 1,
+                  textShadow: "0 1px 4px rgba(0, 0, 0, 0.78), 0 0 10px rgba(0, 0, 0, 0.48)",
+                }}
               >
-                <Text class="text-[11px] leading-[14px] font-semibold text-[#F5EFE6]" style={{ numberOfLines: 1 }}>
-                  更换看板
+                {sc().label}
+              </Text>
+            </Button>
+
+            <If when={sc().kind === "identity" && !sc().isBaseIdentity}>
+              <Button
+                testID="home-toggle-variant-btn"
+                accessibilityLabel={sc().variant === "gacksung" ? "切换为同步前卡面" : "切换为同步后卡面"}
+                onPress={toggleShowcaseVariant}
+                class="h-[28px] px-1.5 rounded-[2px] bg-transparent hover:bg-[#342A25]/45 items-center justify-center shrink-0 transition-all duration-150 ease-out active:scale-[0.94]"
+              >
+                <Text
+                  class="text-[12px] leading-[14px] text-[#F0EAE1]/90"
+                  style={{
+                    textShadow: "0 1px 4px rgba(0, 0, 0, 0.78), 0 0 10px rgba(0, 0, 0, 0.48)",
+                  }}
+                >
+                  ⇄
                 </Text>
               </Button>
-              <If when={showcaseMode() === "favorites"}>
-                <Button
-                  accessibilityLabel="切换下一张收藏看板"
-                  onPress={cycleShowcaseFavorite}
-                  class="h-[26px] px-2 rounded-[2px] bg-[#3D322C]/88 hover:bg-[#4D4038] items-center justify-center shrink-0"
+            </If>
+            <If when={showcaseMode() === "favorites"}>
+              <Button
+                accessibilityLabel="切换下一张收藏看板"
+                onPress={cycleShowcaseFavorite}
+                class="h-[28px] px-1.5 rounded-[2px] bg-transparent hover:bg-[#342A25]/45 items-center justify-center shrink-0 transition-all duration-150 ease-out active:scale-[0.94]"
+              >
+                <Text
+                  class="text-[12px] leading-[14px] text-[#F0EAE1]/90"
+                  style={{
+                    textShadow: "0 1px 4px rgba(0, 0, 0, 0.78), 0 0 10px rgba(0, 0, 0, 0.48)",
+                  }}
                 >
-                  <Text class="text-[11px] leading-[14px] text-[#E8E2D8]">⟳</Text>
-                </Button>
-              </If>
-            </View>
+                  ⟳
+                </Text>
+              </Button>
+            </If>
           </View>
         </View>
 
@@ -251,7 +371,11 @@ export function LimbusHome() {
                         }`}
                       />
                       <Text class="text-[13px] leading-[17px] font-bold text-[#F0EAE0]" style={{ numberOfLines: 1 }}>
-                        {taskStatus().running ? taskStatus().taskName : nextTeam()?.name ?? "今日执勤简报"}
+                        {taskStatus().running
+                          ? rs().isQueue
+                            ? `${taskStatus().taskName} · ${rs().queueLabel}`
+                            : taskStatus().taskName
+                          : nextTeam()?.name ?? "今日执勤简报"}
                       </Text>
                     </View>
                     <Button onPress={selectStats} class="px-0.5 hover:opacity-80 shrink-0">
@@ -262,14 +386,14 @@ export function LimbusHome() {
                   <View class="flex-row items-stretch gap-1">
                     <View class="flex-1 rounded-[2px] bg-[#2B231E]/70 px-1.5 py-1">
                       <Text class="text-[9.5px] leading-[12px] text-[#C7BCB0]">
-                        {taskStatus().running ? "当前楼层" : "今日镜牢"}
+                        {taskStatus().running ? rs().metricLabel : "今日镜牢"}
                       </Text>
                       <Text
                         class="text-[16px] leading-[20px] font-bold text-[#F5EFE6]"
-                        style={{ fontVariant: ["tabular-nums"] }}
+                        style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}
                       >
                         {taskStatus().running
-                          ? `F${liveStat()?.floor ?? runMetrics().floor}/${runMetrics().maxFloor}`
+                          ? rs().metricValue
                           : `${todayMirror()} 次`}
                       </Text>
                     </View>
@@ -293,28 +417,50 @@ export function LimbusHome() {
                     </View>
                   </View>
 
-                  <If when={lastMirror() !== null}>
-                    <View class="gap-0.5">
-                      <View class="flex-row items-center justify-between">
-                        <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0]" style={{ fontVariant: ["tabular-nums"] }}>
-                          {`上次 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`}
+                  <If
+                    when={taskStatus().running && !rs().isMirror}
+                    else={
+                      <If when={lastMirror() !== null}>
+                        <View class="gap-0.5">
+                          <View class="flex-row items-center justify-between">
+                            <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0]" style={{ fontVariant: ["tabular-nums"] }}>
+                              {`上次 ${formatElapsed(lastMirror()!.totalSeconds)} · ${lastMirror()!.floorCount} 层（${lastMirror()!.hardMode ? "困难" : "普通"}）`}
+                            </Text>
+                            <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0]" style={{ fontVariant: ["tabular-nums"] }}>
+                              {`商店 ${formatElapsed(lastMirror()!.shopSeconds)}`}
+                            </Text>
+                          </View>
+                          <View class="w-full h-1 rounded-[1px] overflow-hidden flex-row bg-[#4B3F37]">
+                            <Each of={MINI_PHASES} key={(p) => p.key}>
+                              {(phase) => {
+                                const pct = () =>
+                                  Math.max(0, Math.round(((lastMirror()?.[phase().key] ?? 0) / lastTotal()) * 100));
+                                return (
+                                  <If when={pct() > 0}>
+                                    <View class={`h-full ${phase().bar}`} style={{ width: `${pct()}%` }} />
+                                  </If>
+                                );
+                              }}
+                            </Each>
+                          </View>
+                        </View>
+                      </If>
+                    }
+                  >
+                    <View class="gap-1">
+                      <View class="flex-row items-center justify-between gap-2">
+                        <Text class="text-[10.5px] leading-[13px] text-[#E8E2D8] flex-1" style={{ numberOfLines: 1 }}>
+                          {taskStatus().stage || "执行中"}
                         </Text>
-                        <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0]" style={{ fontVariant: ["tabular-nums"] }}>
-                          {`商店 ${formatElapsed(lastMirror()!.shopSeconds)}`}
+                        <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0] shrink-0" style={{ fontVariant: ["tabular-nums"] }}>
+                          {formatElapsed(runMetrics().elapsedSec)}
                         </Text>
                       </View>
-                      <View class="w-full h-1 rounded-[1px] overflow-hidden flex-row bg-[#4B3F37]">
-                        <Each of={MINI_PHASES} key={(p) => p.key}>
-                          {(phase) => {
-                            const pct = () =>
-                              Math.max(0, Math.round(((lastMirror()?.[phase().key] ?? 0) / lastTotal()) * 100));
-                            return (
-                              <If when={pct() > 0}>
-                                <View class={`h-full ${phase().bar}`} style={{ width: `${pct()}%` }} />
-                              </If>
-                            );
-                          }}
-                        </Each>
+                      <View class="w-full h-1 rounded-[1px] overflow-hidden bg-[#4B3F37]">
+                        <View
+                          class="h-full bg-[#67A86A] transition-all duration-300 ease-out"
+                          style={{ width: `${Math.max(0, Math.min(100, taskStatus().progress ?? 0))}%` }}
+                        />
                       </View>
                     </View>
                   </If>
@@ -324,13 +470,22 @@ export function LimbusHome() {
                 <View class="border-t border-[#E8E2D8]/8">
                   <View class="px-2.5 pt-1.5 pb-1 flex-row items-center justify-between gap-2">
                     <Text class="text-[12px] font-semibold text-[#E8E2D8]">
-                      {`执勤队列（${enabledCount()}/${queueTasks().length}）`}
+                      {rs().isQueue
+                        ? `执勤队列 · ${rs().queueLabel}`
+                        : `执勤队列（${enabledCount()}/${queueTasks().length}）`}
                     </Text>
                     <View class="flex-row items-center gap-0.5">
                       <ActionButton label="全选" size="xs" variant="ghost" onPress={() => setAllQueueTasks(true)} />
                       <ActionButton label="清空" size="xs" variant="ghost" onPress={() => setAllQueueTasks(false)} />
                     </View>
                   </View>
+                  <If when={taskStatus().running && !rs().isQueue}>
+                    <View class="px-2.5 pb-1">
+                      <Text class="text-[10.5px] leading-[14px] text-[#DDA6A2]">
+                        {`当前为单任务执行：${taskStatus().taskName}`}
+                      </Text>
+                    </View>
+                  </If>
 
                   <View class="px-1.5 pb-1">
                     <Each of={queueTasks()} key={(t) => t.id}>
@@ -422,12 +577,18 @@ export function LimbusHome() {
                 onPress={toggleLimbusHomePanel}
                 class={`w-[72px] h-[32px] rounded-[2px] items-center justify-center shrink-0 transition-all duration-150 ease-out active:scale-[0.97] ${
                   limbusHomePanelCollapsed()
-                    ? "bg-[#3D322C]/88 hover:bg-[#4D4038]"
+                    ? "bg-[#2E2621]/68 hover:bg-[#4A3E36]/78"
                     : "bg-[#4D4038] hover:bg-[#5C4D43]"
                 }`}
                 style={
                   limbusHomePanelCollapsed()
-                    ? { boxShadow: "0 4px 12px rgba(24, 18, 14, 0.32)" }
+                    ? {
+                        backdropFilter: "blur(16px) saturate(1.18)",
+                        backgroundImage:
+                          "linear-gradient(180deg, rgba(255, 248, 240, 0.08) 0%, rgba(255, 248, 240, 0) 55%)",
+                        boxShadow:
+                          "inset 0 1px 0 rgba(255, 248, 240, 0.22), inset 0 0 0 1px rgba(255, 248, 240, 0.09), 0 4px 12px rgba(20, 14, 10, 0.30)",
+                      }
                     : undefined
                 }
               >
@@ -440,12 +601,18 @@ export function LimbusHome() {
                 onPress={openViewer}
                 class={`w-[52px] h-[32px] rounded-[2px] items-center justify-center shrink-0 transition-all duration-150 ease-out active:scale-[0.97] ${
                   limbusHomePanelCollapsed()
-                    ? "bg-[#3D322C]/88 hover:bg-[#4D4038]"
+                    ? "bg-[#2E2621]/68 hover:bg-[#4A3E36]/78"
                     : "bg-[#4D4038] hover:bg-[#5C4D43]"
                 }`}
                 style={
                   limbusHomePanelCollapsed()
-                    ? { boxShadow: "0 4px 12px rgba(24, 18, 14, 0.32)" }
+                    ? {
+                        backdropFilter: "blur(16px) saturate(1.18)",
+                        backgroundImage:
+                          "linear-gradient(180deg, rgba(255, 248, 240, 0.08) 0%, rgba(255, 248, 240, 0) 55%)",
+                        boxShadow:
+                          "inset 0 1px 0 rgba(255, 248, 240, 0.22), inset 0 0 0 1px rgba(255, 248, 240, 0.09), 0 4px 12px rgba(20, 14, 10, 0.30)",
+                      }
                     : undefined
                 }
               >
@@ -461,13 +628,21 @@ export function LimbusHome() {
                     accessibilityLabel={`出发执行队列（${enabledCount()}）`}
                     onPress={startQueue}
                     class="flex-1 h-[32px] rounded-[2px] items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
-                    style={{
-                      backgroundColor: "#B02A26",
-                      backgroundImage: "linear-gradient(180deg, #C2342E 0%, #91201C 100%)",
-                      ...(limbusHomePanelCollapsed()
-                        ? { boxShadow: "0 4px 12px rgba(24, 18, 14, 0.34)" }
-                        : {}),
-                    }}
+                    style={
+                      limbusHomePanelCollapsed()
+                        ? {
+                            backgroundColor: "rgba(176, 42, 38, 0.86)",
+                            backdropFilter: "blur(16px) saturate(1.18)",
+                            backgroundImage:
+                              "linear-gradient(180deg, rgba(255, 232, 224, 0.16) 0%, rgba(200, 56, 50, 0.10) 45%, rgba(145, 32, 28, 0.28) 100%)",
+                            boxShadow:
+                              "inset 0 1px 0 rgba(255, 232, 224, 0.30), inset 0 0 0 1px rgba(255, 224, 214, 0.14), 0 4px 14px rgba(20, 12, 10, 0.34)",
+                          }
+                        : {
+                            backgroundColor: "#B02A26",
+                            backgroundImage: "linear-gradient(180deg, #C2342E 0%, #91201C 100%)",
+                          }
+                    }
                   >
                     <Text
                       class="text-[13px] leading-[16px] font-bold text-[#F7F1E8]"
@@ -479,12 +654,28 @@ export function LimbusHome() {
                 }
               >
                 <Button
-                  accessibilityLabel="停止当前任务"
+                  testID="home-stop-btn"
+                  accessibilityLabel={rs().stopAriaLabel}
                   onPress={() => stopTask()}
-                  class="flex-1 h-[32px] rounded-[2px] bg-[#3D332D] border border-[#CF3E37] hover:bg-[#5A2D29] items-center justify-center transition-all duration-150 ease-out active:scale-[0.97]"
+                  class={`flex-1 h-[32px] rounded-[2px] border items-center justify-center transition-all duration-150 ease-out active:scale-[0.97] ${
+                    limbusHomePanelCollapsed()
+                      ? "bg-[#3B2624]/72 border-[#CF3E37]/80 hover:bg-[#5A2D29]/82"
+                      : "bg-[#3D332D] border-[#CF3E37] hover:bg-[#5A2D29]"
+                  }`}
+                  style={
+                    limbusHomePanelCollapsed()
+                      ? {
+                          backdropFilter: "blur(16px) saturate(1.18)",
+                          backgroundImage:
+                            "linear-gradient(180deg, rgba(255, 220, 214, 0.10) 0%, rgba(255, 220, 214, 0) 55%)",
+                          boxShadow:
+                            "inset 0 1px 0 rgba(255, 212, 206, 0.24), 0 4px 12px rgba(20, 12, 10, 0.32)",
+                        }
+                      : undefined
+                  }
                 >
                   <Text class="text-[13px] leading-[16px] font-bold text-[#F08A86]" style={{ letterSpacing: 0.6 }}>
-                    ■ 停止任务
+                    {`■ ${rs().stopButtonLabel}`}
                   </Text>
                 </Button>
               </If>

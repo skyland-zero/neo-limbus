@@ -1,5 +1,5 @@
 import { Canvas, Text, View, type CanvasRenderingContext2D } from "nsh";
-import { Tab, Tabs } from "nsh/base";
+import { Progress, Tab, Tabs } from "nsh/base";
 import {
   activePage,
   selectHome,
@@ -108,58 +108,70 @@ export function LimbusDock() {
   const isHome = () => activePage() === "home";
 
   return (
-    <Tabs
-      testID="limbus-dock"
-      orientation="horizontal"
-      accessibilityLabel="主导航"
-      indicatorClass="inset-y-0 bg-[#6E2A25]/82"
-      indicatorStyle={{
-        borderBottomWidth: 2,
-        borderBottomColor: "#D84239",
-      }}
-      class="h-[54px] shrink-0 flex-row items-stretch border-t border-[#E8E2D8]/12 transition-colors duration-200 ease-out"
-      style={{
-        backdropFilter: "blur(40px) saturate(1.15)",
-        backgroundColor: isHome() ? "rgba(46, 37, 32, 0.82)" : "rgba(46, 37, 32, 0.90)",
-      }}
-    >
-      <Each of={[...items]} key={(it) => it.id}>
-        {(item) => {
-          const active = () => activePage() === item().id;
-          const runningDot = () => item().id === "task" && taskStatus().running;
-          return (
-            <Tab
-              testID={item().testID}
-              accessibilityLabel={`${item().zh} ${item().en}`}
-              selected={active()}
-              onPress={item().onPress}
-              class="relative flex-1 min-w-0 items-center justify-center gap-0.5 bg-transparent hover:bg-[#493D35]/45 transition-colors duration-150 ease-out active:scale-[0.96]"
-            >
-              <View class="flex-row items-center gap-1.5">
-                <DockGlyph kind={item().glyph} active={active()} />
-                <Text
-                  class={`text-[13px] leading-[16px] font-medium ${
-                    active() ? "text-[#F7F1E8]" : "text-[#DDD4C8]"
-                  }`}
-                >
-                  {item().zh}
-                </Text>
-                <If when={runningDot()}>
-                  <View class="size-1.5 rounded-full bg-[#5E9960]" />
-                </If>
-              </View>
-              <Text
-                class={`text-[8.5px] leading-[10px] ${
-                  active() ? "text-[#E6B2AE]" : "text-[#A99D91]"
-                }`}
-                style={{ letterSpacing: 1.2 }}
-              >
-                {item().en}
-              </Text>
-            </Tab>
-          );
+    <View class="relative shrink-0">
+      <Tabs
+        testID="limbus-dock"
+        orientation="horizontal"
+        accessibilityLabel="主导航"
+        indicatorClass="inset-y-0 bg-[#6E2A25]/82"
+        indicatorStyle={{
+          borderBottomWidth: 2,
+          borderBottomColor: "#D84239",
         }}
-      </Each>
-    </Tabs>
+        class="h-[54px] shrink-0 flex-row items-stretch border-t border-[#E8E2D8]/12 transition-colors duration-200 ease-out"
+        style={{
+          backdropFilter: "blur(40px) saturate(1.15)",
+          backgroundColor: isHome() ? "rgba(46, 37, 32, 0.82)" : "rgba(46, 37, 32, 0.90)",
+        }}
+      >
+        <Each of={[...items]} key={(it) => it.id}>
+          {(item) => {
+            const active = () => activePage() === item().id;
+            const runningDot = () => item().id === "task" && taskStatus().running;
+            return (
+              <Tab
+                testID={item().testID}
+                accessibilityLabel={`${item().zh} ${item().en}`}
+                selected={active()}
+                onPress={item().onPress}
+                class="relative flex-1 min-w-0 items-center justify-center gap-0.5 bg-transparent hover:bg-[#493D35]/45 transition-colors duration-150 ease-out active:scale-[0.96]"
+              >
+                <View class="flex-row items-center gap-1.5">
+                  <DockGlyph kind={item().glyph} active={active()} />
+                  <Text
+                    class={`text-[13px] leading-[16px] font-medium ${
+                      active() ? "text-[#F7F1E8]" : "text-[#DDD4C8]"
+                    }`}
+                  >
+                    {item().zh}
+                  </Text>
+                  <If when={runningDot()}>
+                    <View class="size-1.5 rounded-full bg-[#5E9960]" />
+                  </If>
+                </View>
+                <Text
+                  class={`text-[8.5px] leading-[10px] ${
+                    active() ? "text-[#E6B2AE]" : "text-[#A99D91]"
+                  }`}
+                  style={{ letterSpacing: 1.2 }}
+                >
+                  {item().en}
+                </Text>
+              </Tab>
+            );
+          }}
+        </Each>
+      </Tabs>
+      <If when={taskStatus().running && taskStatus().progress !== null}>
+        <View class="absolute top-0 left-0 right-0" style={{ pointerEvents: "none" }}>
+          <Progress
+            value={taskStatus().progress ?? 0}
+            class="w-full"
+            trackClass="h-[2px] w-full bg-transparent"
+            indicatorClass="h-full bg-[#67A86A] transition-all duration-300 ease-out"
+          />
+        </View>
+      </If>
+    </View>
   );
 }

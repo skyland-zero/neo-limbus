@@ -14,6 +14,7 @@ import {
   currentTask,
   getTaskOpt,
   resetTaskOpts,
+  runningSummary,
   selectTeams,
   setTaskOpt,
   startTask,
@@ -23,6 +24,7 @@ import {
 import type { CompactTaskTab, OptionDef, TaskMeta } from "../types";
 import {
   ActionButton,
+  CenteredDialog,
   CompactNumberInput,
   FieldInput,
   GROUP_CARD_CLASS,
@@ -40,6 +42,10 @@ export function TaskHeader(props: {
 }) {
   const task = () => currentTask();
   const isThisRunning = () => taskStatus().running && taskStatus().taskId === task().id;
+  const isOtherRunning = () =>
+    task().id !== "screenshot" && taskStatus().running && taskStatus().taskId !== task().id;
+  const switchConfirmOpen = signal(false);
+  const rs = () => runningSummary();
 
   return (
     <View class="px-3.5 py-2 bg-card/55 border-b border-border/80 flex-row flex-wrap items-center justify-between gap-2 shrink-0">
@@ -122,10 +128,19 @@ export function TaskHeader(props: {
           else={
             <ActionButton
               testID="task-start-btn"
-              label={task().id === "screenshot" ? "截图" : "启动"}
+              label={
+                task().id === "screenshot"
+                  ? "截图"
+                  : isOtherRunning()
+                    ? "切换并启动"
+                    : "启动"
+              }
               size="sm"
-              variant="primary"
-              onPress={() => startTask(task().id)}
+              variant={isOtherRunning() ? "outline" : "primary"}
+              onPress={() => {
+                if (isOtherRunning()) switchConfirmOpen.set(true);
+                else startTask(task().id);
+              }}
             />
           }
         >
@@ -138,6 +153,44 @@ export function TaskHeader(props: {
           />
         </If>
       </View>
+
+      <CenteredDialog
+        testID="switch-task-confirm-dialog"
+        open={switchConfirmOpen()}
+        accessibilityLabel="切换正在运行的任务"
+        onOpenChange={(e) => {
+          if (!e.open) switchConfirmOpen.set(false);
+        }}
+        class="w-[400px]"
+      >
+        <View class="px-5 py-4 gap-3.5">
+          <View class="gap-1.5">
+            <Text class="text-[15px] leading-[22px] font-semibold text-foreground">
+              切换正在运行的任务？
+            </Text>
+            <Text class="text-[12px] leading-[18px] text-muted-foreground">
+              {`当前正在运行「${taskStatus().taskName}」${rs().isQueue ? `（队列 ${rs().queueLabel}）` : ""}，切换后将停止当前运行并立即启动「${task().name}」。`}
+            </Text>
+          </View>
+          <View class="flex-row items-center justify-end gap-2 pt-2 border-t border-border/80">
+            <ActionButton
+              testID="switch-task-cancel-btn"
+              label="取消"
+              variant="secondary"
+              onPress={() => switchConfirmOpen.set(false)}
+            />
+            <ActionButton
+              testID="switch-task-confirm-btn"
+              label="停止并启动"
+              variant="destructive"
+              onPress={() => {
+                switchConfirmOpen.set(false);
+                startTask(task().id);
+              }}
+            />
+          </View>
+        </View>
+      </CenteredDialog>
     </View>
   );
 }

@@ -15,34 +15,46 @@ import {
   sinnerIconUrl,
 } from "../../catalog";
 import {
+  clearShowcaseFavorites,
+  cycleShowcaseFavorite,
   isShowcaseFavorite,
   limbusBackdrop,
+  moveShowcaseFavorite,
   pushToast,
+  removeShowcaseFavoriteAt,
   resolvedShowcase,
   resolveShowcaseArtUrl,
+  selectShowcaseFavoriteAt,
   setLimbusBackdrop,
   setShowcaseCustomImage,
   setShowcaseDim,
   setShowcaseFocus,
   setShowcaseMode,
+  setShowcaseRotateIntervalSec,
+  setShowcaseRotateOrder,
   setShowcaseSelection,
   showcaseDim,
+  showcaseFavoriteIdx,
   showcaseFavorites,
   showcaseFocus,
   showcaseMode,
   showcasePickerOpen,
+  showcaseRotateIntervalSec,
+  showcaseRotateOrder,
   toggleShowcaseFavorite,
 } from "../../store";
 import {
   LIMBUS_BACKDROP_OPTIONS,
   LIMBUS_FOCUS_POSITION,
+  SHOWCASE_INTERVAL_OPTIONS,
   type LimbusBackdropId,
   type ShowcaseDim,
   type ShowcaseFocus,
   type ShowcaseMode,
+  type ShowcaseRotateOrder,
   type ShowcaseVariant,
 } from "../../themes/limbus";
-import { ActionButton, CenteredDialog, FieldInput, SafeImage, SegmentedPills } from "../ui";
+import { ActionButton, CenteredDialog, FieldInput, SafeImage, SegmentedPills, SelectBox } from "../ui";
 
 const MODE_ITEMS: readonly { value: ShowcaseMode; label: string }[] = [
   { value: "leader", label: "领队" },
@@ -62,9 +74,28 @@ const DIM_ITEMS: readonly { value: ShowcaseDim; label: string }[] = [
   { value: "heavy", label: "重" },
 ];
 
+const ROTATE_ORDER_ITEMS: readonly { value: ShowcaseRotateOrder; label: string }[] = [
+  { value: "sequential", label: "顺序" },
+  { value: "random", label: "随机" },
+];
+
+const INTERVAL_SELECT_ITEMS = SHOWCASE_INTERVAL_OPTIONS.map((o) => ({
+  value: o.value,
+  title: o.label,
+}));
+
 export function LimbusShowcasePicker() {
   const cur = () => resolvedShowcase();
-  const pickerKind = signal<"identity" | "ego">("identity");
+  const pickerTab = signal<"identity" | "ego" | "pool">("identity");
+  const pickerKind = (): "identity" | "ego" => {
+    const tab = pickerTab();
+    if (tab === "ego") return "ego";
+    if (tab === "pool") {
+      const fav = showcaseFavorites()[showcaseFavoriteIdx() % Math.max(1, showcaseFavorites().length)];
+      if (fav) return fav.kind;
+    }
+    return "identity";
+  };
   const filterSinner = signal<number>(0); // 0 = all
   const query = signal("");
   const draftId = signal<string>(cur().kind === "custom" ? "10415" : cur().id);
@@ -128,6 +159,16 @@ export function LimbusShowcasePicker() {
   };
 
   const applySelection = () => {
+    if (pickerTab() === "pool") {
+      if (showcaseFavorites().length === 0) {
+        pushToast("请先在「人格」或「E.G.O CG」中加入至少 1 张看板", "warn");
+        return;
+      }
+      setShowcaseMode("favorites");
+      showcasePickerOpen.set(false);
+      pushToast(`已启用看板轮播（共 ${showcaseFavorites().length} 张）`, "ok");
+      return;
+    }
     setShowcaseSelection(pickerKind(), draftId(), effectiveVariant(), "fixed");
     showcasePickerOpen.set(false);
     pushToast("已更新首页看板展示", "ok");
@@ -198,39 +239,55 @@ export function LimbusShowcasePicker() {
               testID="showcase-mode-pills"
               items={MODE_ITEMS}
               value={showcaseMode()}
-              onChange={(v) => setShowcaseMode(v as ShowcaseMode)}
+              onChange={(v) => {
+                const next = v as ShowcaseMode;
+                setShowcaseMode(next);
+                if (next === "favorites") {
+                  pickerTab.set("pool");
+                }
+              }}
             />
             <SegmentedPills
               testID="showcase-kind-pills"
               items={[
                 { value: "identity", label: "人格" },
                 { value: "ego", label: "E.G.O CG" },
+                { value: "pool", label: `轮播池 (${showcaseFavorites().length})` },
               ]}
-              value={pickerKind()}
+              value={pickerTab()}
               onChange={(v) => {
-                const next = v as "identity" | "ego";
-                pickerKind.set(next);
+                const next = v as "identity" | "ego" | "pool";
+                pickerTab.set(next);
                 previewFailed.set(false);
                 if (next === "ego" && CATALOG_EGOS.length > 0 && !getEgo(draftId())) {
                   draftId.set(CATALOG_EGOS[0]!.id);
                 } else if (next === "identity" && !getIdentity(draftId())) {
                   draftId.set("10415");
+                } else if (next === "pool") {
+                  const fav = showcaseFavorites()[showcaseFavoriteIdx() % Math.max(1, showcaseFavorites().length)];
+                  if (fav) {
+                    draftId.set(fav.id);
+                    draftVariant.set(fav.variant);
+                  }
                 }
               }}
             />
           </View>
-          <View class="w-[156px] shrink-0">
-            <FieldInput
-              testID="showcase-search-input"
-              accessibilityLabel="搜索人格或 E.G.O"
-              value={query()}
-              placeholder="搜索名称 / 编号…"
-              onChange={(v) => query.set(v)}
-            />
-          </View>
+          <If when={pickerTab() !== "pool"}>
+            <View class="w-[156px] shrink-0">
+              <FieldInput
+                testID="showcase-search-input"
+                accessibilityLabel="搜索人格或 E.G.O"
+                value={query()}
+                placeholder="搜索名称 / 编号…"
+                onChange={(v) => query.set(v)}
+              />
+            </View>
+          </If>
         </View>
 
-        {/* 12 sinner avatar strip */}
+        {/* 12 sinner avatar strip (hidden when managing rotation pool) */}
+        <If when={pickerTab() !== "pool"}>
         <Scroll horizontal scrollbar={false} class="shrink-0" contentClass="flex-row items-center gap-1 py-0.5">
           <Button
             accessibilityLabel="全部罪人"
@@ -268,50 +325,159 @@ export function LimbusShowcasePicker() {
             }}
           </Each>
         </Scroll>
+        </If>
 
-        {/* Main split: 1:1 thumbnail grid + 16:9 live preview */}
+        {/* Main split: 1:1 grid (or rotation pool list) + 16:9 live preview */}
         <View class="flex-1 min-h-0 flex-row gap-2.5">
           <Scroll
             class="flex-1 min-w-0 min-h-0 rounded-[2px] bg-[#29211D]"
-            contentClass="p-2 flex-row flex-wrap gap-1.5 pb-2"
+            contentClass={pickerTab() === "pool" ? "p-2 gap-1.5" : "p-2 flex-row flex-wrap gap-1.5 pb-2"}
           >
-            <If
-              when={pickerKind() === "identity"}
-              else={
-                <Each of={filteredEgos()} key={(e) => e.id}>
-                  {(ego) => {
-                    const active = () => draftId() === ego().id;
-                    const fav = () => isShowcaseFavorite("ego", ego().id, "cg");
+            <If when={pickerTab() === "pool"}>
+              <If
+                when={showcaseFavorites().length > 0}
+                else={
+                  <View class="flex-1 items-center justify-center py-10 px-4 gap-2">
+                    <Text class="text-[12.5px] font-medium text-[#E8E2D8]">轮播池还是空的</Text>
+                    <Text class="text-[11px] text-[#C7BCB0]">
+                      切到「人格」或「E.G.O CG」，点击预览图右上角「☆ 加入轮换」即可添加多张看板。
+                    </Text>
+                  </View>
+                }
+              >
+                <Each of={[...showcaseFavorites()]} key={(f, i) => `${f.kind}-${f.id}-${f.variant}-${i}`}>
+                  {(fav, idx) => {
+                    const isCurrent = () =>
+                      showcaseMode() === "favorites" &&
+                      showcaseFavoriteIdx() % Math.max(1, showcaseFavorites().length) === idx();
+                    const isDraft = () => draftId() === fav().id && draftVariant() === fav().variant;
+                    const entryLabel = () =>
+                      fav().kind === "ego"
+                        ? formatEgoName(getEgo(fav().id))
+                        : formatIdentityTitle(getIdentity(fav().id));
+                    const subMeta = () => {
+                      if (fav().kind === "ego") {
+                        const e = getEgo(fav().id);
+                        return `${e?.nameZh ?? ""} · ${e?.rank ?? "E.G.O"} CG`;
+                      }
+                      const id = getIdentity(fav().id);
+                      return `${id?.nameZh ?? ""} · ${fav().variant === "normal" ? "同步前" : "同步后"}`;
+                    };
                     return (
-                      <Button
-                        accessibilityLabel={formatEgoName(ego())}
-                        onPress={() => {
-                          draftId.set(ego().id);
-                          previewFailed.set(false);
-                        }}
-                        class={`relative rounded-[2px] overflow-hidden shrink-0 ${
-                          active() ? "border border-[#CF3E37] bg-[#5A2D29]" : "bg-[#3D332D] hover:bg-[#4B3F37]"
+                      <View
+                        testID={`showcase-pool-item-${idx()}`}
+                        class={`flex-row items-center gap-2 p-1.5 rounded-[2px] border transition-colors ${
+                          isCurrent() || isDraft()
+                            ? "border-[#CF3E37] bg-[#5A2D29]/65"
+                            : "border-transparent bg-[#3D332D] hover:bg-[#4B3F37]"
                         }`}
-                        style={{ width: cardW() }}
                       >
-                        <View class="w-full overflow-hidden" style={{ height: cardW() }}>
-                          <SafeImage src={egoImageUrl(ego().id)} label={ego().nameZh} class="w-full h-full" />
+                        <Button
+                          accessibilityLabel={`预览第 ${idx() + 1} 张轮播 ${entryLabel()}`}
+                          onPress={() => {
+                            draftId.set(fav().id);
+                            draftVariant.set(fav().variant);
+                            previewFailed.set(false);
+                            selectShowcaseFavoriteAt(idx());
+                          }}
+                          class="flex-1 min-w-0 flex-row items-center gap-2"
+                        >
+                          <View class="w-[42px] h-[42px] rounded-[2px] overflow-hidden shrink-0 bg-[#2B2420]">
+                            <SafeImage
+                              src={fav().kind === "ego" ? egoImageUrl(fav().id) : identityImageUrl(fav().id)}
+                              label={entryLabel()}
+                              class="w-full h-full"
+                            />
+                          </View>
+                          <View class="flex-1 min-w-0 gap-0.5">
+                            <View class="flex-row items-center gap-1.5 min-w-0">
+                              <Text
+                                class="text-[10.5px] font-semibold text-[#DDA6A2] shrink-0"
+                                style={{ fontVariant: ["tabular-nums"] }}
+                              >
+                                {`#${idx() + 1}`}
+                              </Text>
+                              <Text
+                                class="text-[12px] leading-[16px] font-medium text-[#F0EAE1] shrink min-w-0"
+                                style={{ numberOfLines: 1 }}
+                              >
+                                {entryLabel()}
+                              </Text>
+                            </View>
+                            <Text class="text-[10.5px] leading-[13px] text-[#C7BCB0]" style={{ numberOfLines: 1 }}>
+                              {subMeta()}
+                            </Text>
+                          </View>
+                        </Button>
+                        <View class="flex-row items-center gap-0.5 shrink-0">
+                          <Button
+                            testID={`showcase-pool-up-${idx()}`}
+                            accessibilityLabel="上移"
+                            disabled={idx() === 0}
+                            onPress={() => moveShowcaseFavorite(idx(), -1)}
+                            class="w-[24px] h-[24px] rounded-[2px] bg-[#2B2420]/70 hover:bg-[#4B3F37] disabled:opacity-30 items-center justify-center"
+                          >
+                            <Text class="text-[12px] text-[#E8E2D8]">↑</Text>
+                          </Button>
+                          <Button
+                            testID={`showcase-pool-down-${idx()}`}
+                            accessibilityLabel="下移"
+                            disabled={idx() >= showcaseFavorites().length - 1}
+                            onPress={() => moveShowcaseFavorite(idx(), 1)}
+                            class="w-[24px] h-[24px] rounded-[2px] bg-[#2B2420]/70 hover:bg-[#4B3F37] disabled:opacity-30 items-center justify-center"
+                          >
+                            <Text class="text-[12px] text-[#E8E2D8]">↓</Text>
+                          </Button>
+                          <Button
+                            testID={`showcase-pool-remove-${idx()}`}
+                            accessibilityLabel="移出轮播池"
+                            onPress={() => removeShowcaseFavoriteAt(idx())}
+                            class="w-[24px] h-[24px] rounded-[2px] bg-[#2B2420]/70 hover:bg-[#6E2A25] items-center justify-center"
+                          >
+                            <Text class="text-[11px] text-[#E6B2AE]">✕</Text>
+                          </Button>
                         </View>
-                        <View class="px-1 py-1 flex-row items-center gap-1 min-h-[20px]">
-                          <Image src={egoRankIconUrl(ego().rank)} class="w-[12px] h-[12px] shrink-0" fadeDuration={0} />
-                          <Text class="text-[10px] leading-[13px] text-[#E8E2D8] flex-1" style={{ numberOfLines: 1 }}>
-                            {formatEgoName(ego())}
-                          </Text>
-                        </View>
-                        <If when={fav()}>
-                          <Text class="absolute top-0.5 right-1 text-[10px] text-[#E8B84B]">★</Text>
-                        </If>
-                      </Button>
+                      </View>
                     );
                   }}
                 </Each>
-              }
-            >
+              </If>
+            </If>
+            <If when={pickerTab() === "ego"}>
+              <Each of={filteredEgos()} key={(e) => e.id}>
+                {(ego) => {
+                  const active = () => draftId() === ego().id;
+                  const fav = () => isShowcaseFavorite("ego", ego().id, "cg");
+                  return (
+                    <Button
+                      accessibilityLabel={formatEgoName(ego())}
+                      onPress={() => {
+                        draftId.set(ego().id);
+                        previewFailed.set(false);
+                      }}
+                      class={`relative rounded-[2px] overflow-hidden shrink-0 ${
+                        active() ? "border border-[#CF3E37] bg-[#5A2D29]" : "bg-[#3D332D] hover:bg-[#4B3F37]"
+                      }`}
+                      style={{ width: cardW() }}
+                    >
+                      <View class="w-full overflow-hidden" style={{ height: cardW() }}>
+                        <SafeImage src={egoImageUrl(ego().id)} label={ego().nameZh} class="w-full h-full" />
+                      </View>
+                      <View class="px-1 py-1 flex-row items-center gap-1 min-h-[20px]">
+                        <Image src={egoRankIconUrl(ego().rank)} class="w-[12px] h-[12px] shrink-0" fadeDuration={0} />
+                        <Text class="text-[10px] leading-[13px] text-[#E8E2D8] flex-1" style={{ numberOfLines: 1 }}>
+                          {formatEgoName(ego())}
+                        </Text>
+                      </View>
+                      <If when={fav()}>
+                        <Text class="absolute top-0.5 right-1 text-[10px] text-[#E8B84B]">★</Text>
+                      </If>
+                    </Button>
+                  );
+                }}
+              </Each>
+            </If>
+            <If when={pickerTab() === "identity"}>
               <Each of={filteredIdentities()} key={(e) => e.id}>
                 {(entry) => {
                   const active = () => draftId() === entry().id;
@@ -367,14 +533,15 @@ export function LimbusShowcasePicker() {
                 src={previewSrc()}
                 class="w-full h-full"
                 style={{
-                  objectFit: "cover",
+                  objectFit: previewFailed() ? "contain" : "cover",
                   objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
                 }}
                 fadeDuration={0}
                 onError={() => previewFailed.set(true)}
               />
               <Button
-                accessibilityLabel="收藏或取消收藏此看板"
+                testID="showcase-toggle-fav-btn"
+                accessibilityLabel="加入或移出轮播池"
                 onPress={() => toggleShowcaseFavorite(pickerKind(), draftId(), effectiveVariant())}
                 class="absolute top-1.5 right-1.5 h-[22px] px-1.5 rounded-[2px] bg-[#2B2420]/86 items-center justify-center"
               >
@@ -385,7 +552,7 @@ export function LimbusShowcasePicker() {
                       : "text-[#C7BCB0]"
                   }`}
                 >
-                  {isShowcaseFavorite(pickerKind(), draftId(), effectiveVariant()) ? "★ 已收藏" : "☆ 收藏"}
+                  {isShowcaseFavorite(pickerKind(), draftId(), effectiveVariant()) ? "★ 已在轮换" : "☆ 加入轮换"}
                 </Text>
               </Button>
             </View>
@@ -401,10 +568,65 @@ export function LimbusShowcasePicker() {
                   {pickerKind() === "identity"
                     ? isSelectedBase()
                       ? "初始 0 星人格（仅初始卡面）"
-                      : `收藏轮播池：${showcaseFavorites().length} 张 · 实时模式按需缓存`
-                    : "E.G.O 觉醒 CG · 实时模式按需缓存"}
+                      : `轮播池：${showcaseFavorites().length} 张 · 实时模式自动缓存`
+                    : `E.G.O 觉醒 CG · 轮播池：${showcaseFavorites().length} 张`}
                 </Text>
               </View>
+
+              <If when={pickerTab() === "pool" || showcaseMode() === "favorites"}>
+                <View class="p-2 rounded-[2px] bg-[#2B2420]/65 gap-1.5">
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class="text-[11px] text-[#C7BCB0]">轮换间隔</Text>
+                    <SelectBox
+                      testID="showcase-interval-select"
+                      accessibilityLabel="轮换间隔"
+                      items={INTERVAL_SELECT_ITEMS}
+                      value={String(showcaseRotateIntervalSec())}
+                      triggerClass="w-[96px] h-[26px]"
+                      onChange={(v) => setShowcaseRotateIntervalSec(Number(v))}
+                    />
+                  </View>
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class="text-[11px] text-[#C7BCB0]">轮换顺序</Text>
+                    <SegmentedPills
+                      testID="showcase-order-pills"
+                      items={ROTATE_ORDER_ITEMS}
+                      value={showcaseRotateOrder()}
+                      onChange={(v) => setShowcaseRotateOrder(v as ShowcaseRotateOrder)}
+                    />
+                  </View>
+                  <View class="flex-row items-center justify-between gap-1.5 pt-0.5">
+                    <ActionButton
+                      testID="showcase-next-now-btn"
+                      label="切下一张 ⟳"
+                      size="xs"
+                      variant="secondary"
+                      disabled={showcaseFavorites().length < 2}
+                      onPress={() => {
+                        cycleShowcaseFavorite(true);
+                        const fav = showcaseFavorites()[showcaseFavoriteIdx() % Math.max(1, showcaseFavorites().length)];
+                        if (fav) {
+                          draftId.set(fav.id);
+                          draftVariant.set(fav.variant);
+                          previewFailed.set(false);
+                        }
+                      }}
+                    />
+                    <ActionButton
+                      testID="showcase-clear-pool-btn"
+                      label="清空池"
+                      size="xs"
+                      variant="ghost"
+                      textClass="text-destructive"
+                      disabled={showcaseFavorites().length === 0}
+                      onPress={() => {
+                        clearShowcaseFavorites();
+                        pushToast("已清空轮播池", "info");
+                      }}
+                    />
+                  </View>
+                </View>
+              </If>
 
               <If when={pickerKind() === "identity"}>
                 <View class="flex-row items-center justify-between gap-2">
@@ -476,7 +698,7 @@ export function LimbusShowcasePicker() {
             />
             <ActionButton
               testID="showcase-apply-btn"
-              label="设为首页看板"
+              label={pickerTab() === "pool" ? "启用轮播" : "设为首页看板"}
               size="sm"
               variant="primary"
               onPress={applySelection}
