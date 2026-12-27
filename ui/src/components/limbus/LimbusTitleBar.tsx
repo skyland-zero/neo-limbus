@@ -3,6 +3,7 @@ import { Button, TitleBar } from "nsh/base";
 import { isAvailable as desktopAvailable } from "nsh/desktop";
 import appIcon from "../../../assets/app_icon.png";
 import {
+  activePage,
   dailyStats,
   dataMode,
   selectStats,
@@ -16,7 +17,7 @@ function ResourcePill(props: { label: string; value: string; accent: string; onP
     <Button
       accessibilityLabel={`${props.label} ${props.value}`}
       onPress={props.onPress}
-      class="h-[24px] px-2 rounded-[2px] bg-[#4D4038]/86 hover:bg-[#5C4D43] flex-row items-center gap-1.5 transition-colors shrink-0"
+      class="h-[24px] px-2 rounded-[2px] bg-[#2B231E]/62 hover:bg-[#3A302A]/78 flex-row items-center gap-1.5 transition-colors shrink-0"
     >
       <View class="size-1.5 rounded-full shrink-0" style={{ backgroundColor: props.accent }} />
       <Text class="text-[10px] leading-[12px] text-[#CFC4B8]">{props.label}</Text>
@@ -31,16 +32,19 @@ function ResourcePill(props: { label: string; value: string; accent: string; onP
 }
 
 export function LimbusTitleBar() {
+  const isHome = () => activePage() === "home";
+  const glassStyle = () => ({
+    backdropFilter: "blur(40px) saturate(1.15)",
+    backgroundColor: isHome() ? "rgba(48, 39, 34, 0.80)" : "rgba(48, 39, 34, 0.88)",
+    boxShadow: "0 1px 0 rgba(232, 226, 216, 0.12)",
+  });
+
   const BarContainer = (p: { children?: JSX.Element }) => {
     if (desktopAvailable) {
       return (
         <TitleBar
-          class="h-[40px] items-center shrink-0 border-b border-[#E8E2D8]/10"
-          style={{
-            backgroundColor: "#3A2F29",
-            backgroundImage: "linear-gradient(180deg, #453831 0%, #342A25 100%)",
-            boxShadow: "0 2px 10px rgba(24, 18, 14, 0.28)",
-          }}
+          class="h-[40px] items-center shrink-0 transition-colors duration-200 ease-out"
+          style={glassStyle()}
         >
           <View class="flex-1 flex-row items-center justify-between gap-2 pl-2.5 pr-1.5">
             {p.children}
@@ -50,12 +54,8 @@ export function LimbusTitleBar() {
     }
     return (
       <View
-        class="h-[40px] pl-2.5 pr-2 flex-row items-center justify-between gap-2 shrink-0 border-b border-[#E8E2D8]/10"
-        style={{
-          backgroundColor: "#3A2F29",
-          backgroundImage: "linear-gradient(180deg, #453831 0%, #342A25 100%)",
-          boxShadow: "0 2px 10px rgba(24, 18, 14, 0.28)",
-        }}
+        class="h-[40px] pl-2.5 pr-2 flex-row items-center justify-between gap-2 shrink-0 transition-colors duration-200 ease-out"
+        style={glassStyle()}
       >
         {p.children}
       </View>

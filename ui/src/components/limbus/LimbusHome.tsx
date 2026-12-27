@@ -1,4 +1,4 @@
-import { createMotion, Image, Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
+import { createMotion, Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { CATALOG_EGOS, CATALOG_IDENTITIES, identityImageUrl } from "../../catalog";
 import {
@@ -7,20 +7,17 @@ import {
   cycleShowcaseFavorite,
   dailyStats,
   formatElapsed,
-  limbusBackdrop,
   limbusHomePanelCollapsed,
   mirrorHistory,
   openViewer,
   orderedRotationTeams,
   queueEnabled,
   resolvedShowcase,
-  resolveShowcaseArtUrl,
   runMetrics,
   selectStats,
   selectTask,
   setAllQueueTasks,
   showcaseDim,
-  showcaseFocus,
   showcaseMode,
   showcasePickerOpen,
   startQueue,
@@ -35,9 +32,7 @@ import {
   toggleShowcaseVariant,
 } from "../../store";
 import {
-  LIMBUS_ASSETS,
   LIMBUS_DIM_OVERLAY,
-  LIMBUS_FOCUS_POSITION,
   resolveCurrentSeason,
 } from "../../themes/limbus";
 import { ActionButton, MiniSwitch, SafeImage } from "../ui";
@@ -72,7 +67,6 @@ function LimbusEnter(props: {
 export function LimbusHome() {
   const width = () => windowSize().width || 740;
   const isWide = () => width() >= 960;
-  const artFailedKey = signal("");
   const seasonDetailOpen = signal(true);
   const seasonInfo = resolveCurrentSeason(CATALOG_IDENTITIES, CATALOG_EGOS);
 
@@ -97,45 +91,11 @@ export function LimbusHome() {
   const nextTeam = () => orderedRotationTeams()[0] ?? teams()[0] ?? null;
 
   const sc = () => resolvedShowcase();
-  const artKey = () => `${sc().kind}:${sc().id}:${sc().variant}`;
-  const artSrc = () => {
-    if (artFailedKey() === artKey()) {
-      return sc().kind === "identity" ? identityImageUrl(sc().id) : LIMBUS_ASSETS.defaultGacksung;
-    }
-    return resolveShowcaseArtUrl(sc().kind, sc().id, sc().variant);
-  };
-
-  const backdropImg = () => {
-    if (limbusBackdrop() === "backdoor") return LIMBUS_ASSETS.mephiBackdoor;
-    if (limbusBackdrop() === "mephi") return LIMBUS_ASSETS.mephiBus;
-    return null;
-  };
 
   return (
-    <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-[#2B2420]">
-      {/* Layer 1: Mephistopheles bus interior / backdoor corridor */}
-      <If when={backdropImg() !== null}>
-        <Image
-          src={backdropImg()!}
-          class="absolute inset-0 w-full h-full opacity-55"
-          style={{ objectFit: "cover" }}
-          fadeDuration={0}
-        />
-      </If>
-
-      {/* Layer 2: Showcase full-art card window (100% vivid, unmasked over character) */}
+    <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-transparent">
+      {/* Subtle right-side dim behind expanded drawer + bottom legibility vignette over shell backdrop */}
       <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
-        <Image
-          src={artSrc()}
-          class="w-full h-full"
-          style={{
-            objectFit: "cover",
-            objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
-          }}
-          fadeDuration={0}
-          onError={() => artFailedKey.set(artKey())}
-        />
-        {/* Gradient only behind right dossier when expanded; zero mask when collapsed */}
         <If when={!limbusHomePanelCollapsed()}>
           <View
             class="absolute inset-0"
@@ -144,11 +104,10 @@ export function LimbusHome() {
             }}
           />
         </If>
-        {/* Minimal bottom edge darkening strictly for floating nameplate contrast */}
         <View
           class="absolute inset-0"
           style={{
-            backgroundImage: "linear-gradient(180deg, rgba(46,38,33,0.08) 0%, rgba(46,38,33,0) 14%, rgba(46,38,33,0) 78%, rgba(46,38,33,0.28) 100%)",
+            backgroundImage: "linear-gradient(180deg, rgba(46,38,33,0.06) 0%, rgba(46,38,33,0) 14%, rgba(46,38,33,0) 78%, rgba(46,38,33,0.26) 100%)",
           }}
         />
       </View>
@@ -276,6 +235,7 @@ export function LimbusHome() {
                 class="flex-1 min-h-0"
                 scrollbar={false}
                 style={{
+                  backdropFilter: "blur(28px) saturate(1.12)",
                   backgroundColor: "rgba(48, 40, 35, 0.84)",
                   boxShadow: "inset 1px 0 0 rgba(232, 226, 216, 0.08)",
                 }}
@@ -441,8 +401,9 @@ export function LimbusHome() {
             class="overflow-hidden shrink-0 transition-colors duration-180 ease-out"
             style={
               limbusHomePanelCollapsed()
-                ? { backgroundColor: "rgba(48, 40, 35, 0)" }
+                ? { backgroundColor: "rgba(44, 36, 31, 0)" }
                 : {
+                    backdropFilter: "blur(28px) saturate(1.12)",
                     backgroundColor: "rgba(48, 40, 35, 0.88)",
                     boxShadow: "inset 1px 0 0 rgba(232, 226, 216, 0.08)",
                   }

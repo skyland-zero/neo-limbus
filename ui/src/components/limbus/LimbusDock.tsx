@@ -105,21 +105,22 @@ export function LimbusDock() {
     { id: "settings", testID: "dock-settings-btn", zh: "终端", en: "CONFIG", glyph: "config", onPress: selectSettings },
   ];
 
+  const isHome = () => activePage() === "home";
+
   return (
     <Tabs
       testID="limbus-dock"
       orientation="horizontal"
       accessibilityLabel="主导航"
-      indicatorClass="inset-y-0 bg-[#5A2D29]"
+      indicatorClass="inset-y-0 bg-[#6E2A25]/82"
       indicatorStyle={{
         borderBottomWidth: 2,
-        borderBottomColor: "#C93832",
+        borderBottomColor: "#D84239",
       }}
-      class="h-[54px] shrink-0 flex-row items-stretch border-t border-[#E8E2D8]/12"
+      class="h-[54px] shrink-0 flex-row items-stretch border-t border-[#E8E2D8]/12 transition-colors duration-200 ease-out"
       style={{
-        backgroundColor: "#342A25",
-        backgroundImage: "linear-gradient(180deg, #42362F 0%, #312722 100%)",
-        boxShadow: "0 -4px 16px rgba(24, 18, 14, 0.30)",
+        backdropFilter: "blur(40px) saturate(1.15)",
+        backgroundColor: isHome() ? "rgba(46, 37, 32, 0.82)" : "rgba(46, 37, 32, 0.90)",
       }}
     >
       <Each of={[...items]} key={(it) => it.id}>

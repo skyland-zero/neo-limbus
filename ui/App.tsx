@@ -1,4 +1,4 @@
-import { createMotion, effect, mount, signal, Text, View, windowSize, type JSX } from "nsh";
+import { createMotion, effect, Image, mount, signal, Text, View, windowSize, type JSX } from "nsh";
 import { Button, Progress, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
 import {
@@ -22,6 +22,8 @@ import { LimbusHome } from "./src/components/limbus/LimbusHome";
 import { LimbusShowcasePicker } from "./src/components/limbus/LimbusShowcasePicker";
 import { LimbusTaskStrip } from "./src/components/limbus/LimbusTaskStrip";
 import { LimbusTitleBar } from "./src/components/limbus/LimbusTitleBar";
+import { identityImageUrl } from "./src/catalog";
+import { LIMBUS_ASSETS, LIMBUS_FOCUS_POSITION } from "./src/themes/limbus";
 import { initAppUpdater } from "./src/updater";
 import type { NavPage } from "./src/types";
 import {
@@ -31,12 +33,16 @@ import {
   exitRequested,
   formatElapsed,
   initUiPrefs,
+  limbusBackdrop,
   logs,
   monitorWidth,
   pendingQuit,
+  resolvedShowcase,
+  resolveShowcaseArtUrl,
   runMetrics,
   selectedTaskId,
   selectTask,
+  showcaseFocus,
   sidebarCollapsed,
   sidebarWidth,
   stopTask,
@@ -285,6 +291,49 @@ function MainPages(props: { wideSplit: () => boolean; isPreviewTask: () => boole
   );
 }
 
+function LimbusShellBackdrop() {
+  const artFailedKey = signal("");
+  const sc = () => resolvedShowcase();
+  const artKey = () => `${sc().kind}:${sc().id}:${sc().variant}`;
+  const artSrc = () => {
+    if (artFailedKey() === artKey()) {
+      return sc().kind === "identity" ? identityImageUrl(sc().id) : LIMBUS_ASSETS.defaultGacksung;
+    }
+    return resolveShowcaseArtUrl(sc().kind, sc().id, sc().variant);
+  };
+  const backdropImg = () => {
+    if (limbusBackdrop() === "backdoor") return LIMBUS_ASSETS.mephiBackdoor;
+    if (limbusBackdrop() === "mephi") return LIMBUS_ASSETS.mephiBus;
+    return null;
+  };
+
+  return (
+    <View
+      class="absolute inset-0 bg-[#2B2420] overflow-hidden"
+      style={{ pointerEvents: "none" }}
+    >
+      <If when={backdropImg() !== null}>
+        <Image
+          src={backdropImg()!}
+          class="absolute inset-0 w-full h-full opacity-55"
+          style={{ objectFit: "cover" }}
+          fadeDuration={0}
+        />
+      </If>
+      <Image
+        src={artSrc()}
+        class="absolute inset-0 w-full h-full"
+        style={{
+          objectFit: "cover",
+          objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
+        }}
+        fadeDuration={0}
+        onError={() => artFailedKey.set(artKey())}
+      />
+    </View>
+  );
+}
+
 function WorkbenchShell() {
   initAppUpdater();
   void initUiPrefs();
@@ -350,7 +399,8 @@ function WorkbenchShell() {
         </View>
       }
     >
-      <View testID="limbus-shell" class="flex-1 flex-col bg-background">
+      <View testID="limbus-shell" class="relative flex-1 flex-col bg-[#2B2420] overflow-hidden">
+        <LimbusShellBackdrop />
         <LimbusTitleBar />
 
         <View class="flex-1 min-h-0 flex-col overflow-hidden">
@@ -359,12 +409,19 @@ function WorkbenchShell() {
               <LimbusHome />
             </PageScene>
           </If>
-          <If when={activePage() === "task"}>
-            <LimbusTaskStrip />
-          </If>
-          <MainPages wideSplit={wideSplit} isPreviewTask={isPreviewTask} />
-          <If when={showGlobalRunBar() && activePage() !== "home"}>
-            <TaskStatusBar />
+          <If when={activePage() !== "home"}>
+            <View
+              class="flex-1 min-h-0 flex-col overflow-hidden"
+              style={{ backgroundColor: "rgba(43, 36, 32, 0.96)" }}
+            >
+              <If when={activePage() === "task"}>
+                <LimbusTaskStrip />
+              </If>
+              <MainPages wideSplit={wideSplit} isPreviewTask={isPreviewTask} />
+              <If when={showGlobalRunBar()}>
+                <TaskStatusBar />
+              </If>
+            </View>
           </If>
         </View>
 

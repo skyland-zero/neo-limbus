@@ -6,7 +6,11 @@ export function LimbusTaskStrip() {
   return (
     <View
       testID="limbus-task-strip"
-      class="shrink-0 bg-[#362D27] border-b border-[#E8E2D8]/8"
+      class="shrink-0 border-b border-[#E8E2D8]/10"
+      style={{
+        backgroundColor: "rgba(52, 43, 38, 0.88)",
+        backdropFilter: "blur(32px) saturate(1.1)",
+      }}
     >
       <Scroll
         horizontal
