@@ -1,5 +1,5 @@
 import { setColorScheme, setTheme, signal, Storage, type ImageAsset, type NativeComponentRef } from "nsh";
-import { Application, Window } from "nsh/desktop";
+import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
 import {
   LIMBUS_ASSETS,
   LIMBUS_DEFAULT_IDENTITY_ID,
@@ -8,6 +8,7 @@ import {
   type ShowcaseDim,
   type ShowcaseFavorite,
   type ShowcaseFocus,
+  LIMBUS_FOCUS_POSITION,
   type ShowcaseKind,
   type ShowcaseMode,
   type ShowcaseRotateOrder,
@@ -27,10 +28,12 @@ import {
   INITIAL_TEAMS,
   INITIAL_THEME_PACKS,
 } from "./mockData";
+import { buildMirrorStartPayload } from "./mirrorPayload";
 import {
   clearShowcaseCache,
   connectDevice,
   DEFAULT_BASE_URL,
+  fetchCollection,
   fetchDevices,
   fetchShowcaseStats,
   fetchTeams,
@@ -41,7 +44,15 @@ import {
   showcaseImageUrl,
   type ShowcaseCacheStats,
 } from "./api";
-import { getCatalogHttpBase, getEgo, getIdentity, identityImageUrl, setCatalogHttpBase } from "./catalog";
+import {
+  formatEgoName,
+  formatIdentityTitle,
+  getCatalogHttpBase,
+  getEgo,
+  getIdentity,
+  identityImageUrl,
+  setCatalogHttpBase,
+} from "./catalog";
 import { defaultStrategyConfig, STRATEGY_BY_ID, validateTeamForStrategy } from "./strategies";
 import { cloneLoadouts, createDefaultLoadouts, orderedSinnerKeys, tryDecodeTeamCode } from "./teamCode";
 import {
@@ -63,6 +74,9 @@ import {
   type MirrorHistoryEntry,
   type NavPage,
   type OptionChoice,
+  type AgentLogItem,
+  type AgentLogPayload,
+  type AgentStatusPayload,
   type PreviewStatePayload,
   type PreviewViewPayload,
   type RotationOverlap,
@@ -87,7 +101,7 @@ import {
 // ---------------------------------------------------------------- Navigation & Shell
 
 export const activePage = signal<NavPage>("home");
-export const selectedTaskId = signal<string>("mirror_dungeon");
+export const selectedTaskId = signal<string>("preview");
 export const compactTab = signal<CompactTaskTab>("config");
 export const searchQuery = signal("");
 export const sidebarCollapsed = signal(false);
@@ -257,6 +271,10 @@ export async function initUiPrefs(): Promise<void> {
   } catch {
     // Ignore storage unavailable in tests
   }
+  if (desktopAvailable && dataMode() === "mock") {
+    setDataMode("real", true);
+    return;
+  }
   void probeMockCatalogHttpBase();
 }
 
@@ -332,7 +350,33 @@ export function setShowcaseDim(next: ShowcaseDim): void {
   persistUiPrefs();
 }
 
+export interface ShowcaseSwapSnapshot {
+  seq: number;
+  src: string | ImageAsset;
+  pos: string;
+}
+
+export const showcaseSwapPrev = signal<ShowcaseSwapSnapshot | null>(null);
+let nextShowcaseSwapSeq = 1;
+let showcaseSwapTimer: ReturnType<typeof setTimeout> | null = null;
+
+function captureShowcasePrev(): void {
+  const cur = resolvedShowcase();
+  const src = resolveShowcaseArtUrl(cur.kind, cur.id, cur.variant);
+  const pos = LIMBUS_FOCUS_POSITION[showcaseFocus()];
+  const seq = nextShowcaseSwapSeq++;
+  showcaseSwapPrev.set({ seq, src, pos });
+  if (showcaseSwapTimer !== null) clearTimeout(showcaseSwapTimer);
+  showcaseSwapTimer = setTimeout(() => {
+    showcaseSwapTimer = null;
+    if (showcaseSwapPrev()?.seq === seq) {
+      showcaseSwapPrev.set(null);
+    }
+  }, 500);
+}
+
 export function setShowcaseMode(next: ShowcaseMode): void {
+  captureShowcasePrev();
   showcaseMode.set(next);
   if (next === "favorites" && showcaseFavorites().length > 0) {
     const len = showcaseFavorites().length;
@@ -382,6 +426,7 @@ export function setShowcaseSelection(
   variant: ShowcaseVariant,
   mode: ShowcaseMode = "fixed",
 ): void {
+  captureShowcasePrev();
   showcaseKind.set(kind);
   showcaseId.set(id);
   showcaseVariant.set(variant);
@@ -391,6 +436,7 @@ export function setShowcaseSelection(
 }
 
 export function setShowcaseCustomImage(localUrl: string, serverName?: string): void {
+  captureShowcasePrev();
   showcaseCustomLocalUrl.set(localUrl);
   if (serverName !== undefined) showcaseCustomName.set(serverName);
   showcaseKind.set("custom");
@@ -408,12 +454,14 @@ export function toggleShowcaseVariant(): void {
     const list = showcaseFavorites().slice();
     const target = list[idx];
     if (target && target.kind === "identity") {
+      captureShowcasePrev();
       list[idx] = { ...target, variant: nextVar };
       showcaseFavorites.set(list);
       persistUiPrefs();
       return;
     }
   }
+  captureShowcasePrev();
   showcaseKind.set("identity");
   showcaseId.set(cur.id);
   showcaseVariant.set(nextVar);
@@ -478,6 +526,7 @@ export function clearShowcaseFavorites(): void {
 export function selectShowcaseFavoriteAt(index: number): void {
   const list = showcaseFavorites();
   if (index < 0 || index >= list.length) return;
+  captureShowcasePrev();
   showcaseFavoriteIdx.set(index);
   showcaseMode.set("favorites");
   syncShowcaseRotationTimer();
@@ -492,6 +541,7 @@ export function cycleShowcaseFavorite(resetTimer = true): void {
     return;
   }
   const cur = showcaseFavoriteIdx() % list.length;
+  captureShowcasePrev();
   if (showcaseRotateOrder() === "random") {
     let next = cur;
     while (next === cur) {
@@ -658,6 +708,7 @@ export async function importCustomShowcaseFromServerPath(localPath: string): Pro
   try {
     const r = await importCustomShowcasePath(localPath);
     if (r.ok && r.name) {
+      captureShowcasePrev();
       showcaseCustomName.set(r.name);
       showcaseCustomLocalUrl.set("");
       showcaseKind.set("custom");
@@ -687,6 +738,9 @@ export function selectTeams(subView?: TeamsSubView): void {
     const first = teams().slice().sort((a, b) => a.number - b.number)[0]!;
     openEditTeam(first);
     narrowTeamDetailOpen.set(false);
+  }
+  if (dataMode() === "real") {
+    void loadRemoteCollection();
   }
   activePage.set("teams");
 }
@@ -806,10 +860,17 @@ export function releaseSilentKeepaliveIfIdle(): void {
   sendReal("close");
 }
 
-export function bindPreviewRef(node: NativeComponentRef | null): void {
+export function bindPreviewRef(
+  node: NativeComponentRef | null,
+  expectedPrev?: NativeComponentRef | null,
+): void {
+  if (node === null && expectedPrev !== undefined && previewRef !== expectedPrev) {
+    return;
+  }
   previewRef = node;
   if (node && dataMode() === "real") {
     previewSynced.set(true);
+    node.command("setAgentLogs", { active: true });
     node.command("setPreviewActive", { active: !previewPaused() });
     node.command("sync", {});
     if (pendingOpenViewer !== null) {
@@ -828,9 +889,19 @@ export function togglePreviewPaused(): void {
   }
 }
 
-export function setDataMode(next: DataMode): void {
+export function onNativeUiMode(payload: { mock?: boolean }): void {
+  if (payload.mock && dataMode() !== "mock") {
+    setDataMode("mock", true);
+  }
+}
+
+export function setDataMode(next: DataMode, silent = false): void {
   dataMode.set(next);
   if (next === "mock") {
+    clearRealElapsedTimer();
+    clearKeepaliveSyncTimer();
+    sendReal("setAgentLogs", { active: false });
+    lastAgentLogId = 0;
     setCatalogHttpBase(null);
     availableDevices.set(MOCK_DEVICES);
     deviceStatusNote.set("");
@@ -839,22 +910,28 @@ export function setDataMode(next: DataMode): void {
     statsRuns.set([]);
     mirrorHistory.set(INITIAL_MIRROR_HISTORY);
     dailyStats.set(INITIAL_DAILY_STATS);
-    pushToast("已切换为 Mock 演示模式", "info");
+    collection.set({ updatedAtMs: 0, identities: new Set(), egos: new Set() });
+    if (!silent) pushToast("已切换为 Mock 演示模式", "info");
   } else {
+    lastAgentLogId = 0;
+    logs.set([]);
     setCatalogHttpBase(`${DEFAULT_BASE_URL}/api/catalog/image?path=`);
     previewSynced.set(false);
     childNotes.set("real preview bridge");
     if (previewRef) {
       previewSynced.set(true);
+      previewRef.command("setAgentLogs", { active: true });
       previewRef.command("sync", {});
     }
     void refreshDevices();
+    void syncAgentStatus();
     void loadRemoteSystemSettings();
     void loadRemoteTeams();
+    void loadRemoteCollection();
     void loadRemoteUiPrefs();
     void refreshShowcaseCacheStats();
     void refreshStats();
-    pushToast("已切换为真实桥接模式", "info");
+    if (!silent) pushToast("已切换为真实桥接模式", "info");
   }
 }
 
@@ -1240,6 +1317,110 @@ async function loadRemoteTeams(): Promise<void> {
   } catch {
     // Keep local presets when backend is older or offline
   }
+}
+
+// ---------------------------------------------------------------- Owned Collection (BOX)
+
+export interface OwnedCollectionState {
+  updatedAtMs: number;
+  identities: Set<string>;
+  egos: Set<string>;
+}
+
+export interface CollectionMissingItem {
+  id: string;
+  label: string;
+}
+
+export interface CollectionMissing {
+  identities: CollectionMissingItem[];
+  egos: CollectionMissingItem[];
+  total: number;
+}
+
+export const collection = signal<OwnedCollectionState>({
+  updatedAtMs: 0,
+  identities: new Set(),
+  egos: new Set(),
+});
+
+/** True after a successful scan produced a collection snapshot (or backend had one). */
+export function collectionReady(): boolean {
+  return collection().updatedAtMs > 0;
+}
+
+export function collectionCounts(): { identities: number; egos: number; updatedAtMs: number } {
+  const c = collection();
+  return { identities: c.identities.size, egos: c.egos.size, updatedAtMs: c.updatedAtMs };
+}
+
+export async function loadRemoteCollection(): Promise<void> {
+  if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return;
+  try {
+    const payload = await fetchCollection();
+    const ids = Array.isArray(payload?.identities)
+      ? payload.identities.filter((v): v is string => typeof v === "string" && /^\d+$/.test(v))
+      : [];
+    const egos = Array.isArray(payload?.egos)
+      ? payload.egos.filter((v): v is string => typeof v === "string" && /^\d+$/.test(v))
+      : [];
+    const updatedAtMs =
+      typeof payload?.updatedAtMs === "number" && Number.isFinite(payload.updatedAtMs)
+        ? payload.updatedAtMs
+        : 0;
+    collection.set({
+      updatedAtMs,
+      identities: new Set(ids),
+      egos: new Set(egos),
+    });
+    if (updatedAtMs > 0) {
+      appendLog("info", `[收藏] 已加载已拥有：人格 ${ids.length}，E.G.O ${egos.length}`);
+    }
+  } catch {
+    // Keep previous snapshot when backend is older or offline
+  }
+}
+
+/** Base LCB identity / base ZAYIN E.G.O are always owned. */
+export function isIdentityOwned(id: string): boolean {
+  if (!id) return false;
+  const entry = getIdentity(id);
+  if (entry && entry.idMod === 1) return true;
+  return collection().identities.has(id);
+}
+
+export function isEgoOwned(id: string): boolean {
+  if (!id) return false;
+  const entry = getEgo(id);
+  if (entry && entry.egoMod === 1) return true;
+  return collection().egos.has(id);
+}
+
+export function loadoutMissing(loadouts: SinnerLoadout[] | undefined): CollectionMissing {
+  const identities: CollectionMissingItem[] = [];
+  const egos: CollectionMissingItem[] = [];
+  const seen = new Set<string>();
+  for (const s of loadouts ?? []) {
+    if (s.identityId && !isIdentityOwned(s.identityId) && !seen.has(`i:${s.identityId}`)) {
+      seen.add(`i:${s.identityId}`);
+      identities.push({
+        id: s.identityId,
+        label: formatIdentityTitle(getIdentity(s.identityId)),
+      });
+    }
+    for (const egoId of s.egos ?? []) {
+      if (egoId && !isEgoOwned(egoId) && !seen.has(`e:${egoId}`)) {
+        seen.add(`e:${egoId}`);
+        egos.push({ id: egoId, label: formatEgoName(getEgo(egoId)) });
+      }
+    }
+  }
+  return { identities, egos, total: identities.length + egos.length };
+}
+
+export function missingSummaryText(missing: CollectionMissing): string {
+  const parts = [...missing.identities.map((x) => x.label), ...missing.egos.map((x) => `E.G.O ${x.label}`)];
+  return parts.join("、");
 }
 
 export function persistTeamsRemote(): void {
@@ -2146,6 +2327,218 @@ export const logs = signal<LogEntry[]>([
 export const logAutoScroll = signal(true);
 export const logEnabled = signal(true);
 
+let lastAgentLogId = 0;
+
+function formatIsoTimeLocal(iso: string | undefined): string {
+  if (!iso) return nowTime();
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return nowTime();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function normalizeLogLevel(raw: string | undefined): LogEntry["level"] {
+  if (raw === "warn" || raw === "warning") return "warn";
+  if (raw === "error") return "error";
+  return "info";
+}
+
+let lastKeepaliveTaskId = "";
+let realElapsedTimer: ReturnType<typeof setInterval> | null = null;
+let keepaliveSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearKeepaliveSyncTimer(): void {
+  if (keepaliveSyncTimer !== null) {
+    clearTimeout(keepaliveSyncTimer);
+    keepaliveSyncTimer = null;
+  }
+}
+
+function scheduleKeepaliveSync(): void {
+  clearKeepaliveSyncTimer();
+  // Coalesce bursty SSE status replays on startup so we only spawn or close the
+  // silent keepalive viewer once the final running/idle status settles.
+  keepaliveSyncTimer = setTimeout(() => {
+    keepaliveSyncTimer = null;
+    if (dataMode() !== "real") return;
+    const st = taskStatus();
+    if (!st.running) {
+      lastKeepaliveTaskId = "";
+      releaseSilentKeepaliveIfIdle();
+      return;
+    }
+    if (
+      deviceTargetMode() === "pc" &&
+      lastKeepaliveTaskId !== st.taskId &&
+      !["connected", "connecting", "logging_in", "starting"].includes(childStage()) &&
+      (hasSavedCred() || Boolean(credPassword()))
+    ) {
+      lastKeepaliveTaskId = st.taskId;
+      ensureSilentKeepaliveForTask();
+    }
+  }, 450);
+}
+
+function clearRealElapsedTimer(): void {
+  if (realElapsedTimer !== null) {
+    clearInterval(realElapsedTimer);
+    realElapsedTimer = null;
+  }
+}
+
+function tickRealElapsed(): void {
+  const m = runMetrics();
+  if (!taskStatus().running || m.startedAtMs === null) return;
+  const elapsed = Math.max(0, Math.floor((Date.now() - m.startedAtMs) / 1000));
+  if (elapsed !== m.elapsedSec) {
+    runMetrics.update((cur) => ({ ...cur, elapsedSec: elapsed }));
+  }
+}
+
+function ensureRealElapsedTimer(): void {
+  if (realElapsedTimer !== null) return;
+  tickRealElapsed();
+  realElapsedTimer = setInterval(() => {
+    if (dataMode() !== "real" || !taskStatus().running) {
+      clearRealElapsedTimer();
+      return;
+    }
+    tickRealElapsed();
+  }, 1000);
+}
+
+function syncRunMetricsFromLive(
+  summary: StatsSummary | null,
+  taskId: string,
+  resetIfNoLive: boolean,
+): void {
+  const live = summary?.live;
+  const liveUpdated = summary?.live_updated_ms ?? 0;
+  const liveElapsedS = live?.elapsed_s;
+  const freshLive =
+    taskId === "mirror_dungeon" &&
+    live !== undefined &&
+    live !== null &&
+    typeof liveElapsedS === "number" &&
+    liveElapsedS > 0 &&
+    liveUpdated > 0 &&
+    Date.now() - liveUpdated < 10 * 60 * 1000;
+  if (freshLive) {
+    const backendStartMs = liveUpdated - Math.round(liveElapsedS * 1000);
+    const initElapsed = Math.max(0, Math.floor((Date.now() - backendStartMs) / 1000));
+    runMetrics.update((m) => {
+      const shouldSnap =
+        resetIfNoLive || m.startedAtMs === null || Math.abs(m.startedAtMs - backendStartMs) > 5000;
+      return {
+        ...m,
+        startedAtMs: shouldSnap ? backendStartMs : m.startedAtMs,
+        elapsedSec: shouldSnap ? initElapsed : m.elapsedSec,
+        floor: typeof live?.floor === "number" && live.floor > 0 ? live.floor : m.floor,
+      };
+    });
+    return;
+  }
+  if (resetIfNoLive) {
+    runMetrics.update((m) => ({
+      ...m,
+      startedAtMs: Date.now(),
+      elapsedSec: 0,
+      floor: 0,
+    }));
+  }
+}
+
+export function onAgentStatus(payload: AgentStatusPayload): void {
+  if (dataMode() !== "real") return;
+  const taskId = typeof payload.task_id === "string" ? payload.task_id : "";
+  const running = taskId.length > 0;
+  const prev = taskStatus();
+  if (!running) {
+    lastKeepaliveTaskId = "";
+    clearRealElapsedTimer();
+    if (prev.running) {
+      taskStatus.set({
+        running: false,
+        taskId: "",
+        taskName: "",
+        stage: payload.stage || "空闲",
+        progress: null,
+      });
+      runMetrics.update((m) => ({ ...m, startedAtMs: null, elapsedSec: 0 }));
+    }
+    scheduleKeepaliveSync();
+    return;
+  }
+  const sameTask = prev.running && prev.taskId === taskId;
+  taskStatus.set({
+    running: true,
+    taskId,
+    taskName: payload.task_name || tasks.find((t) => t.id === taskId)?.name || taskId,
+    stage: payload.stage || "执行中",
+    progress: prev.progress,
+    source: prev.source,
+    queueIndex: prev.queueIndex,
+    queueTotal: prev.queueTotal,
+  });
+  syncRunMetricsFromLive(statsSummary(), taskId, !sameTask);
+  ensureRealElapsedTimer();
+  scheduleKeepaliveSync();
+}
+
+export async function syncAgentStatus(): Promise<void> {
+  if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return;
+  try {
+    const res = await globalThis.fetch(`${DEFAULT_BASE_URL}/api/status`);
+    if (!res.ok) return;
+    const data = (await res.json()) as AgentStatusPayload;
+    onAgentStatus(data);
+  } catch {
+    // Ignore transient offline backend
+  }
+}
+
+function parseFloorFromLog(message: string): number {
+  const mTitle = message.match(/当前为第\s*(\d+)\s*层/);
+  if (mTitle) {
+    const f = Number(mTitle[1]);
+    if (Number.isInteger(f) && f >= 1 && f <= 15) return f;
+  }
+  const mTag = message.match(/\[(?:theme_pack|road|event|floor|shop)\s+F(\d+)\b/);
+  if (mTag) {
+    const f = Number(mTag[1]);
+    if (Number.isInteger(f) && f >= 1 && f <= 15) return f;
+  }
+  return 0;
+}
+
+export function onAgentLog(payload: AgentLogPayload): void {
+  if (dataMode() !== "real" || !logEnabled()) return;
+  const incoming: AgentLogItem[] = Array.isArray(payload.items) ? payload.items : [payload];
+  const fresh: LogEntry[] = [];
+  let latestFloor = 0;
+  for (const it of incoming) {
+    if (!it.message) continue;
+    const evId = typeof it.id === "number" && Number.isFinite(it.id) ? it.id : 0;
+    if (evId > 0) {
+      if (evId <= lastAgentLogId) continue;
+      lastAgentLogId = evId;
+    }
+    const parsedFloor = parseFloorFromLog(it.message);
+    if (parsedFloor > 0) latestFloor = parsedFloor;
+    fresh.push({
+      id: nextLogId++,
+      time: formatIsoTimeLocal(it.time),
+      level: normalizeLogLevel(it.level),
+      message: it.message,
+    });
+  }
+  if (fresh.length === 0) return;
+  logs.update((list) => [...list, ...fresh].slice(-200));
+  if (latestFloor > 0 && isMirrorTask(taskStatus().taskId) && latestFloor !== runMetrics().floor) {
+    runMetrics.update((m) => ({ ...m, floor: latestFloor }));
+  }
+}
+
 export function appendLog(level: LogEntry["level"], message: string): void {
   if (!logEnabled()) return;
   logs.update((list) => [...list.slice(-199), { id: nextLogId++, time: nowTime(), level, message }]);
@@ -2221,6 +2614,10 @@ export async function refreshStats(): Promise<void> {
     if (sumRes.ok) {
       const summary = (await sumRes.json()) as StatsSummary;
       statsSummary.set(summary);
+      if (taskStatus().running) {
+        syncRunMetricsFromLive(summary, taskStatus().taskId, false);
+        ensureRealElapsedTimer();
+      }
       if (Array.isArray(summary.daily) && summary.daily.length > 0) {
         const mappedDaily: DailyStatEntry[] = summary.daily
           .slice()
@@ -2406,6 +2803,7 @@ const TASK_STEP_STAGES: Record<string, readonly string[]> = {
   restart_game: ["关闭游戏进程", "重新启动客户端", "等待主界面就绪"],
   resonance: ["进入共鸣界面", "同步共鸣预设", "确认完成"],
   infinite_battle: ["检测战斗界面", "自动出牌与 P", "等待回合结算"],
+  collection_scan: ["打开罪人图鉴", "逐罪人识别人格", "识别 E.G.O 并保存"],
 };
 
 export interface RunningSummary {
@@ -2433,17 +2831,17 @@ export function runningSummary(): RunningSummary {
   const isQueue = st.source === "queue" && Boolean(st.queueTotal && st.queueTotal > 0);
   const queueLabel = isQueue ? `${st.queueIndex ?? 1}/${st.queueTotal}` : "";
   const pct = st.progress !== null ? `${Math.round(st.progress)}%` : "执行中";
-  const floor = live?.floor ?? m.floor;
+  const floor = m.floor > 0 ? m.floor : (live?.floor ?? 0);
   const metricLabel = mirror ? "当前楼层" : counting ? "当前进度" : "当前状态";
   const metricValue = mirror
-    ? m.maxFloor > 0
+    ? m.maxFloor > 0 && floor > 0
       ? `F${floor}/${m.maxFloor}`
       : st.stage || "执行中"
     : counting
       ? pct
       : "执行中";
   const compactMetric = mirror
-    ? m.maxFloor > 0
+    ? m.maxFloor > 0 && floor > 0
       ? `F${floor}/${m.maxFloor}`
       : st.stage || "执行中"
     : st.stage || pct;
@@ -2596,6 +2994,64 @@ function launchMockTask(
   }, 1000);
 }
 
+async function launchRealMirrorTask(): Promise<void> {
+  if (typeof globalThis.fetch !== "function") {
+    pushToast("当前环境不支持发起后端请求", "error");
+    return;
+  }
+  const rot = orderedRotationTeams();
+  const fallback = rot[0] ?? teams().find((t) => t.purpose === "mirror") ?? teams()[0] ?? null;
+  const optOn = (key: string) => getTaskOpt("mirror_dungeon", key) === "on";
+  const settings = appSettings();
+  const payload = buildMirrorStartPayload({
+    rotationTeams: rot,
+    fallbackTeam: fallback,
+    mirrorCount: Number(getTaskOpt("mirror_dungeon", "runs")) || 1,
+    hardMirror: getTaskOpt("mirror_dungeon", "difficulty") === "hard",
+    infiniteDungeons: optOn("infinite"),
+    noWeeklyBonuses: optOn("noWeekly"),
+    floor3Exit: optOn("floorThree"),
+    saveRewards: optOn("saveRewards"),
+    hardMirrorSingleBonuses: optOn("singleBonus"),
+    selectEventPack: optOn("selectEvent"),
+    skipEventPack: optOn("skipEvent"),
+    reClaimRewards: optOn("reclaim"),
+    notSkipWhitegossypium: optOn("cotton"),
+    fightToLastMan: optOn("lastMan"),
+    trialStrategy: getTaskOpt("mirror_dungeon", "trialStrategy") || "auto",
+    achievementMode: getTaskOpt("mirror_dungeon", "achievementMode") || "none",
+    allowCoinPowerTrial: optOn("allowCoinPowerTrial"),
+    screenshotIntervalMs: settings.screenshotIntervalMs,
+    mouseActionIntervalMs: settings.mouseActionIntervalMs,
+  });
+
+  try {
+    const res = await globalThis.fetch(`${DEFAULT_BASE_URL}/api/tasks/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      appendLog("error", `[镜牢] 启动失败（HTTP ${res.status}）${body ? `: ${body}` : ""}`);
+      pushToast(`启动镜牢失败（HTTP ${res.status}）`, "error");
+      return;
+    }
+    const label =
+      rot.length >= 2
+        ? `${rot.length} 队轮换：${rot.map((t) => `#${t.number} ${t.name}`).join(" → ")}`
+        : fallback
+          ? `单队：#${fallback.number} ${fallback.name}`
+          : "默认配置";
+    appendLog("info", `[镜牢] 已提交启动（${label}，${payload.set_mirror_count} 轮）`);
+    pushToast(`已启动镜牢（${rot.length >= 2 ? `${rot.length}队轮换` : "单队"}）`, "ok");
+    void syncAgentStatus();
+  } catch (err) {
+    appendLog("error", `[镜牢] 启动请求异常: ${String(err)}`);
+    pushToast("无法连接本地 agent，启动镜牢失败", "error");
+  }
+}
+
 export function startTask(taskId?: string): void {
   const target = taskId
     ? tasks.find((t) => t.id === taskId) ?? currentTask()
@@ -2607,6 +3063,10 @@ export function startTask(taskId?: string): void {
     return;
   }
   activeQueue = null;
+  if (dataMode() === "real" && target.id === "mirror_dungeon") {
+    void launchRealMirrorTask();
+    return;
+  }
   launchMockTask(target.id);
 }
 
@@ -2628,6 +3088,10 @@ export function stopTask(silent = false): void {
   const wasQueue = prev.source === "queue" && Boolean(prev.queueTotal && prev.queueTotal > 0);
   const qTag = wasQueue ? `${prev.queueIndex ?? 1}/${prev.queueTotal}` : "";
   activeQueue = null;
+  if (dataMode() === "real" && !silent && typeof globalThis.fetch === "function") {
+    void globalThis.fetch(`${DEFAULT_BASE_URL}/api/tasks/stop`, { method: "POST" }).catch(() => {});
+    releaseSilentKeepaliveIfIdle();
+  }
   taskStatus.set({
     running: false,
     taskId: "",
@@ -2640,11 +3104,12 @@ export function stopTask(silent = false): void {
   });
   runMetrics.update((m) => ({ ...m, startedAtMs: null }));
   if (!silent && prev.taskName) {
+    const modePrefix = dataMode() === "real" ? "" : "Mock：";
     if (wasQueue) {
-      appendLog("warn", `[停止] Mock：已停止执勤队列（当前：${prev.taskName} ${qTag}）`);
+      appendLog("warn", `[停止] ${modePrefix}已停止执勤队列（当前：${prev.taskName} ${qTag}）`);
       pushToast(`已停止队列（当前：${prev.taskName} ${qTag}）`, "warn");
     } else {
-      appendLog("warn", `[停止] Mock：已停止「${prev.taskName}」`);
+      appendLog("warn", `[停止] ${modePrefix}已停止「${prev.taskName}」`);
       pushToast(`已停止：${prev.taskName}`, "warn");
     }
   }

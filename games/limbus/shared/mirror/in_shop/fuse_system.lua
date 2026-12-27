@@ -33,7 +33,13 @@ function Shop:fuse_system_gifts()
         end
     end
 
-    if self:enter_fuse() == false then
+    -- 若已在合成界面（例如刚结束普通合成），直接复用界面，避免退出后重复进出浪费 ~2.5s。
+    local already_in_fuse = Auto.find_element("mirror/shop/fuse_label.png", {
+        threshold = 0.85,
+        take_screenshot = true,
+    }) ~= nil
+    log.info("[shop:fuse_sys] reused_ui=" .. tostring(already_in_fuse))
+    if not already_in_fuse and self:enter_fuse() == false then
         log.warning("[shop:fuse_sys] 进入合成界面失败，跳过体系合成")
         return false
     end
@@ -60,6 +66,10 @@ function Shop:fuse_system_gifts()
         util.sort_inplace(points, function(c) return { c[2], c[1] } end)
 
         local dividing_line = points[#points][2]
+        -- @debug-begin
+        local _dbg_fs_t0 = Auto.wall_s()
+        log.debug(string.format("[shop:fuse_sys:dbg] iter=%d labels=%d dividing_line=%.0f", iter, #points, dividing_line))
+        -- @debug-end
 
         local fusion = false
         local fusion_gift = nil
@@ -89,9 +99,11 @@ function Shop:fuse_system_gifts()
                 end
             end
             if #fusion_pos == 0 then
+                log.debug("[shop:fuse_sys:dbg] dividing_line上方无可用体系饰品，退出")
                 Auto.mouse_click_blank({ times = 1 })
                 return
             else
+                log.debug(string.format("[shop:fuse_sys:dbg] 无公式匹配，回退普通体系饰品 count=%d", #fusion_pos))
                 fusion = true
             end
         end
@@ -133,6 +145,9 @@ function Shop:fuse_system_gifts()
         end
 
         if fusion then
+            -- @debug-begin
+            log.debug(string.format("[shop:fuse_sys:dbg] iter=%d chance_left=%d dt=%.2fs", iter, chance, Auto.wall_s() - _dbg_fs_t0))
+            -- @debug-end
             local msg = "[shop:fuse_sys] 成功合成" .. tostring(self.system) .. "体系公式饰品 " .. tostring(fusion_gift or "")
             log.info(msg)
         end

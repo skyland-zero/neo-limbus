@@ -59,6 +59,9 @@ local function battle_operation(self, opts)
 
     Auto.mouse_click_blank()
     if is_dynamic_solo and not defense_for_solo_used_this_turn then
+        -- @debug-begin
+        local _dbg_anc_t0 = Auto.wall_s()
+        -- @debug-end
         if not wait_for_battle_anchors(req.anchor_wait_s or BATTLE_ANCHOR_WAIT_SECONDS) then
             log.info(string.format(
                 "伪单通等待战斗操作锚点超时，暂缓本帧操作 [turn=%d]",
@@ -66,6 +69,9 @@ local function battle_operation(self, opts)
             ))
             return false, true
         end
+        -- @debug-begin
+        log.debug(string.format("[battle:op:dbg] anchors_ready turn=%d dt=%.2fs", turn_index, Auto.wall_s() - _dbg_anc_t0))
+        -- @debug-end
     end
 
     local is_creature_battle = not Auto.find_element("battle/gear_left.png", { threshold = 0.75 }) and (
@@ -178,6 +184,9 @@ local function battle_operation(self, opts)
             end
         else
             local entered_combat = false
+            -- @debug-begin
+            local _dbg_p_t0 = Auto.wall_s()
+            -- @debug-end
             local deadline = Auto.now_s() + 2.5
             while Auto.now_s() < deadline do
                 Auto.sleep(0.35)
@@ -188,28 +197,49 @@ local function battle_operation(self, opts)
                     break
                 end
             end
+            -- @debug-begin
+            log.debug(string.format(
+                "[battle:op:dbg] p_enter_confirm entered=%s dt=%.2fs",
+                tostring(entered_combat), Auto.wall_s() - _dbg_p_t0
+            ))
+            -- @debug-end
+            if not entered_combat and not self.mouse_click_rate then
+                log.info("[battle] P+Enter未进入战斗，切换点击胜率按钮模式")
+            end
             self.mouse_click_rate = not entered_combat
         end
     end
-    local solo_live = "nil"
-    local solo_obs = "nil"
-    local solo_src = "nil"
-    if is_dynamic_solo then
-        local lc = defense_for_solo_state.battle_live_count
-        if lc == nil and type(defense_for_solo_state.live_count) == "function" then
-            lc = defense_for_solo_state:live_count()
+    self.last_op_info = {
+        is_creature = is_creature_battle and true or false,
+        used_defense = (use_limited_defense or use_first_round_defense or self.defense_all_time) and true or false,
+    }
+    if defense_for_solo_state ~= nil then
+        local solo_live = "nil"
+        local solo_obs = "nil"
+        local solo_src = "nil"
+        if is_dynamic_solo then
+            local lc = defense_for_solo_state.battle_live_count
+            if lc == nil and type(defense_for_solo_state.live_count) == "function" then
+                lc = defense_for_solo_state:live_count()
+            end
+            solo_live = lc ~= nil and tostring(lc) or "nil"
+            solo_obs = tostring(defense_for_solo_state.battle_observation or "unknown")
+            solo_src = tostring(defense_for_solo_state.last_decision_source or "nil")
         end
-        solo_live = lc ~= nil and tostring(lc) or "nil"
-        solo_obs = tostring(defense_for_solo_state.battle_observation or "unknown")
-        solo_src = tostring(defense_for_solo_state.last_decision_source or "nil")
+        log.info(string.format(
+            "%s [turn=%d creature=%s dmg_p=%s click_rate=%s solo_rem=%s solo_live=%s solo_obs=%s solo_src=%s]",
+            tostring(msg), turn_index, tostring(is_creature_battle and true or false), tostring(use_damage_p),
+            tostring(self.mouse_click_rate == true),
+            tostring(defense_for_solo_state.remaining_turns),
+            solo_live, solo_obs, solo_src
+        ))
+    else
+        log.info(string.format(
+            "%s [turn=%d creature=%s dmg_p=%s click_rate=%s]",
+            tostring(msg), turn_index, tostring(is_creature_battle and true or false), tostring(use_damage_p),
+            tostring(self.mouse_click_rate == true)
+        ))
     end
-    log.info(string.format(
-        "%s [turn=%d creature=%s dmg_p=%s click_rate=%s solo_rem=%s solo_live=%s solo_obs=%s solo_src=%s]",
-        tostring(msg), turn_index, tostring(is_creature_battle and true or false), tostring(use_damage_p),
-        tostring(self.mouse_click_rate == true),
-        defense_for_solo_state and tostring(defense_for_solo_state.remaining_turns) or "nil",
-        solo_live, solo_obs, solo_src
-    ))
     return limited_defense_succeeded, false
 end
 

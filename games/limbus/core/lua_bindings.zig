@@ -13,6 +13,7 @@ const engine_mod = @import("limbus_engine.zig");
 const yolo_mod = @import("yolo_nodes.zig");
 const enemy_det_mod = @import("enemy_skill_detector.zig");
 const sc_ops = @import("schemacraft_ops.zig");
+const collection_store = @import("collection_store.zig");
 const automation = @import("neo_automation");
 const context_mod = automation.context;
 
@@ -403,6 +404,62 @@ pub fn hostRpc(
         }
         const s = "{\"ok\":true}";
         @memcpy(out_ptr[0..s.len], s);
+        out_len_ptr.* = s.len;
+        return 0;
+    }
+    if (std.mem.eql(u8, op, "collection_save")) {
+        var arena = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+        const parsed = std.json.parseFromSlice(std.json.Value, alloc, args_ptr[0..args_len], .{}) catch {
+            const s = "{\"ok\":false,\"error\":\"invalid_args\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        defer parsed.deinit();
+        if (parsed.value != .object) {
+            const s = "{\"ok\":false,\"error\":\"invalid_args\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        }
+        const obj = parsed.value.object;
+        var id_list: std.ArrayList([]const u8) = .empty;
+        var ego_list: std.ArrayList([]const u8) = .empty;
+        if (obj.get("identities")) |v| {
+            if (v == .array) for (v.array.items) |it| {
+                if (it == .string) id_list.append(alloc, it.string) catch {};
+            };
+        }
+        if (obj.get("egos")) |v| {
+            if (v == .array) for (v.array.items) |it| {
+                if (it == .string) ego_list.append(alloc, it.string) catch {};
+            };
+        }
+        const replace = getBool(obj, "replace", false);
+        const path = std.fs.path.join(alloc, &.{ th.game_dir, "config", "collection.json" }) catch {
+            const s = "{\"ok\":false,\"error\":\"path\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        const existing = std.Io.Dir.cwd().readFileAlloc(th.io, path, alloc, .limited(collection_store.max_collection_bytes)) catch null;
+        const outcome = collection_store.mergeFromArrays(alloc, existing, id_list.items, ego_list.items, replace, unixWallMs()) catch {
+            const s = "{\"ok\":false,\"error\":\"merge\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        collection_store.writeFileAtomic(th.io, path, outcome.json) catch {
+            const s = "{\"ok\":false,\"error\":\"write\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        const s = std.fmt.bufPrint(out_ptr[0..out_cap], "{{\"ok\":true,\"identities\":{d},\"egos\":{d},\"added_identities\":{d},\"added_egos\":{d}}}", .{
+            outcome.identities, outcome.egos, outcome.added_identities, outcome.added_egos,
+        }) catch return -4;
         out_len_ptr.* = s.len;
         return 0;
     }

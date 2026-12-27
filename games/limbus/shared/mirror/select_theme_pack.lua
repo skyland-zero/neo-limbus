@@ -45,6 +45,14 @@ local function list_index(list, value)
     error("value not found in list: " .. tostring(value), 0)
 end
 
+local function should_select_immediately(max_weight, min_preferred)
+    if max_weight >= min_preferred then return true end
+    -- 全部都是 -5 及以下的高危慢包(如谋杀/伏行/魅惑)时，允许刷新换包避雷；
+    -- 仅在最高权重处于 [-4, 0] 时直接选择，避免白等刷新反而刷出更差卡包。
+    if max_weight <= -5 then return false end
+    return max_weight <= 0
+end
+
 local function sort_packs(all_theme_pack)
     util.sort_inplace(all_theme_pack, function(pos)
         return { pos[1], pos[2] }
@@ -129,7 +137,7 @@ end
 local FAST_NORMAL_PACK_OVERRIDES_ZH = {
     ["地狱鸡"] = 3,
     ["某个世界"] = 2,
-    ["宅邸"] = 2,
+    ["宅邸"] = -3,
     ["自动"] = 2,
     ["赌徒"] = 2,
     ["遗忘"] = 2,
@@ -147,7 +155,7 @@ local FAST_NORMAL_PACK_OVERRIDES_ZH = {
 local FAST_NORMAL_PACK_OVERRIDES_EN = {
     chick = 3,
     certain = 2,
-    dregs = 2,
+    dregs = -3,
     automated = 2,
     gambl = 2,
     forgot = 2,
@@ -280,6 +288,13 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
     local weight_list = {}
     local pack_name = {}
     local chosen_pack = nil
+    local chosen_weight = nil
+    local prev_sig = nil
+    local same_sig_count = 0
+    local scans = 0
+    local refreshes = 0
+    local unknowns = 0
+    local select_reason = "none"
     local DONE = {}
 
     local function step()
@@ -302,6 +317,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                     else
                         log.info("此次主题包选择了最左边的（活动）卡包")
                         chosen_pack = "活动卡包"
+                        select_reason = "event_pack"
                     end
                     finished = true
                     return
@@ -315,6 +331,11 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
             })
             all_theme_pack = packs or {}
             if #all_theme_pack > 0 then
+                scans = scans + 1
+                -- @debug-begin
+                local _dbg_scan_t0 = Auto.wall_s()
+                log.debug(string.format("[theme_pack:dbg] scan=#%d packs=%d refresh_left=%d min_pref=%d", scans, #all_theme_pack, refresh_times, min_preferred))
+                -- @debug-end
                 if floor == 5 and is_enabled(cfg.skip_event_pack) then
                     sort_packs(all_theme_pack)
                     table.remove(all_theme_pack, 1)
@@ -332,26 +353,69 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                     if type(result) == "table" and result._is_text_match == true then
                         weight_list[#weight_list + 1] = result.value
                         pack_name[#pack_name + 1] = result.text
+                        log.debug(string.format("[theme_pack:dbg] card crop=[%.0f,%.0f,%.0f,%.0f] match='%s' w=%s", crop[1], crop[2], crop[3], crop[4], tostring(result.text), tostring(result.value)))
                     else
+                        unknowns = unknowns + 1
                         weight_list[#weight_list + 1] = unknown_weight
                         pack_name[#pack_name + 1] = "unknown"
+                        if type(Auto.get_text_from_screenshot) == "function" then
+                            local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
+                            if not ok_r then
+                                if util.is_cancel(raw_items) then error(raw_items, 0) end
+                            elseif type(raw_items) == "table" then
+                                log.info("[theme_pack] unknown raw='" .. string.sub(table.concat(raw_items.txts or raw_items, " "), 1, 80) .. "'")
+                            elseif type(raw_items) == "string" and raw_items ~= "" then
+                                log.info("[theme_pack] unknown raw='" .. string.sub(raw_items, 1, 80) .. "'")
+                            end
+                        end
                     end
                 end
 
                 local max_weight = list_max(weight_list)
+                local cur_sig = format_weight_pairs(pack_name, weight_list)
+                if cur_sig == prev_sig then
+                    same_sig_count = same_sig_count + 1
+                else
+                    prev_sig = cur_sig
+                    same_sig_count = 1
+                end
                 log.info(string.format(
                     "第%s层候选卡包权重(%s): %s",
-                    tostring(floor), tostring(route_id or "default"), format_weight_pairs(pack_name, weight_list)
+                    tostring(floor), tostring(route_id or "default"), cur_sig
                 ))
-                if max_weight >= min_preferred then
+                -- @debug-begin
+                log.debug(string.format(
+                    "[theme_pack:dbg] scan=#%d ocr_dt=%.2fs max_w=%s same_sig=%d",
+                    scans, Auto.wall_s() - _dbg_scan_t0, tostring(max_weight), same_sig_count
+                ))
+                -- @debug-end
+                local repeated_suboptimal = max_weight < min_preferred and same_sig_count >= 2
+                if should_select_immediately(max_weight, min_preferred) or repeated_suboptimal then
                     local max_index = list_index(weight_list, max_weight)
                     local pack = all_theme_pack[max_index]
                     log.debug("选择卡包: " .. format_point(pack))
                     if not drag_select_pack(pack) then
+                        select_reason = "drag_fail"
                         back_init_menu_mod.back_init_menu()
                     else
                         chosen_pack = tostring(pack_name[max_index])
-                        log.info("此次选择卡包关键词：" .. chosen_pack)
+                        chosen_weight = max_weight
+                        if repeated_suboptimal and (max_weight > 0 or max_weight <= -5) then
+                            select_reason = "repeated_suboptimal"
+                            log.info(string.format(
+                                "第%s层候选连续%d次未变化(最高权重=%s)，直接选择最高权重主题包\n此次选择卡包关键词：%s",
+                                tostring(floor), same_sig_count, tostring(max_weight), chosen_pack
+                            ))
+                        elseif max_weight < min_preferred then
+                            select_reason = repeated_suboptimal and "repeated_suboptimal" or "all_le_zero"
+                            log.info(string.format(
+                                "第%s层候选卡包权重全部≤0，直接选择最高权重主题包\n此次选择卡包关键词：%s",
+                                tostring(floor), chosen_pack
+                            ))
+                        else
+                            select_reason = "preferred"
+                            log.info("此次选择卡包关键词：" .. chosen_pack)
+                        end
                     end
                     finished = true
                     return
@@ -367,6 +431,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
 
         if refresh_times >= 0 and Auto.click_element("mirror/theme_pack/refresh_assets.png") then
             refresh_times = refresh_times - 1
+            refreshes = refreshes + 1
             Auto.mouse_to_blank()
             Auto.sleep(1)
             return nil
@@ -382,10 +447,13 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                 local pack = all_theme_pack[max_index]
                 log.debug("选择卡包: " .. format_point(pack))
                 if not drag_select_pack(pack) then
+                    select_reason = "drag_fail"
                     back_init_menu_mod.back_init_menu()
                     return
                 end
                 chosen_pack = tostring(pack_name[max_index])
+                chosen_weight = max_weight
+                select_reason = "exhausted"
                 log.debug("无匹配最低阈值的主题包，选择最高权重主题包")
                 log.info("无匹配最低阈值的主题包，选择最高权重主题包\n此次选择卡包关键词：" .. chosen_pack)
             end)
@@ -401,6 +469,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
         if loop_count < 20 then Auto.set_model("normal") end
         if loop_count < 10 then Auto.set_model("aggressive") end
         if loop_count < 0 then
+            select_reason = "timeout"
             log.error("无法选取主题包,尝试回到初始界面")
             back_init_menu_mod.back_init_menu()
             return DONE
@@ -409,28 +478,49 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
     end
 
     while step() ~= DONE do end
-    return chosen_pack
+    return chosen_pack, {
+        weight = chosen_weight,
+        reason = select_reason,
+        scans = scans,
+        refreshes = refreshes,
+        unknowns = unknowns,
+    }
 end
 
 local function select_theme_pack(hard_mode, floor, team_num, use_custom_theme_pack_weight, route_id)
     log.info("开始执行 选择镜牢主题包")
     local start_time = Auto.wall_s()
-    local result = select_theme_pack_impl(
+    local result, stats = select_theme_pack_impl(
         hard_mode == true,
         floor,
         team_num,
         use_custom_theme_pack_weight == true,
         route_id
     )
+    local dt = Auto.wall_s() - start_time
+    if type(stats) == "table" then
+        log.info(string.format(
+            "[theme_pack F%s] chosen='%s' w=%s reason=%s scans=%d refreshes=%d unknowns=%d dt=%.2fs",
+            tostring(floor or 0),
+            tostring(result or ""),
+            tostring(stats.weight),
+            tostring(stats.reason or "none"),
+            tonumber(stats.scans) or 0,
+            tonumber(stats.refreshes) or 0,
+            tonumber(stats.unknowns) or 0,
+            dt
+        ))
+    end
     local msg = "结束执行 选择镜牢主题包"
     log.info(msg)
-    log.debug(msg .. " 耗时:" .. util.format_hms(Auto.wall_s() - start_time))
+    log.debug(msg .. " 耗时:" .. util.format_hms(dt))
     return result
 end
 
 M._drag_select_pack = drag_select_pack
 M._apply_pack_overrides = apply_pack_overrides
 M._build_route_pack_overrides = build_route_pack_overrides
+M._should_select_immediately = should_select_immediately
 M.FAST_NORMAL_PACK_OVERRIDES_ZH = FAST_NORMAL_PACK_OVERRIDES_ZH
 M.FAST_NORMAL_PACK_OVERRIDES_EN = FAST_NORMAL_PACK_OVERRIDES_EN
 M.get_theme_pack_difficulty = get_theme_pack_difficulty

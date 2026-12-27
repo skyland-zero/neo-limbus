@@ -16,9 +16,11 @@
 //! process crashes its RPC thread).
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::mem::ManuallyDrop;
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, AtomicU64, Ordering};
@@ -51,11 +53,14 @@ use windows_capture::window::Window as CaptureWindow;
 use crate::win;
 
 pub const COMPONENT_NAME: &str = "neo-limbus.preview";
+pub const EVENTS_COMPONENT_NAME: &str = "neo-limbus.events";
 
 const PREVIEW_WIDTH: u32 = 480;
 const WGC_INTERVAL_MS: u64 = 2000;
 const DESKTOP_WIDTH: i32 = 1920;
 const DESKTOP_HEIGHT: i32 = 1080;
+const AGENT_SSE_ADDR: &str = "127.0.0.1:60815";
+const SSE_RECENT_CAP: usize = 120;
 
 fn log(msg: &str) {
     eprintln!("[neo-limbus] {msg}");
@@ -158,9 +163,15 @@ impl GraphicsCaptureApiHandler for WgcCapture {
         _control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
         let interval = self.flags.interval;
+        // WGC delivers at 250ms minimum OS interval; gate output here to steady ~2s (0.5 FPS).
+        let min_gap = interval.saturating_sub(Duration::from_millis(100));
         if let Some(last) = self.last {
-            if last.elapsed() < interval {
+            let elapsed = last.elapsed();
+            if elapsed < min_gap {
                 return Ok(());
+            }
+            if elapsed >= Duration::from_secs(4) {
+                log(&format!("preview frame gap={:.2}s", elapsed.as_secs_f32()));
             }
         }
 
@@ -326,17 +337,25 @@ fn start_wgc(
         CursorCaptureSettings::WithoutCursor,
         DrawBorderSettings::WithoutBorder,
         SecondaryWindowSettings::Include,
-        MinimumUpdateIntervalSettings::Custom(Duration::from_millis(1000)),
+        // Keep OS delivery nimble (250ms) and throttle to 0.5 FPS in on_frame_arrived
+        // so frames don't get double-suppressed to 3.8–6s when DWM batches updates.
+        MinimumUpdateIntervalSettings::Custom(Duration::from_millis(250)),
         DirtyRegionSettings::Default,
         ColorFormat::Bgra8,
         flags,
     );
     let control = WgcCapture::start_free_threaded(settings).map_err(|e| format!("{e}"))?;
-    let mut slot = holder.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(old) = slot.take() {
-        let _ = old.stop();
+    let old = {
+        let mut slot = holder.lock().unwrap_or_else(|e| e.into_inner());
+        slot.replace(control)
+    };
+    if let Some(old) = old {
+        old.halt_handle().store(true, Ordering::Relaxed);
+        thread::spawn(move || {
+            let _ = old.stop();
+            log("WGC capture replaced");
+        });
     }
-    *slot = Some(control);
     log("WGC capture started");
     Ok(())
 }
@@ -403,8 +422,15 @@ struct ViewerRuntime {
     preview_active: Arc<AtomicBool>,
     view_only: AtomicBool,
     active_ctx: Arc<Mutex<Option<(u64, ComponentContext)>>>,
+    events_ctx: Arc<Mutex<Option<(u64, ComponentContext)>>>,
     last_state: Arc<Mutex<Option<LastState>>>,
+    last_view: Arc<Mutex<Option<String>>>,
     next_owner_id: AtomicU64,
+    sse_enabled: Arc<AtomicBool>,
+    sse_started: AtomicBool,
+    sse_last_id: Arc<AtomicU64>,
+    sse_recent: Arc<Mutex<VecDeque<JsonValue>>>,
+    sse_last_status: Arc<Mutex<Option<JsonValue>>>,
 }
 
 impl ViewerRuntime {
@@ -422,10 +448,275 @@ impl ViewerRuntime {
             preview_active: Arc::new(AtomicBool::new(false)),
             view_only: AtomicBool::new(false),
             active_ctx: Arc::new(Mutex::new(None)),
+            events_ctx: Arc::new(Mutex::new(None)),
             last_state: Arc::new(Mutex::new(None)),
+            last_view: Arc::new(Mutex::new(None)),
             next_owner_id: AtomicU64::new(1),
+            sse_enabled: Arc::new(AtomicBool::new(false)),
+            sse_started: AtomicBool::new(false),
+            sse_last_id: Arc::new(AtomicU64::new(0)),
+            sse_recent: Arc::new(Mutex::new(VecDeque::with_capacity(SSE_RECENT_CAP))),
+            sse_last_status: Arc::new(Mutex::new(None)),
         }
     }
+}
+
+fn emit_agent_event(rt: &ViewerRuntime, name: &str, payload: JsonValue) {
+    let ev_ctx = rt
+        .events_ctx
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(_, c)| c.clone());
+    if let Some(ctx) = ev_ctx {
+        ctx.emit(name, payload);
+        return;
+    }
+    emit_to_active(&rt.active_ctx, name, payload);
+}
+
+fn push_sse_log(rt: &ViewerRuntime, id: u64, raw_data: &str) {
+    let Ok(val) = serde_json::from_str::<JsonValue>(raw_data) else {
+        return;
+    };
+    let kind = val.get("kind").and_then(JsonValue::as_str).unwrap_or("");
+    if kind != "log" {
+        return;
+    }
+    let message = val.get("message").and_then(JsonValue::as_str).unwrap_or("");
+    if message.is_empty() {
+        return;
+    }
+    let level = val.get("level").and_then(JsonValue::as_str).unwrap_or("info");
+    let time = val.get("time").and_then(JsonValue::as_str).unwrap_or("");
+    let item = json!({
+        "id": id,
+        "time": time,
+        "level": level,
+        "message": message,
+    });
+    {
+        let mut recent = rt.sse_recent.lock().unwrap_or_else(|e| e.into_inner());
+        if recent.len() >= SSE_RECENT_CAP {
+            recent.pop_front();
+        }
+        recent.push_back(item.clone());
+    }
+    emit_agent_event(rt, "agentLog", item);
+}
+
+fn push_sse_status(rt: &ViewerRuntime, raw_data: &str) -> Option<JsonValue> {
+    let Ok(val) = serde_json::from_str::<JsonValue>(raw_data) else {
+        return None;
+    };
+    let payload = val.get("status").cloned().unwrap_or(val);
+    if !payload.is_object() {
+        return None;
+    }
+    *rt.sse_last_status.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload.clone());
+    Some(payload)
+}
+
+fn flush_recent_logs(rt: &ViewerRuntime) {
+    let items: Vec<JsonValue> = {
+        let recent = rt.sse_recent.lock().unwrap_or_else(|e| e.into_inner());
+        recent.iter().cloned().collect()
+    };
+    if !items.is_empty() {
+        emit_agent_event(rt, "agentLog", json!({ "items": items }));
+    }
+    if let Some(status) = rt.sse_last_status.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        emit_agent_event(rt, "agentStatus", status);
+    }
+}
+
+fn feed_sse_bytes(
+    rt: &ViewerRuntime,
+    pending: &mut Vec<u8>,
+    ev_id: &mut u64,
+    ev_name: &mut String,
+    ev_data: &mut Vec<String>,
+    chunk: &[u8],
+) {
+    pending.extend_from_slice(chunk);
+    // Coalesce status events within the same read chunk so SSE backlog replay
+    // does not churn running=true/false/true across historical snapshots.
+    let mut latest_status: Option<JsonValue> = None;
+    while let Some(pos) = pending.iter().position(|b| *b == b'\n') {
+        let line_bytes: Vec<u8> = pending.drain(..=pos).collect();
+        let line = String::from_utf8_lossy(&line_bytes);
+        let line = line.trim_end_matches(&['\r', '\n'][..]);
+        if line.is_empty() {
+            if !ev_data.is_empty() {
+                let data = ev_data.join("\n");
+                let id = *ev_id;
+                if id > 0 {
+                    let prev = rt.sse_last_id.load(Ordering::Relaxed);
+                    if id > prev {
+                        rt.sse_last_id.store(id, Ordering::Relaxed);
+                    }
+                }
+                if ev_name == "status" {
+                    if let Some(payload) = push_sse_status(rt, &data) {
+                        latest_status = Some(payload);
+                    }
+                } else if ev_name.is_empty() || ev_name == "log" {
+                    push_sse_log(rt, id, &data);
+                }
+                ev_data.clear();
+            }
+            ev_name.clear();
+            *ev_id = 0;
+        } else if line.starts_with(':') {
+            // heartbeat comment
+        } else if let Some(rest) = line.strip_prefix("id:") {
+            if let Ok(n) = rest.trim().parse::<u64>() {
+                *ev_id = n;
+            }
+        } else if let Some(rest) = line.strip_prefix("event:") {
+            *ev_name = rest.trim().to_owned();
+        } else if let Some(rest) = line.strip_prefix("data:") {
+            let trimmed = rest.strip_prefix(' ').unwrap_or(rest);
+            ev_data.push(trimmed.to_owned());
+        }
+    }
+    if let Some(payload) = latest_status {
+        emit_agent_event(rt, "agentStatus", payload);
+    }
+}
+
+fn read_sse_stream(rt: &Arc<ViewerRuntime>) {
+    let Ok(addr) = AGENT_SSE_ADDR.parse::<SocketAddr>() else {
+        return;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(1500)) else {
+        return;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(12)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+
+    let last_id = rt.sse_last_id.load(Ordering::Relaxed).max(1);
+    let req = format!(
+        "GET /api/events HTTP/1.1\r\nHost: {AGENT_SSE_ADDR}\r\nAccept: text/event-stream\r\nLast-Event-ID: {last_id}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() || stream.flush().is_err() {
+        return;
+    }
+
+    let mut reader = BufReader::new(stream);
+    let mut header_line = String::new();
+    let mut status_ok = false;
+    let mut chunked = false;
+    let mut first_line = true;
+    loop {
+        header_line.clear();
+        match reader.read_line(&mut header_line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {}
+        }
+        let trimmed = header_line.trim_end_matches(&['\r', '\n'][..]);
+        if first_line {
+            first_line = false;
+            status_ok = trimmed.contains(" 200 ");
+            continue;
+        }
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("transfer-encoding")
+                && v.to_ascii_lowercase().contains("chunked")
+            {
+                chunked = true;
+            }
+        }
+    }
+    if !status_ok {
+        return;
+    }
+
+    let mut pending = Vec::new();
+    let mut ev_id = 0u64;
+    let mut ev_name = String::new();
+    let mut ev_data = Vec::new();
+
+    if chunked {
+        let mut size_line = String::new();
+        loop {
+            if !rt.sse_enabled.load(Ordering::Acquire) {
+                break;
+            }
+            size_line.clear();
+            match reader.read_line(&mut size_line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let hex = size_line
+                .trim_end_matches(&['\r', '\n'][..])
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim();
+            let Ok(chunk_len) = usize::from_str_radix(hex, 16) else {
+                break;
+            };
+            if chunk_len == 0 {
+                break;
+            }
+            let mut buf = vec![0u8; chunk_len];
+            if reader.read_exact(&mut buf).is_err() {
+                break;
+            }
+            let mut crlf = [0u8; 2];
+            let _ = reader.read_exact(&mut crlf);
+            feed_sse_bytes(rt, &mut pending, &mut ev_id, &mut ev_name, &mut ev_data, &buf);
+        }
+    } else {
+        let mut buf = [0u8; 4096];
+        loop {
+            if !rt.sse_enabled.load(Ordering::Acquire) {
+                break;
+            }
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => feed_sse_bytes(rt, &mut pending, &mut ev_id, &mut ev_name, &mut ev_data, &buf[..n]),
+            }
+        }
+    }
+}
+
+fn env_mock_requested() -> bool {
+    match std::env::var("NEO_LIMBUS_MOCK") {
+        Ok(v) => matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+        Err(_) => false,
+    }
+}
+
+fn emit_ui_mode_if_mock(rt: &Arc<ViewerRuntime>) {
+    if env_mock_requested() {
+        emit_agent_event(rt, "uiMode", json!({ "mock": true }));
+    }
+}
+
+fn ensure_sse_thread(rt: &Arc<ViewerRuntime>) {
+    if rt
+        .sse_started
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    let rt_bg = rt.clone();
+    thread::spawn(move || loop {
+        if !rt_bg.sse_enabled.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(300));
+            continue;
+        }
+        read_sse_stream(&rt_bg);
+        if rt_bg.sse_enabled.load(Ordering::Acquire) {
+            thread::sleep(Duration::from_millis(1200));
+        }
+    });
 }
 
 fn shared_runtime() -> Arc<ViewerRuntime> {
@@ -446,8 +737,15 @@ fn emit_to_active(active_ctx: &Arc<Mutex<Option<(u64, ComponentContext)>>>, name
 
 fn stop_wgc(capture: &Arc<Mutex<Option<WgcControl>>>, reason: &str) {
     if let Some(control) = capture.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = control.stop();
-        log(reason);
+        // windows-capture's stop() posts WM_QUIT and calls thread::join(), which can
+        // stall on WinRT/DWM teardown (LpcReply) when the viewer exits. Halt delivery
+        // immediately and join off the UI thread so the window never freezes.
+        control.halt_handle().store(true, Ordering::Relaxed);
+        let label = reason.to_owned();
+        thread::spawn(move || {
+            let _ = control.stop();
+            log(&label);
+        });
     }
 }
 
@@ -884,6 +1182,7 @@ fn read_viewer(
             }
             Some("view") => {
                 let view = event.get("view").and_then(JsonValue::as_str).unwrap_or("shown");
+                *rt.last_view.lock().unwrap_or_else(|e| e.into_inner()) = Some(view.to_owned());
                 emit_to_active(&rt.active_ctx, "view", json!({"view": view}));
             }
             Some("state") => {
@@ -940,6 +1239,7 @@ fn read_viewer(
             Some("closed") => {
                 saw_closed = true;
                 *rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                *rt.last_view.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 rt.viewer_hwnd.store(0, Ordering::SeqCst);
                 log("viewer closed");
                 stop_wgc(&rt.capture, "WGC capture stopped (viewer closed)");
@@ -967,6 +1267,7 @@ fn read_viewer(
         && rt.generation.load(Ordering::Relaxed) == my_generation
     {
         *rt.pending_save.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *rt.last_view.lock().unwrap_or_else(|e| e.into_inner()) = None;
         rt.viewer_hwnd.store(0, Ordering::SeqCst);
         stop_wgc(&rt.capture, "WGC capture stopped (viewer stdout closed)");
         let child = rt.session.load(Ordering::Relaxed);
@@ -1082,6 +1383,14 @@ impl NativeComponent for PreviewView {
                 let active = args.get("active").and_then(JsonValue::as_bool).unwrap_or(true);
                 self.set_preview_active(active);
             }
+            "setAgentLogs" => {
+                let active = args.get("active").and_then(JsonValue::as_bool).unwrap_or(true);
+                self.rt.sse_enabled.store(active, Ordering::SeqCst);
+                if active {
+                    ensure_sse_thread(&self.rt);
+                    flush_recent_logs(&self.rt);
+                }
+            }
             "pausePreview" => self.set_preview_active(false),
             "resumePreview" => self.set_preview_active(true),
             "focus" => {
@@ -1092,6 +1401,14 @@ impl NativeComponent for PreviewView {
             }
             "logoff" => self.logoff(),
             "sync" => {
+                emit_ui_mode_if_mock(&self.rt);
+                if env_mock_requested() {
+                    return;
+                }
+                if self.rt.sse_enabled.load(Ordering::Acquire) {
+                    ensure_sse_thread(&self.rt);
+                    flush_recent_logs(&self.rt);
+                }
                 if self.viewer_running() {
                     let cached = self
                         .rt
@@ -1106,6 +1423,9 @@ impl NativeComponent for PreviewView {
                             "state",
                             state_payload(child, &st, detail.as_deref(), reason, &notes),
                         );
+                    }
+                    if let Some(view) = self.rt.last_view.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                        emit_to_active(&self.rt.active_ctx, "view", json!({"view": view}));
                     }
                     start_wgc_if_ready(&self.rt, "WGC capture resumed (sync)");
                 } else {
@@ -1143,11 +1463,65 @@ impl Drop for PreviewView {
     }
 }
 
+struct EventsView {
+    rt: Arc<ViewerRuntime>,
+    owner_id: u64,
+}
+
+impl EventsView {
+    fn make(ctx: ComponentContext) -> Self {
+        let rt = shared_runtime();
+        let owner_id = rt.next_owner_id.fetch_add(1, Ordering::SeqCst);
+        *rt.events_ctx.lock().unwrap_or_else(|e| e.into_inner()) = Some((owner_id, ctx));
+        if env_mock_requested() {
+            emit_ui_mode_if_mock(&rt);
+        } else {
+            rt.sse_enabled.store(true, Ordering::SeqCst);
+            ensure_sse_thread(&rt);
+            flush_recent_logs(&rt);
+        }
+        Self { rt, owner_id }
+    }
+}
+
+impl NativeComponent for EventsView {
+    fn draw(&self, _dc: &ID2D1DeviceContext, _size: (f32, f32)) {}
+    fn set_prop(&mut self, _name: &str, _value: Option<&JsonValue>) {}
+    fn command(&mut self, name: &str, args: &JsonValue) {
+        if name == "setAgentLogs" {
+            let active = args.get("active").and_then(JsonValue::as_bool).unwrap_or(true);
+            self.rt.sse_enabled.store(active, Ordering::SeqCst);
+            if active && !env_mock_requested() {
+                ensure_sse_thread(&self.rt);
+                flush_recent_logs(&self.rt);
+            }
+        }
+    }
+}
+
+impl Drop for EventsView {
+    fn drop(&mut self) {
+        let mut guard = self.rt.events_ctx.lock().unwrap_or_else(|e| e.into_inner());
+        let is_owner = guard.as_ref().map(|(id, _)| *id == self.owner_id).unwrap_or(false);
+        if is_owner {
+            *guard = None;
+            drop(guard);
+            self.rt.sse_enabled.store(false, Ordering::SeqCst);
+        }
+    }
+}
+
 pub(crate) fn register(components: &nsh_platform_windows::Components) {
     components.register(
         COMPONENT_NAME,
         std::rc::Rc::new(|ctx: ComponentContext| -> Box<dyn NativeComponent> {
             Box::new(PreviewView::make(ctx))
+        }),
+    );
+    components.register(
+        EVENTS_COMPONENT_NAME,
+        std::rc::Rc::new(|ctx: ComponentContext| -> Box<dyn NativeComponent> {
+            Box::new(EventsView::make(ctx))
         }),
     );
 }

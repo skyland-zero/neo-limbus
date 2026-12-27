@@ -36,27 +36,47 @@ local function read_card_trial_text(bbox)
         math.min(w, math.ceil(bbox[3])),
         math.min(h, math.ceil(bbox[4])),
     }
+    -- 优先使用不裁切 300x300 的 get_text_from_screenshot（trial_bbox 约 520x500），避免苦难词条被中心裁丢。
+    -- @debug-begin
+    local _dbg_t0 = Auto.wall_s()
+    -- @debug-end
+    if type(Auto.get_text_from_screenshot) == "function" then
+        local ok, res = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
+        if not ok then
+            if util.is_cancel(res) then error(res, 0) end
+        elseif type(res) == "table" then
+            local joined = table.concat(res.txts or res, " ")
+            if joined ~= "" then
+                -- @debug-begin
+                log.debug(string.format("[trial:dbg] ocr=screenshot crop=[%d,%d,%d,%d] dt=%.2fs raw='%s'", crop[1], crop[2], crop[3], crop[4], Auto.wall_s() - _dbg_t0, string.sub(joined, 1, 100)))
+                -- @debug-end
+                return joined
+            end
+        elseif type(res) == "string" and res ~= "" then
+            -- @debug-begin
+            log.debug(string.format("[trial:dbg] ocr=screenshot crop=[%d,%d,%d,%d] dt=%.2fs raw='%s'", crop[1], crop[2], crop[3], crop[4], Auto.wall_s() - _dbg_t0, string.sub(res, 1, 100)))
+            -- @debug-end
+            return res
+        end
+    end
     if type(Auto.ocr_canvas) == "function" then
         local ok, res = pcall(Auto.ocr_canvas, { crop = crop, invert = false })
         if not ok then
             if util.is_cancel(res) then error(res, 0) end
         elseif type(res) == "table" then
             local joined = table.concat(res.txts or res, " ")
-            if joined ~= "" then return joined end
-        elseif type(res) == "string" and res ~= "" then
-            return res
-        end
-    end
-    if type(Auto.get_text_from_screenshot) == "function" then
-        local ok, res = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
-        if not ok then
-            if util.is_cancel(res) then error(res, 0) end
-        elseif type(res) == "table" then
-            return table.concat(res.txts or res, " ")
+            -- @debug-begin
+            log.debug(string.format("[trial:dbg] ocr=canvas crop=[%d,%d,%d,%d] dt=%.2fs raw='%s'", crop[1], crop[2], crop[3], crop[4], Auto.wall_s() - _dbg_t0, string.sub(joined, 1, 100)))
+            -- @debug-end
+            return joined
         elseif type(res) == "string" then
+            -- @debug-begin
+            log.debug(string.format("[trial:dbg] ocr=canvas crop=[%d,%d,%d,%d] dt=%.2fs raw='%s'", crop[1], crop[2], crop[3], crop[4], Auto.wall_s() - _dbg_t0, string.sub(res, 1, 100)))
+            -- @debug-end
             return res
         end
     end
+    log.debug(string.format("[trial:dbg] ocr=empty crop=[%d,%d,%d,%d]", crop[1], crop[2], crop[3], crop[4]))
     return ""
 end
 
@@ -120,12 +140,6 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
             local trial_text = read_card_trial_text(trial_bbox)
             local parsed = trials.parse_trials(trial_text)
             if #parsed > 0 then any_trials = true end
-            local score = trials.score_card({
-                parsed = parsed,
-                is_owned = is_owned,
-                system_match = sys_match,
-                secondary_match = sec_match,
-            }, strategy, { allow_coin_power = self.allow_coin_power_trial })
             local tier_tie = (sys_match and 2 or (sec_match and 1 or 0))
             candidates[#candidates + 1] = {
                 idx = idx,
@@ -134,10 +148,26 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
                 sys_match = sys_match,
                 sec_match = sec_match,
                 parsed = parsed,
-                score = score,
+                raw_trial_text = trial_text,
+                score = 0,
                 tier_tie = tier_tie,
             }
         end
+    end
+
+    -- 至少一张卡读到词条时，对词条为空的卡施加轻度惩罚，避免 OCR 漏读凭未持有加分盲选。
+    local unknown_pen = (any_trials and strategy ~= "achievement_collect") and 12.0 or 0
+    for i = 1, #candidates do
+        local c = candidates[i]
+        c.score = trials.score_card({
+            parsed = c.parsed,
+            is_owned = c.is_owned,
+            system_match = c.sys_match,
+            secondary_match = c.sec_match,
+        }, strategy, {
+            allow_coin_power = self.allow_coin_power_trial,
+            unknown_trial_penalty = unknown_pen,
+        })
     end
 
     if any_trials then
@@ -150,9 +180,13 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
         local parts = {}
         for i = 1, #candidates do
             local c = candidates[i]
+            local raw_note = ""
+            if #c.parsed == 0 then
+                raw_note = " raw='" .. string.sub(tostring(c.raw_trial_text or ""), 1, 60) .. "'"
+            end
             parts[i] = string.format(
-                "#%d[sys=%s owned=%s score=%.1f trials='%s']",
-                c.idx, tostring(c.sys_match), tostring(c.is_owned), c.score, trials.format_summary(c.parsed)
+                "#%d[sys=%s owned=%s score=%.1f trials='%s'%s]",
+                c.idx, tostring(c.sys_match), tostring(c.is_owned), c.score, trials.format_summary(c.parsed), raw_note
             )
         end
         log.info(string.format(
@@ -175,11 +209,41 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
     return buttons, candidates
 end
 
+local function wait_after_gift_select()
+    -- 点击选卡确认后短轮询等待确认弹窗或离页，避免固定 sleep(2) 后残影仍在导致主循环二次误入 gift_pick(cards=0)。
+    Auto.sleep(0.2)
+    local deadline = Auto.now_s() + 2.5
+    while Auto.now_s() < deadline do
+        if Auto.take_screenshot() ~= nil then
+            if Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png") then
+                Auto.sleep(0.25)
+            elseif Auto.find_element("mirror/road_in_mir/legend_assets.png")
+                or Auto.find_element("mirror/road_in_mir/select_encounter_reward_card_assets.png")
+                or Auto.find_element("mirror/theme_pack/theme_pack_features.png")
+            then
+                return true
+            elseif not Auto.find_element("mirror/road_in_mir/acquire_ego_gift_card.png")
+                and not Auto.find_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png")
+            then
+                return true
+            else
+                Auto.sleep(0.25)
+            end
+        else
+            Auto.sleep(0.15)
+        end
+    end
+    return false
+end
+
 local function acquire_ego_gift(self, gift_type)
     if gift_type == nil then
         gift_type = 1
     end
     local my_scale = cfg.set_win_size / 1440
+    local gift_t0 = Auto.wall_s()
+    local gift_action = "confirm_exit"
+    local gift_cards = 0
     Auto.set_model("clam")
     Auto.mouse_to_blank()
     if gift_type == 2 then
@@ -191,8 +255,10 @@ local function acquire_ego_gift(self, gift_type)
         Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
         Auto.sleep(2)
         if call_retry() == false then
+            log.info(string.format("[gift_pick] type=2 cards=0 action=retry_fail dt=%.2fs", Auto.wall_s() - gift_t0))
             return false
         end
+        log.info(string.format("[gift_pick] type=2 cards=0 action=box_pick dt=%.2fs", Auto.wall_s() - gift_t0))
         return
     end
 
@@ -205,6 +271,7 @@ local function acquire_ego_gift(self, gift_type)
         local acquire_card = Auto.find_element("mirror/road_in_mir/acquire_ego_gift_card.png", {
             find_type = "image_with_multiple_targets",
         }) or {}
+        gift_cards = #acquire_card
         local my_list = {}
         if #acquire_card == 2 then
             my_list = rank_gift_candidates(self, acquire_card, my_scale)
@@ -212,7 +279,8 @@ local function acquire_ego_gift(self, gift_type)
                 local button = my_list[1]
                 Auto.mouse_click({ button[1], button[2] })
                 Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
-                Auto.sleep(2)
+                wait_after_gift_select()
+                gift_action = "pick_2"
                 if call_retry() == false then
                     return "false"
                 end
@@ -234,6 +302,7 @@ local function acquire_ego_gift(self, gift_type)
                         Auto.sleep(1)
                         Auto.click_element("mirror/road_in_mir/refuse_gift_confirm_assets.png", { take_screenshot = true })
                         Auto.sleep(2)
+                        gift_action = "refuse_whitegossypium"
                         if call_retry() == false then
                             return "false"
                         end
@@ -243,7 +312,8 @@ local function acquire_ego_gift(self, gift_type)
                 Auto.mouse_click({ button[1], button[2] })
                 Auto.sleep(1)
                 Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
-                Auto.sleep(2)
+                wait_after_gift_select()
+                gift_action = "pick_1"
                 if call_retry() == false then
                     return "false"
                 end
@@ -277,7 +347,8 @@ local function acquire_ego_gift(self, gift_type)
                 Auto.sleep(cfg.mouse_action_interval)
             end
             Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
-            Auto.sleep(2)
+            wait_after_gift_select()
+            gift_action = "multi_1"
             if call_retry() == false then
                 return "false"
             end
@@ -289,7 +360,8 @@ local function acquire_ego_gift(self, gift_type)
                 Auto.sleep(cfg.mouse_action_interval)
             end
             Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
-            Auto.sleep(2)
+            wait_after_gift_select()
+            gift_action = "multi_2"
             if call_retry() == false then
                 return "false"
             end
@@ -300,7 +372,8 @@ local function acquire_ego_gift(self, gift_type)
                 Auto.sleep(cfg.mouse_action_interval)
             end
             Auto.click_element("mirror/road_in_mir/acquire_ego_gift_select_assets.png", { model = "normal" })
-            Auto.sleep(2)
+            wait_after_gift_select()
+            gift_action = "multi_all"
             if call_retry() == false then
                 return "false"
             end
@@ -318,13 +391,22 @@ local function acquire_ego_gift(self, gift_type)
                 if util.is_cancel(res) then error(res, 0) end
                 log.error(error_text(res))
             elseif res == "false" then
+                log.info(string.format(
+                    "[gift_pick] type=%s cards=%d action=%s->retry_fail dt=%.2fs",
+                    tostring(gift_type), gift_cards, gift_action, Auto.wall_s() - gift_t0
+                ))
                 return false
             elseif res == "return" then
-                return
+                break
             end
         end
     end
+    log.info(string.format(
+        "[gift_pick] type=%s cards=%d action=%s dt=%.2fs",
+        tostring(gift_type), gift_cards, gift_action, Auto.wall_s() - gift_t0
+    ))
 end
+M._wait_after_gift_select = wait_after_gift_select
 M.acquire_ego_gift = acquire_ego_gift
 
 local function get_reward_in_road(self)

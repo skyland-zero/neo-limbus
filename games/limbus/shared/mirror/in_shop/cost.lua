@@ -118,7 +118,18 @@ function Shop:_get_cost(in_heal)
         else
             money_bbox = Auto.get_bbox("mirror/shop/my_money_bbox.png")
         end
+        -- @debug-begin
+        local _dbg_cost_t0 = Auto.wall_s()
+        local _dbg_cost_src = "primary"
+        -- @debug-end
         local my_money = Auto.get_text_from_screenshot(money_bbox)
+        -- @debug-begin
+        if type(my_money) == "table" then
+            log.debug(string.format("[shop:cost:dbg] in_heal=%s raw=[%s]", tostring(in_heal), table.concat(my_money, ", ")))
+        else
+            log.debug(string.format("[shop:cost:dbg] in_heal=%s raw=%s", tostring(in_heal), tostring(my_money)))
+        end
+        -- @debug-end
         local parsed_money = _extract_money_from_ocr_texts(my_money)
         if parsed_money == nil then
             local scaled_money = _retry_money_ocr_with_scaled_crop(money_bbox, 2)
@@ -127,18 +138,32 @@ function Shop:_get_cost(in_heal)
                 parsed_money = _extract_money_from_ocr_texts(scaled_money)
                 if parsed_money ~= nil then
                     my_money = scaled_money
+                    -- @debug-begin
+                    _dbg_cost_src = "scaled2x"
+                    -- @debug-end
                 end
             end
         end
         if parsed_money == nil and money_bbox ~= nil and type(Auto.ocr_rec_text) == "function" then
             -- 单数字（如 "1"）容易被 det 漏检，回退到直接 rec 识别
             local rec_txt = Auto.ocr_rec_text(money_bbox)
+            log.debug("[shop:cost:dbg] ocr_rec_text raw='" .. tostring(rec_txt) .. "'")
             if type(rec_txt) == "string" and rec_txt ~= "" then
                 parsed_money = _extract_money_from_ocr_texts({ rec_txt })
-                if parsed_money == nil then
+                if parsed_money ~= nil then
+                    -- @debug-begin
+                    _dbg_cost_src = "rec"
+                    -- @debug-end
+                elseif parsed_money == nil then
                     local rec_bin = Auto.ocr_rec_text(money_bbox, 120, false)
+                    log.debug("[shop:cost:dbg] ocr_rec_text_bin raw='" .. tostring(rec_bin) .. "'")
                     if type(rec_bin) == "string" and rec_bin ~= "" then
                         parsed_money = _extract_money_from_ocr_texts({ rec_bin })
+                        -- @debug-begin
+                        if parsed_money ~= nil then
+                            _dbg_cost_src = "rec_bin"
+                        end
+                        -- @debug-end
                     end
                 end
             end
@@ -149,6 +174,9 @@ function Shop:_get_cost(in_heal)
         if parsed_money == nil or my_remaining_money < 0 then
             log.error("获取剩余金钱失败")
         else
+            -- @debug-begin
+            log.debug(string.format("[shop:cost:dbg] parsed=%d src=%s dt=%.2fs", my_remaining_money, _dbg_cost_src, Auto.wall_s() - _dbg_cost_t0))
+            -- @debug-end
             log.debug("剩余金钱：" .. tostring(my_remaining_money))
         end
     end)

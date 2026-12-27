@@ -5,8 +5,6 @@ import {
   AccordionItem,
   AccordionPanel,
   AccordionTrigger,
-  Tab,
-  Tabs,
 } from "nsh/base";
 import {
   afterCompletionOpen,
@@ -21,7 +19,7 @@ import {
   stopTask,
   taskStatus,
 } from "../store";
-import type { CompactTaskTab, OptionDef, TaskMeta } from "../types";
+import type { OptionDef, TaskMeta } from "../types";
 import {
   ActionButton,
   CenteredDialog,
@@ -35,11 +33,7 @@ import {
   StatusBadge,
 } from "./ui";
 
-export function TaskHeader(props: {
-  showTabs?: () => boolean;
-  activeTab?: () => CompactTaskTab;
-  onSelectTab?: (tab: CompactTaskTab) => void;
-}) {
+export function TaskHeader() {
   const task = () => currentTask();
   const isThisRunning = () => taskStatus().running && taskStatus().taskId === task().id;
   const isOtherRunning = () =>
@@ -58,60 +52,10 @@ export function TaskHeader(props: {
         <Text class="text-[14px] leading-[20px] font-semibold text-foreground shrink-0">
           {task().name}
         </Text>
-        <If when={!props.showTabs?.()}>
-          <StatusBadge
-            text={isThisRunning() ? taskStatus().stage : "已就绪"}
-            tone={isThisRunning() ? "ok" : "info"}
-          />
-        </If>
-
-        <If when={Boolean(props.showTabs?.())}>
-          <View class="h-4 w-px bg-border shrink-0" />
-          <Tabs
-            orientation="horizontal"
-            indicatorClass="inset-y-[2px] rounded-[5px] bg-card border border-border"
-            class="flex-row items-center p-0.5 rounded-[7px] bg-muted border border-border/60 gap-0.5 shrink-0"
-            accessibilityLabel="任务视图切换"
-          >
-            <Tab
-              testID="tab-task-config"
-              selected={props.activeTab?.() === "config"}
-              onPress={() => props.onSelectTab?.("config")}
-              class="h-[26px] px-2.5 rounded-[5px] border border-transparent items-center justify-center shrink-0 bg-transparent hover:bg-card/35 transition-colors duration-150"
-            >
-              <Text
-                class={`text-[12px] leading-[16px] font-medium shrink-0 ${
-                  props.activeTab?.() === "config"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                }`}
-                style={{ numberOfLines: 1 }}
-              >
-                任务配置
-              </Text>
-            </Tab>
-            <Tab
-              testID="tab-task-monitor"
-              selected={props.activeTab?.() === "monitor"}
-              onPress={() => props.onSelectTab?.("monitor")}
-              class="h-[26px] px-2.5 rounded-[5px] border border-transparent flex-row items-center justify-center gap-1.5 shrink-0 bg-transparent hover:bg-card/35 transition-colors duration-150"
-            >
-              <Text
-                class={`text-[12px] leading-[16px] font-medium shrink-0 ${
-                  props.activeTab?.() === "monitor"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                }`}
-                style={{ numberOfLines: 1 }}
-              >
-                运行监控
-              </Text>
-              <If when={taskStatus().running}>
-                <View class="size-1.5 rounded-full bg-[#16A34A]" />
-              </If>
-            </Tab>
-          </Tabs>
-        </If>
+        <StatusBadge
+          text={isThisRunning() ? taskStatus().stage : "已就绪"}
+          tone={isThisRunning() ? "ok" : "info"}
+        />
       </View>
 
       <View class="flex-row items-center gap-1.5 shrink-0">
@@ -336,7 +280,7 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
               免配置任务
             </Text>
             <Text class="text-[12px] leading-[16px] text-muted-foreground text-center">
-              直接点击右上角按钮即可执行；可在运行监控 Tab 中查看日志与画面。
+              直接点击右上角按钮即可执行；可在「实时预览」中查看日志与画面。
             </Text>
           </View>
         </If>

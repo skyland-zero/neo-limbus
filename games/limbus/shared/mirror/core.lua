@@ -83,6 +83,18 @@ local Mirror = {}
 Mirror.__index = Mirror
 M.Mirror = Mirror
 
+local function new_road_stats()
+    return {
+        calls = 0,
+        planned = 0,
+        fallback = 0,
+        bus_miss = 0,
+        left_timeout = 0,
+        reclicks = 0,
+        wait_s = 0,
+    }
+end
+
 function Mirror.new(team_setting, team_num)
     local ts = util.deep_copy(team_setting)
     local strat = strategies.resolve(ts)
@@ -208,6 +220,13 @@ function Mirror.new(team_setting, team_num)
         mirror_map = search_road_mod.MirrorMap.new(1, hard_mode),
         pass_coins = nil,
         bequest_from_the_previous_game = false,
+        _phase_s = {},
+        _phase_n = {},
+        _floor_phase_s = {},
+        _floor_phase_n = {},
+        _road_stats = new_road_stats(),
+        battle_turns_total = 0,
+        main_loop_miss_count = 0,
     }, Mirror)
     local applied_ach = trials.apply_achievement_mode(inst)
     if applied_ach ~= "none" then
@@ -217,6 +236,107 @@ function Mirror.new(team_setting, team_num)
         ))
     end
     return inst
+end
+
+local PHASE_ORDER = { "prep", "pack", "form", "load", "gift", "card", "claim", "r2m" }
+
+local function format_phase_breakdown(phase_s, phase_n, total_other_s)
+    local ps = type(phase_s) == "table" and phase_s or {}
+    local pn = type(phase_n) == "table" and phase_n or {}
+    local parts = {}
+    local accounted = 0
+    for _, key in ipairs(PHASE_ORDER) do
+        local v = tonumber(ps[key]) or 0
+        local n = tonumber(pn[key]) or 0
+        accounted = accounted + v
+        if v > 0 or n > 0 then
+            if n > 0 then
+                parts[#parts + 1] = string.format("%s=%.1fs(%d)", key, v, n)
+            else
+                parts[#parts + 1] = string.format("%s=%.1fs", key, v)
+            end
+        end
+    end
+    local misc = math.max(0, (tonumber(total_other_s) or 0) - accounted)
+    if misc > 0.05 then
+        parts[#parts + 1] = string.format("misc=%.1fs", misc)
+    end
+    return table.concat(parts, " ")
+end
+
+function Mirror:_reset_telemetry()
+    self._phase_s = {}
+    self._phase_n = {}
+    self._floor_phase_s = {}
+    self._floor_phase_n = {}
+    self._road_stats = new_road_stats()
+    self.battle_turns_total = 0
+    self.main_loop_miss_count = 0
+end
+
+function Mirror:_add_phase_time(key, elapsed, count_inc)
+    local dt = math.max(0, tonumber(elapsed) or 0)
+    local inc = count_inc == nil and 1 or (tonumber(count_inc) or 0)
+    if type(self._phase_s) ~= "table" then self._phase_s = {} end
+    if type(self._phase_n) ~= "table" then self._phase_n = {} end
+    self._phase_s[key] = (tonumber(self._phase_s[key]) or 0) + dt
+    if inc > 0 then
+        self._phase_n[key] = (tonumber(self._phase_n[key]) or 0) + inc
+    end
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+        if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
+        if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
+        self._floor_phase_s[key] = (tonumber(self._floor_phase_s[key]) or 0) + dt
+        if inc > 0 then
+            self._floor_phase_n[key] = (tonumber(self._floor_phase_n[key]) or 0) + inc
+        end
+    end
+end
+
+function Mirror:_log_run_summary(status, elapsed_s, fail_floor)
+    local total = tonumber(elapsed_s) or math.max(0, Auto.wall_s() - (tonumber(self.start_time) or 0))
+    local battle_s = tonumber(self.battle_total_time) or 0
+    local event_s = tonumber(self.event_total_time) or 0
+    local shop_s = tonumber(self.shop_total_time) or 0
+    local road_s = tonumber(self.find_road_total_time) or 0
+    local other_s = math.max(0, total - battle_s - event_s - shop_s - road_s)
+    local b_cnt = tonumber(self.battle_count) or 0
+    local b_turns = tonumber(self.battle_turns_total) or 0
+    local e_cnt = tonumber(self.event_times) or 0
+    local s_cnt = tonumber(self.shop_count) or 0
+    local miss = tonumber(self.main_loop_miss_count) or 0
+    local detail = format_phase_breakdown(self._phase_s, self._phase_n, other_s)
+    log.info(string.format(
+        "[summary] status=%s F=%s fail_f=%s coins=%s dur=%.1fs | battle=%.1fs(%d,%dt) road=%.1fs event=%.1fs(%d) shop=%.1fs(%d) other=%.1fs [%s miss=%d]",
+        tostring(status or "unknown"),
+        tostring(self.floors_cleared or self.floor or 0),
+        tostring(fail_floor or 0),
+        tostring(self.pass_coins or 0),
+        total,
+        battle_s, b_cnt, b_turns,
+        road_s,
+        event_s, e_cnt,
+        shop_s, s_cnt,
+        other_s,
+        detail,
+        miss
+    ))
+    local rs = self._road_stats
+    if type(rs) == "table" and (tonumber(rs.calls) or 0) > 0 then
+        local calls = tonumber(rs.calls) or 0
+        local fb = tonumber(rs.fallback) or 0
+        log.info(string.format(
+            "[road_stats] calls=%d planned=%d fallback=%d(%.1f%%) bus_miss=%d timeout=%d reclick=%d wait_sum=%.1fs",
+            calls,
+            tonumber(rs.planned) or 0,
+            fb,
+            (fb / calls) * 100,
+            tonumber(rs.bus_miss) or 0,
+            tonumber(rs.left_timeout) or 0,
+            tonumber(rs.reclicks) or 0,
+            tonumber(rs.wait_s) or 0
+        ))
+    end
 end
 
 function Mirror:_time_call(fn, ...)
@@ -230,20 +350,45 @@ function Mirror:_log_floor_time(end_time, floor)
         return
     end
     local dur = math.max(0, end_time - self.current_floor_start_time)
+    local pack = tostring(self.current_floor_pack or "")
     local msg = floor > 0 and ("第" .. tostring(floor) .. "层") or "楼层未知"
+    if pack ~= "" then
+        msg = msg .. "(" .. pack .. ")"
+    end
     if not self.current_floor_time_complete then
         msg = msg .. "，计时不完整"
     end
     to_log_with_time(msg, dur)
+    local fps = self._floor_phase_s
+    local fpn = self._floor_phase_n
+    if floor > 0 and type(fps) == "table" and next(fps) ~= nil then
+        local fb = tonumber(fps.battle) or 0
+        local fr = tonumber(fps.road) or 0
+        local fe = tonumber(fps.event) or 0
+        local fs = tonumber(self.current_floor_shop_s) or 0
+        local fother = math.max(0, dur - fb - fr - fe - fs)
+        local detail = format_phase_breakdown(fps, fpn, fother)
+        local b_n = type(fpn) == "table" and (tonumber(fpn.battle) or 0) or 0
+        local b_t = type(fpn) == "table" and (tonumber(fpn.battle_turns) or 0) or 0
+        local e_n = type(fpn) == "table" and (tonumber(fpn.event) or 0) or 0
+        log.info(string.format(
+            "[floor F%d] pack='%s' total=%.1fs | battle=%.1fs(%d,%dt) road=%.1fs event=%.1fs(%d) shop=%.1fs other=%.1fs [%s]",
+            floor, pack, dur, fb, b_n, b_t, fr, fe, e_n, fs, fother, detail
+        ))
+    end
     if type(floor) == "number" and floor >= 1 and floor <= 5 then
         if type(self.floor_records) ~= "table" then self.floor_records = {} end
-        self.floor_records[floor] = {
-            floor = floor,
-            pack = tostring(self.current_floor_pack or ""),
-            total_s = dur,
-            shop_s = tonumber(self.current_floor_shop_s) or 0,
-            complete = self.current_floor_time_complete == true,
-        }
+        local existing = self.floor_records[floor]
+        -- 避免领奖兜底的不完整计时覆盖已记录完整的该层耗时（如 #2 F5 写成整局 1996s）。
+        if not (existing and existing.complete == true and self.current_floor_time_complete ~= true) then
+            self.floor_records[floor] = {
+                floor = floor,
+                pack = tostring(self.current_floor_pack or ""),
+                total_s = dur,
+                shop_s = tonumber(self.current_floor_shop_s) or 0,
+                complete = self.current_floor_time_complete == true,
+            }
+        end
         if floor > (tonumber(self.floors_cleared) or 0) then
             self.floors_cleared = floor
         end
@@ -334,8 +479,9 @@ end
 function Mirror:_fight()
     self:ensure_spiderweb_confirmed("fight")
     self.solo_formation_attempts = 0
+    local battle_obj = get_battle()
     local _, elapsed = self:_time_call(function()
-        return get_battle():fight({
+        return battle_obj:fight({
             avoid_skill_3 = self.avoid_skill_3,
             prioritize_skill_3 = self.prioritize_skill_3,
             use_damage_p = self.use_damage_p,
@@ -347,8 +493,20 @@ function Mirror:_fight()
             defense_for_solo_state = self.defense_for_solo_state,
         })
     end)
+    local turns = 0
+    if type(battle_obj.last_battle_stats) == "table" then
+        turns = tonumber(battle_obj.last_battle_stats.turns) or 0
+    end
+    self.battle_turns_total = (tonumber(self.battle_turns_total) or 0) + turns
     self.battle_total_time = self.battle_total_time + elapsed
     self.battle_count = (tonumber(self.battle_count) or 0) + 1
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+        if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
+        if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
+        self._floor_phase_s.battle = (tonumber(self._floor_phase_s.battle) or 0) + elapsed
+        self._floor_phase_n.battle = (tonumber(self._floor_phase_n.battle) or 0) + 1
+        self._floor_phase_n.battle_turns = (tonumber(self._floor_phase_n.battle_turns) or 0) + turns
+    end
     self:_push_live_stat("battle", true)
 end
 

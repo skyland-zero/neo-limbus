@@ -591,6 +591,7 @@ function PseudoSoloDefenseState.new(base_state, observer)
         last_team_page_floor = nil,
         last_team_page_count = nil,
         last_live_count = nil,
+        team_page_cache_skip_logged = false,
         is_dynamic = true,
     }, PseudoSoloDefenseState)
 end
@@ -789,6 +790,21 @@ end
 
 function PseudoSoloDefenseState:observe_team_page(floor)
     if not self.observer then return false end
+    local cached = self.observer:run_live_count()
+    if cached ~= nil and cached <= 1 then
+        -- 蜘蛛巢整局不复活：一旦确认仅剩1人，编队页人数不可能再变化，
+        -- 跳过每场战斗前的编队页模板/OCR识别直到新一局。
+        local changed = (self:get_remaining_turns() ~= 0) or self.stop_confirmed or not self.battle_observed
+        self.last_team_page_floor = floor
+        self.last_team_page_count = cached
+        self.last_live_count = cached
+        self:_apply_run_live_count(cached)
+        if not self.team_page_cache_skip_logged then
+            self.team_page_cache_skip_logged = true
+            log.info("伪单通整局人数缓存已锁定仅剩1人，跳过编队页人数OCR直到新一局")
+        end
+        return changed
+    end
     local live_count = self.observer:read_team_page_live_count()
     if live_count == nil then return false end
     live_count = math.max(0, math.floor(live_count))
@@ -798,7 +814,7 @@ function PseudoSoloDefenseState:observe_team_page(floor)
     self.last_team_page_count = live_count
     self.last_live_count = live_count
 
-    local cached = self.observer:run_live_count()
+    cached = self.observer:run_live_count()
     if cached ~= nil then
         if live_count ~= cached then
             return false
@@ -861,6 +877,7 @@ function PseudoSoloDefenseState:reset_for_run()
     self.last_team_page_floor = nil
     self.last_team_page_count = nil
     self.last_live_count = nil
+    self.team_page_cache_skip_logged = false
     if self.observer then
         self.observer:reset_run()
     end

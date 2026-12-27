@@ -116,6 +116,9 @@ function Shop:buy_gifts()
     local complete_count = 0
     local max_iters = 12
     local iter = 0
+    local money_start = nil
+    local money_end = nil
+    local stop_reason = "done"
 
     local function buy_system_gifts(system_name, take_screenshot)
         local system_gift = Auto.find_element(
@@ -267,6 +270,8 @@ function Shop:buy_gifts()
         end
 
         local my_remaining_money = self:_get_cost()
+        if money_start == nil then money_start = my_remaining_money end
+        money_end = my_remaining_money
         log.info(string.format(
             "[shop:buy] 轮次=%d 剩余经费=%s 已购=%d 关键词刷新=%d/%d 普通刷新=%d/%d",
             iter, tostring(my_remaining_money), complete_count,
@@ -275,6 +280,7 @@ function Shop:buy_gifts()
         ))
 
         if my_remaining_money < 0 then
+            stop_reason = "money_unreadable"
             log.warning("无法读取剩余金钱，跳过本次刷新")
         elseif keyword_refresh_count < self.max_keyword_refresh and my_remaining_money >= 300 then
             if not Auto.find_element("mirror/shop/shop_coins_assets.png") then
@@ -338,6 +344,11 @@ function Shop:buy_gifts()
             end
         end
 
+        if my_remaining_money >= 0 and my_remaining_money < 200 then
+            stop_reason = "low_money"
+        elseif keyword_refresh_count >= self.max_keyword_refresh and normal_refresh_count >= self.max_normal_refresh then
+            stop_reason = "refresh_exhausted"
+        end
         return "break"
     end
 
@@ -349,6 +360,12 @@ function Shop:buy_gifts()
         end
     end
     if iter >= max_iters then
+        stop_reason = "max_iters"
         log.warning("[shop:buy] 达到最大购买循环次数 " .. tostring(max_iters) .. "，强制退出购买阶段")
     end
+    log.info(string.format(
+        "[shop:buy] 汇总: bought=%d kw_ref=%d norm_ref=%d money=%s->%s iters=%d stop=%s",
+        complete_count, keyword_refresh_count, normal_refresh_count,
+        tostring(money_start), tostring(money_end), iter, stop_reason
+    ))
 end

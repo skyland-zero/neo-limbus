@@ -273,8 +273,16 @@ export function initAppUpdater(): void {
         if (tries < 4) schedule();
         return;
       }
-      const st = await checkAppUpdate({ silent: true });
-      if (!st && tries < 3) schedule();
+      // Read local status first so dev / non-installed builds never auto-hit GitHub on startup.
+      const local = await refreshUpdateStatus();
+      if (!local) {
+        if (tries < 3) schedule();
+        return;
+      }
+      if (!local.installed || !local.can_update || local.current_version.includes("dev")) {
+        return;
+      }
+      await checkAppUpdate({ silent: true });
     }, tries === 1 ? 2500 : 4000);
   };
   schedule();

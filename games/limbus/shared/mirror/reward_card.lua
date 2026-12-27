@@ -17,7 +17,7 @@ local reward_card_model = {
     { "gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
     { "gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
 }
-local _CLAIM_RETRY_DELAY = 4.0
+local _CLAIM_RETRY_DELAY = 2.0
 
 local function save_reward_debug(tag)
     if type(Auto.save_debug_crop) ~= "function" then return end
@@ -35,6 +35,8 @@ end
 
 local function get_reward_card(model)
     if model == nil then model = 0 end
+    local card_t0 = Auto.wall_s()
+    local retries = 0
     local loop_count = 40
     local claim_retry_at = 0.0
     local state = "select_reward"
@@ -77,6 +79,7 @@ local function get_reward_card(model)
             if confirm_position and Auto.now_s() >= claim_retry_at then
                 Auto.mouse_click({ confirm_position[1], confirm_position[2] })
                 claim_retry_at = Auto.now_s() + _CLAIM_RETRY_DELAY
+                retries = retries + 1
                 log.debug("奖励卡领取按钮仍在原位置，重新点击")
                 return nil
             end
@@ -123,7 +126,13 @@ local function get_reward_card(model)
 
     while true do
         local r = loop_step()
-        if r ~= nil then return r end
+        if r ~= nil then
+            log.info(string.format(
+                "[reward_card] res=%s card='%s' model=%s state=%s retries=%d dt=%.2fs",
+                r and "ok" or "fail", tostring(last_card), tostring(model), tostring(state), retries, Auto.wall_s() - card_t0
+            ))
+            return r
+        end
     end
 end
 

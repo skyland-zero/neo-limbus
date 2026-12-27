@@ -193,7 +193,7 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil and m_auto.use_damage_p == false, "auto_tier at owned=57 disables defense and defaults to winrate P")
     check(m_auto.use_starlight == true and m_auto.opening_bonus[3] == 0, "auto_tier at owned=57 zeroes bonuses and keeps use_starlight=true")
     check(m_auto.shop.ignore_shop[1] == 0 and m_auto.shop.ignore_shop[2] == 0 and m_auto.shop.ignore_shop[3] == 0 and m_auto.shop.ignore_shop[4] == 1 and m_auto.shop.ignore_shop[5] == 1, "auto_tier zero enables 1-3F shops")
-    check(m_auto.shop.do_not_buy == false and m_auto.shop.do_not_fuse == false and m_auto.shop.do_not_enhance == false and m_auto.shop.fuse_switch == true and m_auto.shop.allow_starlight_fuse == false and m_auto.shop.max_normal_refresh == 1, "auto_tier zero enables non-starlight shop actions")
+    check(m_auto.shop.do_not_buy == false and m_auto.shop.do_not_fuse == false and m_auto.shop.do_not_enhance == false and m_auto.shop.fuse_switch == true and m_auto.shop.allow_starlight_fuse == false and m_auto.shop.max_normal_refresh == 3, "auto_tier zero enables non-starlight shop actions")
     check(m_auto:ensure_spiderweb_confirmed("fight") == true, "auto_tier downgraded run passes spiderweb gate")
     check(m_auto.starlight_configured == true, "auto_tier marks starlight_configured to avoid duplicate OCR")
     local ocr_reenter = 0
@@ -301,6 +301,50 @@ local function test_run12_log_optimizations(check, set_responder)
     check(r_ok == true and mm.floor_map[1] == "M" and #mm.floor_map == 2, "search_road consumes step only after enter_next_node succeeds")
     mm.enter_next_node = orig_enter
 
+    -- 1b) enter_next_node retries enter click when panel/button remains visible (stale click during slide-in)
+    local mm3 = sr.MirrorMap.new(1, false)
+    mm3.floor_map = { "M" }
+    mm3._get_next_position = function() return { 440, 537 } end
+    local panel_open = false
+    local enter_clicks = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "mouse_click" then panel_open = true; return { ok = true } end
+        if op == "find_element" and type(a.target) == "string" and a.target:find("enter_assets.png", 1, true) then
+            return panel_open and { found = true, x = 1655, y = 813 } or { found = false }
+        end
+        if op == "click_element" and type(a.target) == "string" and a.target:find("enter_assets.png", 1, true) then
+            enter_clicks = enter_clicks + 1
+            if enter_clicks >= 2 then panel_open = false end
+            return { clicked = true }
+        end
+        return { found = false, ok = true }
+    end)
+    local ok_enter, enter_src = mm3:enter_next_node("M")
+    check(ok_enter == true and enter_src == "node" and enter_clicks == 2, "enter_next_node retries enter click until panel closes")
+
+    -- 1c) enter_next_node clicks an already-open enter panel directly without bus lookup
+    local mm4 = sr.MirrorMap.new(1, false)
+    mm4.floor_map = { "M" }
+    local bus_lookup_calls = 0
+    mm4._get_next_position = function() bus_lookup_calls = bus_lookup_calls + 1; return nil end
+    panel_open = true
+    enter_clicks = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" and type(a.target) == "string" and a.target:find("enter_assets.png", 1, true) then
+            return panel_open and { found = true, x = 1655, y = 813 } or { found = false }
+        end
+        if op == "click_element" and type(a.target) == "string" and a.target:find("enter_assets.png", 1, true) then
+            enter_clicks = enter_clicks + 1
+            panel_open = false
+            return { clicked = true }
+        end
+        return { found = false, ok = true }
+    end)
+    local ok_panel, panel_src = mm4:enter_next_node("M")
+    check(ok_panel == true and panel_src == "panel" and enter_clicks == 1 and bus_lookup_calls == 0, "enter_next_node clicks already-open enter panel directly")
+
     -- 2) get_floor title ratio covers measured 1080p band and retries transient miss once
     local gf = require("shared.mirror.get_floor")
     check(gf.THEME_PACK_TITLE_RATIO[2] <= 0.14 and gf.THEME_PACK_TITLE_RATIO[4] >= 0.20, "THEME_PACK_TITLE_RATIO covers measured y=[0.147,0.182]")
@@ -359,6 +403,91 @@ local function test_run12_log_optimizations(check, set_responder)
     end)
     road.search_road({ mirror_map = mm2 })
     check(mm2.floor_map[1] == "D" and #mm2.floor_map == 1, "mybus fallback consumes queue after leaving map")
+
+    -- 4b) node & panel enter preserve queue when map stays visible, and re-click enter if it reappears
+    local mm_keep = sr.MirrorMap.new(2, false)
+    mm_keep.floor_map = { "U", "M" }
+    mm_keep.enter_next_node = function() return true, "node" end
+    local enter_reclicks = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" and type(a.target) == "string" and a.target:find("legend_assets.png", 1, true) then
+            return { found = true, x = 100, y = 100 }
+        end
+        if op == "click_element" and type(a.target) == "string" and a.target:find("enter_assets.png", 1, true) then
+            enter_reclicks = enter_reclicks + 1
+            return { clicked = true }
+        end
+        return { found = false }
+    end)
+    road.search_road({ mirror_map = mm_keep })
+    check(mm_keep.floor_map[1] == "U" and #mm_keep.floor_map == 2, "node enter preserves queue when legend stays visible")
+    check(enter_reclicks == 2, "road wait loop re-clicks lingering enter_assets up to 2 times")
+
+    mm_keep.enter_next_node = function() return true, "panel" end
+    road.search_road({ mirror_map = mm_keep })
+    check(mm_keep.floor_map[1] == "U" and #mm_keep.floor_map == 2, "panel enter preserves queue when legend stays visible")
+
+    -- 4c) planner exits cleanly when not on road map (transition frame)
+    local planner_mod = require("shared.mirror.search_road.planner")
+    local bus_checked = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" and type(a.target) == "string" then
+            if a.target:find("legend_assets.png", 1, true) then return { found = false } end
+            if a.target:find("mybus_default_distance.png", 1, true) then bus_checked = true end
+        end
+        return { found = false }
+    end)
+    local p_dirs, p_cls = planner_mod.search_road_from_road_map(false)
+    check(type(p_dirs) == "table" and #p_dirs == 0 and #p_cls == 0 and not bus_checked, "planner skips off-map frame before bus search")
+
+    -- 4d) peek_next_step()==false must not fall through to get_next_step(); 2x wait_timeout clears stale queue; mybus requires enter button
+    do
+        local gns_called = false
+        local mm_f = {
+            peek_next_step = function() return false end,
+            consume_next_step = function() return nil end,
+            get_next_step = function() gns_called = true; return "U" end,
+        }
+        local orig_def = sr.search_road_default_distance
+        sr.search_road_default_distance = function() return true end
+        set_responder(function(op)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            return { found = false }
+        end)
+        road.search_road({ mirror_map = mm_f })
+        sr.search_road_default_distance = orig_def
+        check(not gns_called, "road.search_road does not fall through to get_next_step when peek returns false")
+
+        local mm_st = sr.MirrorMap.new(3, false)
+        mm_st.floor_map = { "M", "U" }
+        mm_st.enter_next_node = function() return true, "node" end
+        local self_st = { mirror_map = mm_st }
+        set_responder(function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "find_element" and type(a.target) == "string" and a.target:find("legend_assets.png", 1, true) then
+                return { found = true, x = 100, y = 100 }
+            end
+            return { found = false }
+        end)
+        road.search_road(self_st)
+        check(#mm_st.floor_map == 2, "first wait_timeout keeps queue")
+        road.search_road(self_st)
+        check(#mm_st.floor_map == 0, "second consecutive wait_timeout clears stale queue for replan")
+
+        local mm_mb = sr.MirrorMap.new(3, false)
+        mm_mb._get_next_position = function() return nil end
+        set_responder(function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "click_element" and type(a.target) == "string" and a.target:find("mybus_default_distance.png", 1, true) then
+                return { clicked = true }
+            end
+            return { found = false, clicked = false }
+        end)
+        local mb_ok = mm_mb:enter_next_node("M")
+        check(mb_ok == false, "mybus fallback returns false when enter button never appears")
+    end
 
     -- 5) Attendance popup OCR dismiss + free-only claim (never catch-up / paid lunacy)
     local bim = require("shared.system.back_init_menu")
@@ -479,6 +608,9 @@ local function test_mirror_trials(check, set_responder)
     local s_evade_off = trials.score_card({ text = "Offense Level +3", is_owned = false }, "evade_solo")
     local s_safe_off = trials.score_card({ text = "Offense Level +3", is_owned = false }, "safe")
     check(s_evade_off < s_safe_off, "evade_solo penalizes Offense Level harder than safe")
+    local s_blank_pen = trials.score_card({ text = "", is_owned = false }, "speed", { unknown_trial_penalty = 12.0 })
+    local s_hp5 = trials.score_card({ text = "体力上限 +5%", is_owned = false }, "speed", { unknown_trial_penalty = 12.0 })
+    check(s_hp5 > s_blank_pen, "unknown_trial_penalty prevents blank OCR card beating known mild trial")
 
     local s_ach_new = trials.score_card({ text = "体力上限 +20%", is_owned = false }, "achievement_collect")
     local s_ach_owned = trials.score_card({ text = "体力上限 +20%", is_owned = true }, "achievement_collect")
@@ -1586,6 +1718,17 @@ local function run_tests()
         dyn3:begin_battle()
         slot_call = 0
         check(dyn3:should_defend(slot_geo) == false and slot_call == 0, "locked solo skips slot RPC on next battle")
+        slot_call = 0
+        rpc_responder = function(op, a)
+            if op == "ocr_canvas" or op == "get_text_from_screenshot" then slot_call = slot_call + 1 end
+            if op == "find_element" and type(a.target) == "string" and a.target:find("sinner_live_assets", 1, true) then
+                slot_call = slot_call + 1
+            end
+            return { ok = true, found = false }
+        end
+        check(dyn3:observe_team_page(2) == true and slot_call == 0, "observe_team_page skips OCR once run cache locked at 1")
+        dyn3:reset_for_run()
+        check(dyn3.team_page_cache_skip_logged == false and obs3:run_live_count() == nil, "reset_for_run clears team page cache skip")
 
         -- Slot summary formatting sanity
         local sum_txt = ps.format_slot_summary({
@@ -1597,6 +1740,15 @@ local function run_tests()
         local patched_zh = stp._apply_pack_overrides({ weights = { ["地狱鸡"] = 1, ["落泪"] = 0, ["钉与锤"] = 0 }, entries = {} }, stp.FAST_NORMAL_PACK_OVERRIDES_ZH)
         check(patched_zh.weights["地狱鸡"] == 3 and patched_zh.weights["落泪"] == -4 and patched_zh.weights["无慈悲"] == -5, "fast normal pack overrides applied")
         check(patched_zh.entries[1][1] == "地狱鸡" and patched_zh.entries[1][2] == 3, "fast normal pack entries sorted desc")
+        check(stp._should_select_immediately(2, 1) == true and stp._should_select_immediately(1, 1) == true, "theme pack immediate select for preferred weight")
+        check(stp._should_select_immediately(0, 1) == true and stp._should_select_immediately(-4, 1) == true, "theme pack immediate select when all candidates <=0")
+        check(stp._should_select_immediately(-5, 1) == false and stp._should_select_immediately(-8, 1) == false, "theme pack refreshes when all candidates are severe traps <=-5")
+        check(stp._should_select_immediately(1, 2) == false, "theme pack keeps refresh when positive weight below custom threshold")
+        do
+            local cfg_def = require("shared.runtime.cfg_defaults")
+            check(cfg_def._zh_normal["魅惑"] == -5 and cfg_def._zh_normal["仿徨"] == -5 and cfg_def._zh_normal["猜疑"] == -5, "cfg_defaults maps 魅惑/仿徨/猜疑 to -5")
+            check(cfg_def._zh_normal["切琢"] == -5 and cfg_def._zh_normal["琢春"] == -5, "cfg_defaults marks 切琢/琢春 as -5 refreshable traps")
+        end
 
         -- get_floor title OCR fast path
         local gf = require("shared.mirror.get_floor")
@@ -1624,8 +1776,61 @@ local function run_tests()
         check(#rburn_rec >= 1, "routes_data burn_glimpse_route fusion recipe active")
         local ov_zh_b, ov_en_b = stp._build_route_pack_overrides("burn_glimpse_route", 2)
         check(ov_zh_b ~= nil and (ov_zh_b["地狱鸡"] or 0) >= 2, "route pack overrides work for burn_glimpse_route F2")
-        local ov_zh_r, _ = stp._build_route_pack_overrides("hos_ryoshu_solo_normal_route", 1)
-        check(ov_zh_r ~= nil and ov_zh_r["地狱鸡"] == 3 and ov_zh_r["无慈悲"] == -5, "ryoshu route keeps slow penalties")
+        local ov_zh_r, ov_en_r = stp._build_route_pack_overrides("hos_ryoshu_solo_normal_route", 1)
+        check(ov_zh_r ~= nil and ov_zh_r["地狱鸡"] == 3 and ov_zh_r["无慈悲"] == -5 and ov_zh_r["宅邸"] == -3 and ov_en_r.dregs == -3, "ryoshu route keeps slow penalties and avoids manor/dregs")
+
+        do
+            -- Ensure _log_floor_time keeps complete F5 record over incomplete fallback
+            local mc = require("shared.mirror.core")
+            local fm = {
+                current_floor_start_time = 100,
+                current_floor_time_complete = true,
+                current_floor_pack = "某个世界",
+                current_floor_shop_s = 0,
+                floor_records = {},
+                floors_cleared = 0,
+            }
+            mc.Mirror._log_floor_time(fm, 450, 5)
+            check(fm.floor_records[5].total_s == 350 and fm.floor_records[5].complete == true, "_log_floor_time records complete F5")
+            fm.current_floor_start_time = 0
+            fm.current_floor_time_complete = false
+            mc.Mirror._log_floor_time(fm, 1996, 5)
+            check(fm.floor_records[5].total_s == 350 and fm.floor_records[5].complete == true, "_log_floor_time does not overwrite complete floor with incomplete fallback")
+
+            -- Telemetry phase breakdown & summary reset
+            local tm = setmetatable({
+                floor = 5,
+                floors_cleared = 5,
+                pass_coins = 30,
+                current_floor_pack = "遗忘",
+                current_floor_shop_s = 12.5,
+                current_floor_start_time = 100,
+                current_floor_time_complete = true,
+                battle_total_time = 600,
+                battle_count = 6,
+                battle_turns_total = 18,
+                find_road_total_time = 50,
+                event_total_time = 20,
+                event_times = 3,
+                shop_total_time = 30,
+                shop_count = 2,
+                main_loop_miss_count = 4,
+                _road_stats = { calls = 10, planned = 9, fallback = 1, bus_miss = 0, left_timeout = 0, reclicks = 1, wait_s = 14.2 },
+            }, { __index = mc.Mirror })
+            mc.Mirror._add_phase_time(tm, "prep", 18.0, 0)
+            mc.Mirror._add_phase_time(tm, "pack", 6.5, 1)
+            mc.Mirror._add_phase_time(tm, "form", 11.2, 1)
+            mc.Mirror._add_phase_time(tm, "load", 8.4, 2)
+            mc.Mirror._add_phase_time(tm, "gift", 9.0, 2)
+            mc.Mirror._add_phase_time(tm, "card", 3.3, 1)
+            mc.Mirror._add_phase_time(tm, "claim", 15.0, 1)
+            mc.Mirror._add_phase_time(tm, "r2m", 4.0, 1)
+            check(tm._phase_s.pack == 6.5 and tm._phase_n.gift == 2 and tm._floor_phase_s.form == 11.2 and tm._phase_s.load == 8.4 and tm._phase_n.load == 2, "telemetry _add_phase_time tracks run and floor buckets")
+            mc.Mirror._log_floor_time(tm, 400, 5)
+            mc.Mirror._log_run_summary(tm, "cleared", 800, 0)
+            mc.Mirror._reset_telemetry(tm)
+            check(next(tm._phase_s) == nil and tm.battle_turns_total == 0 and tm._road_stats.calls == 0 and tm.main_loop_miss_count == 0, "telemetry _reset_telemetry clears all counters")
+        end
 
         local shop_core = require("shared.mirror.in_shop.core")
         require("shared.mirror.in_shop.skill")
@@ -1646,10 +1851,21 @@ local function run_tests()
         check(t0 == "zero" and o0 == false and down0 == true and b0[3] == 0, "starlight_auto_tier zero downgrades solo")
         local t1, b1, o1, down1 = prep.resolve_starlight_tier(75, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
         check(t1 == "observe_only" and o1 == true and down1 == false and b1[3] == 0, "starlight_auto_tier observe_only")
-        local t2, b2, o2, _ = prep.resolve_starlight_tier(100, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        t1, b1, o1, down1 = prep.resolve_starlight_tier(98, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t1 == "observe_only" and o1 == true and down1 == false and b1[3] == 0, "starlight_auto_tier 98 keeps observe_only to avoid dropping below 70")
+        local t2, b2, o2, _ = prep.resolve_starlight_tier(150, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
         check(t2 == "sustainable" and o2 == true and b2[3] == 1 and b2[8] == 0, "starlight_auto_tier sustainable")
-        local t3, b3, o3, _ = prep.resolve_starlight_tier(150, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        local t3, b3, o3, _ = prep.resolve_starlight_tier(200, true, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
         check(t3 == "boosted" and o3 == true and b3[3] == 1 and b3[8] == 1, "starlight_auto_tier boosted unlocks slot 8")
+        t1, b1, o1, down1 = prep.resolve_starlight_tier(100, false, { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 })
+        check(t1 == "sustainable" and o1 == false and down1 == false and b1[3] == 1, "starlight_auto_tier non-observe keeps sustainable at 100")
+        check(prep.resolve_owned_starlight(nil, 65, true) == nil, "resolve_owned_starlight never falls back to avail when observe is enabled")
+        check(prep.resolve_owned_starlight(122, 65, true) == 122, "resolve_owned_starlight prefers owned over avail")
+        check(prep.resolve_owned_starlight(nil, 65, false) == 65, "resolve_owned_starlight allows avail fallback when observe is disabled")
+        do
+            local rc = require("shared.mirror.reward_card")
+            check(rc._CLAIM_RETRY_DELAY == 2.0, "reward_card claim retry delay tightened to 2.0s")
+        end
 
         -- Mandatory spiderweb acquisition & hard-gate tests
         test_spiderweb_gate(check, prep, obs_mod, function(fn) rpc_responder = fn end)
@@ -1813,6 +2029,244 @@ local function run_tests()
             local seen_score = cult.score_combo(cult.COMBOS[1], { morale = 80, combos_seen = { [cult.COMBOS[1].id] = true } }, "combo_collect")
             check(unseen_score > seen_score + 80, "cultivation combo_collect boosts unseen combo")
         end
+
+        -- Collection scan matching (owned identities / E.G.O)
+        do
+            local scan = require("shared.collection.scan")
+            scan._build_catalog()
+            local ids9 = {}
+            for _, it in ipairs(scan._catalog.identities) do
+                if it.sinner == 9 then
+                    ids9[#ids9 + 1] = {
+                        id = it.id,
+                        keys = { scan._normalize(it.title_zh), scan._normalize(it.name_en) },
+                    }
+                end
+            end
+            local t1 = scan._title_from_lines({ "lv:20lcb罪人" })
+            check(t1 == "lv20lcb罪人", "collection title normalizes merged level prefix")
+            local m1, s1 = scan._best_match(ids9, t1)
+            check(m1 ~= nil and m1.id == "10901" and s1 > 0.99, "collection matches LCB sinner base identity")
+
+            local m2 = scan._best_match(ids9, scan._title_from_lines({ "lvoglcb罪人" }))
+            check(m2 ~= nil and m2.id == "10901", "collection matches OCR-garbled level prefix")
+
+            local ids1 = {}
+            for _, it in ipairs(scan._catalog.identities) do
+                if it.sinner == 1 then
+                    ids1[#ids1 + 1] = {
+                        id = it.id,
+                        keys = { scan._normalize(it.title_zh), scan._normalize(it.name_en) },
+                    }
+                end
+            end
+            local m3 = scan._best_match(ids1, scan._title_from_lines({ "LV 60", "蜘蛛巢", "食指父辈" }))
+            check(m3 ~= nil and m3.id == "10115", "collection matches multi-line identity title")
+
+            local m4 = scan._best_match(ids1, scan._title_from_lines({ "Lv 01", "N公司E.G.O", "凶弹" }))
+            check(m4 ~= nil and m4.id == "10113", "collection matches identity with E.G.O tag")
+
+            local m5 = scan._best_match(ids1, scan._title_from_lines({ "Lv 50", "脑叶公司E.G.O::", "庄严哀悼" }))
+            check(m5 ~= nil and m5.id == "10110", "collection matches identity with E.G.O:: title")
+
+            local egos1 = {}
+            for _, it in ipairs(scan._catalog.egos) do
+                if it.sinner == 1 then
+                    egos1[#egos1 + 1] = {
+                        id = it.id,
+                        keys = { scan._normalize(it.name_zh), scan._normalize(it.name_en) },
+                    }
+                end
+            end
+            local m6 = scan._best_match(egos1, scan._title_from_lines({ "Lv 01", "乌刀" }))
+            check(m6 ~= nil and m6.id == "20101", "collection fuzzy matches truncated E.G.O name")
+        end
+    end
+
+    -- mirror_dungeon rotation_teams multi-strategy builder
+    do
+        local team_config = require("shared.mirror.team_config")
+        local saved_teams = cfg.teams
+        local saved_q = cfg.teams_active_queue
+        local saved_cnt = cfg.set_mirror_count
+        local saved_sel = cfg.teams_be_select
+        local saved_ord = cfg.teams_order
+        local saved_num = cfg.teams_be_select_num
+        local ok_rot, err_rot = pcall(function()
+            local used_rotation = team_config.apply_mirror_opts(cfg, nil, {
+                set_mirror_count = 4,
+                rotation_teams = {
+                    {
+                        team_number = 1,
+                        team_system = 4,
+                        strategy_id = "ryoshu_pseudo_solo",
+                        route_id = "hos_ryoshu_solo_normal_route",
+                        defense_for_solo = true,
+                        observe_ego_gift = true,
+                        observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+                        ignore_shop = { 1, 1, 1, 1, 1 },
+                        use_starlight = true,
+                        starlight_auto_tier = true,
+                        team_code = "CODE_A",
+                    },
+                    {
+                        team_number = 1,
+                        team_system = 4,
+                        strategy_id = "standard_winrate",
+                        route_id = "spiderweb_family_normal_farm_route",
+                        defense_for_solo = false,
+                        observe_ego_gift = false,
+                        observe_ego_gift_selected = {},
+                        ignore_shop = { 0, 0, 0, 1, 1 },
+                        use_starlight = false,
+                        starlight_auto_tier = false,
+                        shop_strategy = 2,
+                        only_system_fuse = true,
+                        skill_replacement = true,
+                        skill_replacement_mode = 3,
+                        team_code = "CODE_B",
+                    },
+                },
+            })
+            check(used_rotation == true, "rotation_teams activates rotation mode")
+            check(cfg.set_mirror_count == 4, "rotation sets mirror count")
+            check(#cfg.teams_active_queue == 2 and cfg.teams_active_queue[1] == 1 and cfg.teams_active_queue[2] == 2, "rotation assigns unique queue slots 1,2")
+            check(cfg.teams["1"].team_number == 1 and cfg.teams["2"].team_number == 1, "rotation keeps shared game slot #1 for team_code")
+            check(cfg.teams["1"].strategy_id == "ryoshu_pseudo_solo" and cfg.teams["1"].defense_for_solo == true, "rotation slot1 solo strategy")
+            check(cfg.teams["2"].strategy_id == "standard_winrate" and cfg.teams["2"].defense_for_solo == false, "rotation slot2 standard winrate")
+            check(cfg.teams["1"].observe_ego_gift == true and cfg.teams["2"].observe_ego_gift == false, "rotation observe flags isolated")
+            check(cfg.teams["1"].team_code == "CODE_A" and cfg.teams["2"].team_code == "CODE_B", "rotation team codes isolated")
+            check(cfg.teams["1"].ignore_shop[1] == 1 and cfg.teams["2"].ignore_shop[1] == 0, "rotation shop flags isolated")
+            check(cfg.teams["2"].shop_strategy == 2 and cfg.teams["2"].skill_replacement == true, "rotation slot2 shop/skill settings")
+            cfg.rotate_team_queue()
+            check(cfg.teams_active_queue[1] == 2 and cfg.teams_active_queue[2] == 1, "rotation queue advances 1->2")
+            cfg.rotate_team_queue()
+            check(cfg.teams_active_queue[1] == 1 and cfg.teams_active_queue[2] == 2, "rotation queue wraps 2->1")
+        end)
+        cfg.teams = saved_teams
+        cfg.teams_active_queue = saved_q
+        cfg.set_mirror_count = saved_cnt
+        cfg.teams_be_select = saved_sel
+        cfg.teams_order = saved_ord
+        cfg.teams_be_select_num = saved_num
+        if not ok_rot then error(err_rot, 0) end
+    end
+
+    -- Run #41 log fixes: road not_on_map skip/retry & shop skill compact OCR fallback
+    do
+        local road_mod = require("shared.mirror.road")
+        local Auto_r = require("shared.runtime.limbus_auto").Auto
+        local saved_resp = rpc_responder
+        local saved_find = Auto_r.find_element
+        local saved_take = Auto_r.take_screenshot
+        local saved_sleep = Auto_r.sleep
+        local saved_blank = Auto_r.mouse_to_blank
+        local saved_lang = Auto_r.find_language_text
+        local saved_txt = Auto_r.get_text_from_screenshot
+        local saved_click = Auto_r.mouse_click
+        local ok_r41, err_r41 = pcall(function()
+            local legend_seq = { false, false, false }
+            local legend_idx = 0
+            local entered_fb = false
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_to_blank = function() end
+            Auto_r.find_element = function(path)
+                if path == "mirror/road_in_mir/legend_assets.png" then
+                    legend_idx = legend_idx + 1
+                    return legend_seq[legend_idx] or false
+                end
+                if path == "mirror/mybus_default_distance.png" then
+                    entered_fb = true
+                end
+                return nil
+            end
+            local fake_mirror = {
+                mirror_map = {
+                    floor_map = {},
+                    peek_next_step = function() return nil end,
+                    consume_next_step = function() end,
+                },
+                _road_stats = { calls = 0, planned = 0, fallback = 0, bus_miss = 0, left_timeout = 0, reclicks = 0, wait_s = 0 },
+            }
+            local res_skip = road_mod.search_road(fake_mirror)
+            check(res_skip == false and not entered_fb, "road skips fb_default when still not on map")
+            check(fake_mirror._last_road_stat.src == "not_on_map" and fake_mirror._road_stats.fallback == 0, "road records not_on_map without counting fallback")
+
+            -- Now simulate legend becoming visible on retry 1 and planning succeeding
+            legend_seq = { false, true, false }
+            legend_idx = 0
+            local peeks = 0
+            local entered_dir = nil
+            fake_mirror.mirror_map.peek_next_step = function()
+                peeks = peeks + 1
+                return peeks >= 2 and "M" or nil
+            end
+            fake_mirror.mirror_map.enter_next_node = function(_, dir)
+                entered_dir = dir
+                return true, "node"
+            end
+            local res_retry = road_mod.search_road(fake_mirror)
+            check(res_retry == true and entered_dir == "M" and fake_mirror._last_road_stat.src == "node_retry", "road retries planning once map fades in")
+
+            -- Shop skill replacement: compact whitespace fallback matches "良 秀"
+            local shop_core = require("shared.mirror.in_shop.core")
+            require("shared.mirror.in_shop.skill")
+            local clicked = 0
+            local replaced = 0
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/skill_replacement_assets.png" then return { 1000, 500 } end
+                return nil
+            end
+            Auto_r.find_language_text = function() return false end
+            Auto_r.get_text_from_screenshot = function() return { "良 秀" } end
+            Auto_r.mouse_click = function() clicked = clicked + 1 end
+            local sh = shop_core.Shop.new({
+                team_system = 4,
+                shop_strategy = 2,
+                sinner_order = { 2, 8, 4, 1, 0, 5, 7, 9, 3, 10, 6, 0 },
+                skill_replacement = true,
+                skill_replacement_select = 0,
+                skill_replacement_mode = 3,
+            })
+            sh._replace_selected_skill = function() replaced = replaced + 1 end
+            sh:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+            check(clicked == 1 and replaced == 1, "shop skill replacement matches whitespace-split OCR name")
+
+            -- Reward gift_pick post-select wait clicks confirm popup then exits cleanly
+            local rw = require("shared.mirror.reward")
+            local confirm_hits = 0
+            local confirm_shown = 1
+            local saved_click_el = Auto_r.click_element
+            local saved_now = Auto_r.now_s
+            local fake_now = 100.0
+            Auto_r.now_s = function()
+                fake_now = fake_now + 0.1
+                return fake_now
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/road_in_mir/ego_gift_get_confirm_assets.png" and confirm_shown > 0 then
+                    confirm_shown = confirm_shown - 1
+                    confirm_hits = confirm_hits + 1
+                    return true
+                end
+                return false
+            end
+            Auto_r.find_element = function() return nil end
+            local w_ok = rw._wait_after_gift_select()
+            check(w_ok == true and confirm_hits == 1, "reward _wait_after_gift_select dismisses confirm popup and exits")
+            Auto_r.click_element = saved_click_el
+            Auto_r.now_s = saved_now
+        end)
+        rpc_responder = saved_resp
+        Auto_r.find_element = saved_find
+        Auto_r.take_screenshot = saved_take
+        Auto_r.sleep = saved_sleep
+        Auto_r.mouse_to_blank = saved_blank
+        Auto_r.find_language_text = saved_lang
+        Auto_r.get_text_from_screenshot = saved_txt
+        Auto_r.mouse_click = saved_click
+        if not ok_r41 then error(err_r41, 0) end
     end
 
     return failed

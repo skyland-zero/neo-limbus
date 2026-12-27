@@ -123,6 +123,13 @@ export interface TeamsPayload {
   dailyTeams?: DailyTeamMapping;
 }
 
+export interface CollectionPayload {
+  version?: number;
+  updatedAtMs?: number;
+  identities: string[];
+  egos: string[];
+}
+
 export interface TeamCodeInspectResponse {
   loadouts: SinnerLoadout[];
   deployedCount: number;
@@ -148,6 +155,23 @@ export function saveTeams(
   token?: string,
 ): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>("PUT", baseUrl, "/api/teams", payload, token);
+}
+
+/** Fetch identified owned identities / E.G.O (GET /api/collection). */
+export function fetchCollection(
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<CollectionPayload> {
+  return requestJson<CollectionPayload>("GET", baseUrl, "/api/collection", undefined, token);
+}
+
+/** Replace identified owned identities / E.G.O (PUT /api/collection). */
+export function saveCollection(
+  payload: CollectionPayload,
+  baseUrl: string = DEFAULT_BASE_URL,
+  token?: string,
+): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("PUT", baseUrl, "/api/collection", payload, token);
 }
 
 /** Fetch built-in team presets & routes from backend (GET /api/teams/presets). */

@@ -22,21 +22,44 @@ local function call_back_init_menu()
     return back_init_menu_mod.back_init_menu()
 end
 
+local function resolve_owned_starlight(owned, avail, observe_enabled)
+    local o = tonumber(owned)
+    if o ~= nil and o >= 0 then
+        return o
+    end
+    -- 观测启用时，「可用」字段可能显示扣除观测后的余额(如拥有=122但可用=65)，
+    -- 若拥有星光OCR失败直接回退到可用星光会误降档为 zero。
+    if observe_enabled then
+        return nil
+    end
+    local a = tonumber(avail)
+    if a ~= nil and a >= 0 then
+        return a
+    end
+    return nil
+end
+
 local function resolve_starlight_tier(available, observe_enabled, base_bonus)
     local avail = tonumber(available)
     if avail == nil or avail < 0 then
         return "unknown", base_bonus, observe_enabled, false
     end
     local zero_bonus = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
-    if observe_enabled and avail < 70 then
-        return "zero", zero_bonus, false, true
-    end
-    if observe_enabled and avail < 90 then
-        return "observe_only", zero_bonus, true, false
+    if observe_enabled then
+        if avail < 70 then
+            return "zero", zero_bonus, false, true
+        end
+        -- 观测(蜘蛛巢)固定消耗70星芒，开局恩惠再消耗20；单局结算仅返还约23–36星芒。
+        -- 低于150时若仍点20星芒恩惠，下局会跌破70而被迫zero慢跑(无观测/无伪单通)，
+        -- 因此70–149保持observe_only：保留观测+伪单通，只省掉开局恩惠。
+        if avail < 150 then
+            return "observe_only", zero_bonus, true, false
+        end
     end
     local bonus = {}
     for i = 1, 10 do bonus[i] = (type(base_bonus) == "table" and tonumber(base_bonus[i])) or 0 end
-    if avail >= 130 then
+    local boosted_threshold = observe_enabled and 200 or 130
+    if avail >= boosted_threshold then
         if bonus[8] == 0 then bonus[8] = 1 end
         return "boosted", bonus, observe_enabled, false
     end
@@ -107,10 +130,13 @@ local function enter_mir_with_star(self)
     local auto_tier = util.is_enabled(self.starlight_auto_tier)
     if not self.starlight_configured then
         local owned_start, avail_start = read_starlight_pair()
-        if owned_start == nil then
-            Auto.sleep(0.35)
+        for _ = 1, 4 do
+            if owned_start ~= nil then break end
+            Auto.sleep(0.4)
             Auto.take_screenshot()
-            owned_start, avail_start = read_starlight_pair()
+            local next_owned, next_avail = read_starlight_pair()
+            if next_owned ~= nil then owned_start = next_owned end
+            if next_avail ~= nil then avail_start = next_avail end
         end
         if avail_start == nil then
             avail_start = read_current_starlight(coins)
@@ -120,9 +146,17 @@ local function enter_mir_with_star(self)
             tostring(owned_start), tostring(avail_start), tostring(self.require_spiderweb), tostring(auto_tier)
         ))
         if auto_tier then
-            local avail = owned_start or avail_start
+            local observe_enabled = util.is_enabled(self.observe_ego_gift)
+            local avail = resolve_owned_starlight(owned_start, avail_start, observe_enabled)
+            if avail == nil and observe_enabled then
+                log.warning(string.format(
+                    "[starlight_auto_tier] 拥有星光OCR连续5次失败(可用=%s)，保留原策略不误降为 zero",
+                    tostring(avail_start)
+                ))
+                save_full_debug("starlight_owned_ocr_miss")
+            end
             local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
-                avail, util.is_enabled(self.observe_ego_gift), self.opening_bonus
+                avail, observe_enabled, self.opening_bonus
             )
             if tier ~= "unknown" then
                 self.opening_bonus = next_bonus
@@ -147,8 +181,9 @@ local function enter_mir_with_star(self)
                             self.shop.do_not_enhance = false
                             self.shop.fuse_switch = true
                             self.shop.allow_starlight_fuse = false
-                            if (tonumber(self.shop.max_normal_refresh) or 0) < 1 then
-                                self.shop.max_normal_refresh = 1
+                            -- buy.lua 已限制经费≥200才刷新，提高上限至3避免高经费(如1377)只刷1次烂在手里。
+                            if (tonumber(self.shop.max_normal_refresh) or 0) < 3 then
+                                self.shop.max_normal_refresh = 3
                             end
                             enabled_recovery_shops = true
                         end
@@ -157,6 +192,11 @@ local function enter_mir_with_star(self)
                         "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：不观测、不守备、不点恩惠，直接全员胜率P+Enter%s",
                         tostring(avail),
                         enabled_recovery_shops and "，并开启1–3F商店(不烧星光)" or ""
+                    ))
+                elseif tier == "observe_only" then
+                    log.info(string.format(
+                        "[starlight_auto_tier] 星光=%s(70–149)，档位=observe_only：保留观测+伪单通，不点20星芒开局恩惠以维持下局≥70",
+                        tostring(avail)
                     ))
                 else
                     log.info(string.format(
@@ -190,6 +230,10 @@ local function enter_mir_with_star(self)
 
     local loop_count = 30
     local bonus_applied = false
+    -- @debug-begin
+    local _dbg_star_t0 = Auto.wall_s()
+    local _dbg_bonus_mode = "none"
+    -- @debug-end
     Auto.set_model("clam")
 
     local function step()
@@ -237,14 +281,23 @@ local function enter_mir_with_star(self)
             if level_count == bonus_num then
                 Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
                 bonus_applied = true
+                -- @debug-begin
+                _dbg_bonus_mode = "all_lv1"
+                -- @debug-end
             elseif level_plus_count == bonus_num then
                 Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
                 Auto.click_element("mirror/road_to_mir/dreaming_star/level_one_bonus_assets.png")
                 bonus_applied = true
+                -- @debug-begin
+                _dbg_bonus_mode = "all_lv2"
+                -- @debug-end
             elseif level_plusplus_count == bonus_num then
                 Auto.click_element("mirror/road_to_mir/select_all_stars_assets.png")
                 Auto.click_element("mirror/road_to_mir/dreaming_star/level_two_bonus_assets.png")
                 bonus_applied = true
+                -- @debug-begin
+                _dbg_bonus_mode = "all_lv3"
+                -- @debug-end
             else
                 for i = 1, bonus_num do
                     local v = opening_bonus[i]
@@ -258,6 +311,9 @@ local function enter_mir_with_star(self)
                     end
                 end
                 bonus_applied = true
+                -- @debug-begin
+                _dbg_bonus_mode = "per_slot"
+                -- @debug-end
             end
         end
 
@@ -315,6 +371,12 @@ local function enter_mir_with_star(self)
             break
         end
     end
+    -- @debug-begin
+    log.debug(string.format(
+        "[starlight:dbg] enter_done bonus_mode=%s loops_used=%d dt=%.2fs",
+        _dbg_bonus_mode, 30 - loop_count, Auto.wall_s() - _dbg_star_t0
+    ))
+    -- @debug-end
 end
 M.enter_mir_with_star = enter_mir_with_star
 M.resolve_starlight_tier = resolve_starlight_tier
@@ -504,6 +566,12 @@ local function select_init_ego_gift(self)
             break
         end
     end
+    -- @debug-begin
+    log.debug(string.format(
+        "[init_gift:dbg] done system=%s scroll=%s loops_used=%d",
+        tostring(select_system), tostring(scroll), 30 - loop_count
+    ))
+    -- @debug-end
 end
 M.select_init_ego_gift = select_init_ego_gift
 
@@ -568,6 +636,7 @@ local function select_mirror_team(self)
 
     Auto.sleep(3)
 end
+M.resolve_owned_starlight = resolve_owned_starlight
 M.select_mirror_team = select_mirror_team
 
 return M

@@ -1,19 +1,27 @@
-import { createMotion, effect, Scroll, signal, Text, View, windowSize, type JSX, type ViewRef } from "nsh";
+import { createMotion, effect, Scroll, signal, Text, View, windowSize, type JSX, type NativeComponentRef, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { CATALOG_EGOS, CATALOG_IDENTITIES } from "../../catalog";
 import {
-  activePage,
   afterCompletionOpen,
   afterCompletionSummary,
-  compactTab,
+  bindPreviewRef,
+  childStage,
   cycleShowcaseFavorite,
   dailyStats,
+  dataMode,
+  deviceTargetMode,
   formatElapsed,
   limbusHomePanelCollapsed,
   logs,
   mirrorHistory,
+  onAgentLog,
+  onNativeUiMode,
+  onPreviewCreds,
+  onPreviewState,
+  onPreviewView,
   openViewer,
   orderedRotationTeams,
+  previewPaused,
   queueEnabled,
   resolvedShowcase,
   runMetrics,
@@ -39,6 +47,7 @@ import {
   LIMBUS_DIM_OVERLAY,
   resolveCurrentSeason,
 } from "../../themes/limbus";
+import { PreviewNative } from "../MonitorPane";
 import { ActionButton, MiniSwitch } from "../ui";
 import { ClockWatermark, HazardStripe } from "./LimbusFrame";
 
@@ -49,6 +58,49 @@ const MINI_PHASES = [
   { key: "findRoadSeconds" as const, bar: "bg-chart-4" },
   { key: "otherSeconds" as const, bar: "bg-chart-5" },
 ];
+
+const AMBIENT_MOTES = [
+  { left: "14%", bottom: "18%", size: 3, color: "rgba(244, 214, 152, 0.85)", glow: "rgba(244, 214, 152, 0.55)", duration: 9200, delay: 0, rise: -155, drift: 18, peak: 0.44 },
+  { left: "28%", bottom: "10%", size: 2, color: "rgba(218, 92, 84, 0.82)", glow: "rgba(201, 56, 50, 0.50)", duration: 11400, delay: 1800, rise: -185, drift: -16, peak: 0.38 },
+  { left: "44%", bottom: "22%", size: 3, color: "rgba(246, 224, 178, 0.80)", glow: "rgba(244, 214, 152, 0.45)", duration: 10200, delay: 3600, rise: -140, drift: 14, peak: 0.36 },
+  { left: "58%", bottom: "14%", size: 2, color: "rgba(244, 214, 152, 0.78)", glow: "rgba(244, 214, 152, 0.42)", duration: 12600, delay: 900, rise: -170, drift: -12, peak: 0.34 },
+  { left: "72%", bottom: "26%", size: 2.5, color: "rgba(220, 108, 98, 0.76)", glow: "rgba(201, 56, 50, 0.42)", duration: 10800, delay: 5200, rise: -130, drift: 10, peak: 0.32 },
+] as const;
+
+function AmbientMote(props: (typeof AMBIENT_MOTES)[number]) {
+  const motion = createMotion({
+    initial: { opacity: 0, translateY: 0, translateX: 0 },
+  });
+  effect(() => {
+    void motion.play({
+      keyframes: {
+        opacity: [0, props.peak, props.peak * 0.7, 0],
+        translateY: [0, props.rise],
+        translateX: [0, props.drift],
+      },
+      duration: props.duration,
+      delay: props.delay,
+      easing: "easeInOut",
+      iterations: "infinite",
+      frameRate: 24,
+    });
+  });
+  return (
+    <View
+      class="absolute rounded-full"
+      style={{
+        left: props.left,
+        bottom: props.bottom,
+        width: props.size,
+        height: props.size,
+        backgroundColor: props.color,
+        boxShadow: `0 0 8px ${props.glow}`,
+        pointerEvents: "none",
+        ...motion.style,
+      }}
+    />
+  );
+}
 
 function LimbusEnter(props: {
   preset: "fadeIn" | "fadeInDown" | "fadeInRight";
@@ -81,8 +133,20 @@ function stripLogPrefix(message: string, taskName: string): string {
 
 function RunningStatusPill() {
   let rowRef: ViewRef | null = null;
+  let mountedPreviewNode: NativeComponentRef | null = null;
   const st = () => taskStatus();
   const rs = () => runningSummary();
+  const isConnected = () => childStage() === "connected";
+  const useNativePreview = () => dataMode() === "real" && deviceTargetMode() === "pc";
+  const previewFallbackText = () => {
+    if (dataMode() === "mock") return "Mock 预览";
+    if (deviceTargetMode() !== "pc") return "实时预览";
+    if (previewPaused()) return "已暂停";
+    if (childStage() === "connecting" || childStage() === "starting" || childStage() === "logging_in") {
+      return "连接中";
+    }
+    return "无画面";
+  };
   const badgeText = () => {
     if (rs().isMirror) return rs().compactMetric;
     if (rs().isCounting) return rs().metricValue;
@@ -120,17 +184,14 @@ function RunningStatusPill() {
   });
 
   return (
-    <LimbusEnter preset="fadeInDown" duration={160} class="w-full max-w-[390px]">
+    <LimbusEnter preset="fadeInDown" duration={160} class="w-full max-w-[388px]">
       <Button
         testID="home-running-status-pill"
-        accessibilityLabel="查看运行中任务监控"
+        accessibilityLabel="查看实时预览与任务日志"
         onPress={() => {
-          const runningId = st().taskId;
-          if (runningId) selectTask(runningId, true);
-          else activePage.set("task");
-          compactTab.set("monitor");
+          selectTask("preview");
         }}
-        class="w-full px-2 py-1 rounded-[2px] bg-[#2E2621]/78 hover:bg-[#42362F]/86 flex-row items-center gap-1.5 overflow-hidden transition-colors duration-150 ease-out active:scale-[0.98]"
+        class="w-full pl-1.5 pr-2.5 py-1.5 rounded-[2px] bg-[#2E2621]/82 hover:bg-[#42362F]/88 flex-row items-center gap-2.5 overflow-hidden transition-colors duration-150 ease-out active:scale-[0.98]"
         style={{
           backdropFilter: "blur(20px) saturate(1.18)",
           backgroundImage:
@@ -140,54 +201,86 @@ function RunningStatusPill() {
         }}
       >
         <View
-          ref={(node) => {
-            rowRef = node;
-          }}
-          class="flex-1 min-w-0 flex-row items-center gap-1.5 overflow-hidden"
+          testID="home-running-preview-thumb"
+          class="w-[112px] h-[63px] shrink-0 rounded-[2px] overflow-hidden bg-[#120F0D] border border-[#E8E2D8]/16 relative"
         >
-          <View class="size-1.5 rounded-full bg-[#67A86A] shrink-0" />
-          <View style={taskMotion.style} class="flex-row items-center gap-1.5 shrink-0">
-            <Text
-              class="text-[11px] leading-[14px] font-medium text-[#F0EAE1] shrink-0"
-              style={{ numberOfLines: 1 }}
+          <If when={useNativePreview()}>
+            <PreviewNative
+              ref={(node) => {
+                if (node) mountedPreviewNode = node;
+                bindPreviewRef(node, node ? undefined : mountedPreviewNode);
+                if (!node) mountedPreviewNode = null;
+              }}
+              previewActive={!previewPaused()}
+              onState={onPreviewState}
+              onView={onPreviewView}
+              onCreds={onPreviewCreds}
+              onAgentLog={onAgentLog}
+              onUiMode={onNativeUiMode}
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+            />
+          </If>
+          <If when={!useNativePreview() || !isConnected() || previewPaused()}>
+            <View
+              class="absolute inset-0 items-center justify-center bg-[#1A1512]/82"
+              style={{ pointerEvents: "none" }}
             >
-              {st().taskName || "任务执行中"}
-            </Text>
-            <If when={rs().isQueue}>
-              <Text
-                class="text-[11px] leading-[14px] font-medium text-[#DDA6A2] shrink-0"
-                style={{ fontVariant: ["tabular-nums"] }}
-              >
-                {rs().queueLabel}
+              <Text class="text-[10px] leading-[12px] text-[#C7BCB0]">
+                {previewFallbackText()}
               </Text>
-            </If>
-            <If when={Boolean(badgeText())}>
-              <Text
-                class="text-[11px] leading-[14px] font-medium text-[#8AC28C] shrink-0"
-                style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}
-              >
-                {badgeText()}
-              </Text>
-            </If>
-          </View>
-          <Text
-            class="text-[11px] leading-[14px] text-[#C7BCB0] shrink-0"
-            style={{ fontVariant: ["tabular-nums"] }}
+            </View>
+          </If>
+        </View>
+
+        <View class="flex-1 min-w-0 h-[63px] flex-col justify-start gap-1 overflow-hidden">
+          <View
+            ref={(node) => {
+              rowRef = node;
+            }}
+            class="w-full min-w-0 shrink-0 flex-row items-center gap-1.5 overflow-hidden"
           >
-            {formatElapsed(runMetrics().elapsedSec)}
-          </Text>
-          <View class="w-px h-2.5 bg-[#E8E2D8]/16 shrink-0" />
-          <View class="flex-1 min-w-0 overflow-hidden">
-            <View style={tickerMotion.style} class="min-w-0">
+            <View class="size-1.5 rounded-full bg-[#67A86A] shrink-0" />
+            <View style={taskMotion.style} class="flex-1 min-w-0 flex-row items-center gap-1.5 overflow-hidden">
+              <Text
+                class="text-[11px] leading-[14px] font-medium text-[#F0EAE1] shrink-0"
+                style={{ numberOfLines: 1 }}
+              >
+                {st().taskName || "任务执行中"}
+              </Text>
+              <If when={rs().isQueue}>
+                <Text
+                  class="text-[11px] leading-[14px] font-medium text-[#DDA6A2] shrink-0"
+                  style={{ fontVariant: ["tabular-nums"] }}
+                >
+                  {rs().queueLabel}
+                </Text>
+              </If>
+              <If when={Boolean(badgeText())}>
+                <Text
+                  class="text-[11px] leading-[14px] font-medium text-[#8AC28C] shrink-0"
+                  style={{ fontVariant: ["tabular-nums"], numberOfLines: 1 }}
+                >
+                  {badgeText()}
+                </Text>
+              </If>
+            </View>
+            <Text
+              class="text-[11px] leading-[14px] text-[#C7BCB0] shrink-0"
+              style={{ fontVariant: ["tabular-nums"] }}
+            >
+              {formatElapsed(runMetrics().elapsedSec)}
+            </Text>
+          </View>
+          <View class="flex-1 min-h-0 w-full min-w-0 overflow-hidden pl-3">
+            <View style={tickerMotion.style} class="w-full min-w-0">
               <Text
                 class="text-[11px] leading-[14px] text-[#D8CEC2]"
-                style={{ numberOfLines: 1 }}
+                style={{ numberOfLines: 3 }}
               >
                 {tickerText()}
               </Text>
             </View>
           </View>
-          <Text class="text-[11px] leading-[14px] text-[#DDA6A2] shrink-0">›</Text>
         </View>
       </Button>
     </LimbusEnter>
@@ -197,7 +290,7 @@ function RunningStatusPill() {
 export function LimbusHome() {
   const width = () => windowSize().width || 740;
   const isWide = () => width() >= 960;
-  const seasonDetailOpen = signal(true);
+  const seasonDetailOpen = signal(false);
   const seasonInfo = resolveCurrentSeason(CATALOG_IDENTITIES, CATALOG_EGOS);
 
   const queueTasks = () => tasks.filter((t) => t.queueable);
@@ -222,6 +315,16 @@ export function LimbusHome() {
 
   const sc = () => resolvedShowcase();
   const rs = () => runningSummary();
+  const clockMotion = createMotion();
+  effect(() => {
+    void clockMotion.play({
+      keyframes: { rotate: [0, 360] },
+      duration: 120000,
+      easing: "linear",
+      iterations: "infinite",
+      frameRate: 24,
+    });
+  });
 
   return (
     <View testID="limbus-home" class="flex-1 min-h-0 relative overflow-hidden bg-transparent">
@@ -243,8 +346,18 @@ export function LimbusHome() {
         />
       </View>
 
-      {/* Layer 3: Very faint clock watermark */}
-      <ClockWatermark class="absolute top-2 left-2 w-[132px] h-[132px] opacity-20" />
+      {/* Layer 3: Subtle drifting ambient motes & slowly turning clock watermark */}
+      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+        <Each of={AMBIENT_MOTES} key={(m) => `${m.left}-${m.delay}`}>
+          {(m) => <AmbientMote {...m()} />}
+        </Each>
+      </View>
+      <View
+        class="absolute top-2 left-2 w-[132px] h-[132px]"
+        style={{ pointerEvents: "none", ...clockMotion.style }}
+      >
+        <ClockWatermark class="w-full h-full opacity-20" />
+      </View>
 
       {/* Foreground interactive stage */}
       <View class="flex-1 min-h-0 flex-row items-stretch justify-between">

@@ -141,13 +141,46 @@ function Shop:id_skill_replacement(image_path)
                 sinner_zh[#sinner_zh + 1] = K.all_sinners_name_zh[idx]
             end
         end
-        if Auto.find_language_text(sinner_zh, sinner_en, bbox) then
+        local hit = Auto.find_language_text(sinner_zh, sinner_en, bbox)
+        local raw_text = ""
+        if not hit and type(Auto.get_text_from_screenshot) == "function" then
+            local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, bbox, { only_text = true })
+            if not ok_r then
+                if util.is_cancel(raw_items) then error(raw_items, 0) end
+            elseif type(raw_items) == "table" then
+                raw_text = table.concat(raw_items.txts or raw_items, " ")
+            elseif type(raw_items) == "string" then
+                raw_text = raw_items
+            end
+            local compact = string.lower((string.gsub(raw_text, "%s+", "")))
+            if compact ~= "" then
+                for _, name in ipairs(sinner_zh) do
+                    if name ~= "" and string.find(compact, string.lower(name), 1, true) then
+                        hit = true
+                        break
+                    end
+                end
+                if not hit then
+                    for _, name in ipairs(sinner_en) do
+                        if name ~= "" and string.find(compact, string.lower(name), 1, true) then
+                            hit = true
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        if hit then
             log.info(string.format("[shop:skill] 命中目标罪人替换槽位 (%s)，执行替换", table.concat(sinner_zh, "/")))
             Auto.mouse_click({ module_position[1], module_position[2] - 100 * my_scale })
             Auto.sleep(0.2)
             self:_replace_selected_skill()
         else
-            log.info(string.format("[shop:skill] 槽位罪人不在目标列表中 (期望=%s)", table.concat(sinner_zh, "/")))
+            log.info(string.format(
+                "[shop:skill] 槽位罪人不在目标列表中 (期望=%s raw='%s' bbox=[%.0f,%.0f,%.0f,%.0f])",
+                table.concat(sinner_zh, "/"), string.sub(raw_text, 1, 48),
+                bbox[1], bbox[2], bbox[3], bbox[4]
+            ))
         end
     else
         log.info("[shop:skill] 未识别到技能替换入口: " .. tostring(image_path))

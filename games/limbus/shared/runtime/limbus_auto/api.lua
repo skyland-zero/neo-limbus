@@ -1133,6 +1133,17 @@ function Auto.stat_progress(tbl)
     return ok and type(v) == "table" and v.ok == true
 end
 
+function Auto.collection_save(identities, egos, replace)
+    local payload = {
+        identities = type(identities) == "table" and identities or {},
+        egos = type(egos) == "table" and egos or {},
+        replace = replace == true,
+    }
+    local ok, v = pcall(call, "collection_save", payload)
+    if ok and type(v) == "table" then return v end
+    return { ok = false, error = ok and "invalid_response" or tostring(v) }
+end
+
 M.auto = Auto
 M.find_element = Auto.find_element
 M.click_element = Auto.click_element

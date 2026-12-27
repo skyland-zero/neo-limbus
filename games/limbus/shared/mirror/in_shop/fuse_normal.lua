@@ -112,13 +112,25 @@ function Shop:fuse_useless_gifts()
         end
         -- 对饰品位置列表进行排序、去重处理
         local my_list = processing_coordinates(gift_list)
+        -- @debug-begin
+        log.debug(string.format(
+            "[shop:fuse_norm:dbg] raw=%d unique=%d aggressive=%s first_line_y=%s",
+            #gift_list, #my_list, tostring(self.fuse_aggressive_switch), tostring(self.the_first_line_position)
+        ))
+        -- @debug-end
 
         if is_enabled(self.second_system) and is_enabled(self.second_system_action[1]) then
             local protect_gift = Auto.find_element(
                 "mirror/shop/level_IV_gifts/" .. self.second_system_select .. "_level_IV.png"
             )
             if protect_gift then
+                -- @debug-begin
+                local _dbg_before = #my_list
+                -- @debug-end
                 my_list = protect_coordinates(my_list, protect_gift)
+                -- @debug-begin
+                log.debug(string.format("[shop:fuse_norm:dbg] protected_second_IV removed=%d", _dbg_before - #my_list))
+                -- @debug-end
             end
         end
 
@@ -135,6 +147,7 @@ function Shop:fuse_useless_gifts()
                 if gift_position == nil then
                     log.debug("饰品舍弃列表已经没有第" .. tostring(sequence) .. "项了")
                 else
+                    log.debug(string.format("[shop:fuse_norm:dbg] select #%d=(%.0f,%.0f)", sequence, gift_position[1], gift_position[2]))
                     Auto.mouse_click({ gift_position[1], gift_position[2] })
                     Auto.sleep(0.18)
                 end

@@ -53,8 +53,47 @@ local function _search_road_impl(self)
     local routed = false
     local routed_dir = nil
     local routed_src = nil
+    local road_info = {
+        res = "miss",
+        src = "none",
+        dir = "-",
+        wait_s = 0,
+        left_map = false,
+        reclicks = 0,
+        bus_miss = false,
+        fallback = false,
+        q_left = nil,
+    }
+    local function finish_road_info(ok_val)
+        if type(self.mirror_map) == "table" and type(self.mirror_map.floor_map) == "table" then
+            road_info.q_left = #self.mirror_map.floor_map
+        end
+        self._last_road_stat = road_info
+        local rs = self._road_stats
+        if type(rs) ~= "table" then
+            rs = { calls = 0, planned = 0, fallback = 0, bus_miss = 0, left_timeout = 0, reclicks = 0, wait_s = 0 }
+            self._road_stats = rs
+        end
+        rs.calls = (tonumber(rs.calls) or 0) + 1
+        if road_info.fallback then
+            rs.fallback = (tonumber(rs.fallback) or 0) + 1
+        elseif ok_val then
+            rs.planned = (tonumber(rs.planned) or 0) + 1
+        end
+        if road_info.bus_miss then rs.bus_miss = (tonumber(rs.bus_miss) or 0) + 1 end
+        if road_info.res == "wait_timeout" then rs.left_timeout = (tonumber(rs.left_timeout) or 0) + 1 end
+        rs.reclicks = (tonumber(rs.reclicks) or 0) + (tonumber(road_info.reclicks) or 0)
+        rs.wait_s = (tonumber(rs.wait_s) or 0) + (tonumber(road_info.wait_s) or 0)
+        return ok_val
+    end
     local ok, err = pcall(function()
-        local next_node = has_peek and self.mirror_map:peek_next_step() or self.mirror_map:get_next_step()
+        -- Avoid Lua `a and b or c` trap: peek_next_step() returning false would invoke get_next_step() and double-pop!
+        local next_node
+        if has_peek then
+            next_node = self.mirror_map:peek_next_step()
+        else
+            next_node = self.mirror_map:get_next_step()
+        end
         if next_node then
             if next_node == true then
                 routed = true
@@ -66,9 +105,6 @@ local function _search_road_impl(self)
                 routed = true
                 routed_dir = next_node
                 routed_src = enter_src or "node"
-                if has_peek and routed_src ~= "mybus" then
-                    self.mirror_map:consume_next_step()
-                end
                 return
             end
             if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
@@ -78,57 +114,161 @@ local function _search_road_impl(self)
                 routed_src = "left_map"
                 return
             end
+            road_info.src = "enter_fail"
+            road_info.dir = tostring(next_node)
             log.info("路线已规划(方向=" .. tostring(next_node) .. ")但进入节点失败，保留队列并回退最近节点法")
             return
         end
+        if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
+            local map_ready = false
+            for _ = 1, 2 do
+                Auto.sleep(0.3)
+                if Auto.take_screenshot() ~= nil
+                    and Auto.find_element("mirror/road_in_mir/legend_assets.png")
+                then
+                    map_ready = true
+                    break
+                end
+            end
+            if not map_ready then
+                road_info.src = "not_on_map"
+                road_info.res = "skip"
+                log.info("等待后仍不在路线图界面，跳过本轮回退寻路")
+                routed = false
+                routed_src = "not_on_map"
+                return
+            end
+            if has_peek then
+                next_node = self.mirror_map:peek_next_step()
+            else
+                next_node = self.mirror_map:get_next_step()
+            end
+            if next_node then
+                if next_node == true then
+                    routed = true
+                    routed_src = "direct"
+                    return
+                end
+                local entered, enter_src = self.mirror_map:enter_next_node(next_node)
+                if entered then
+                    routed = true
+                    routed_dir = next_node
+                    routed_src = (enter_src or "node") .. "_retry"
+                    return
+                end
+                if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
+                    log.info("进入下一节点(" .. tostring(next_node) .. ")期间已离开地图，保留队列并跳过回退")
+                    routed = true
+                    routed_dir = next_node
+                    routed_src = "left_map"
+                    return
+                end
+                road_info.src = "enter_fail"
+                road_info.dir = tostring(next_node)
+                log.info("路线重规划成功(方向=" .. tostring(next_node) .. ")但进入节点失败，保留队列并回退最近节点法")
+                return
+            end
+        end
+        road_info.src = "plan_empty"
         log.info("未能构建路线图，尝试使用最近节点法重新寻路")
     end)
+    if ok and not routed and routed_src == "not_on_map" then
+        Auto.mouse_to_blank()
+        return finish_road_info(false)
+    end
     if not ok then
         if util.is_cancel(err) then
             Auto.mouse_to_blank()
             error(err, 0)
         end
-        log.warning("使用onnx模型寻路出错，回退最近节点法:" .. error_text(err))
+        local err_msg = error_text(err)
+        road_info.src = "onnx_err"
+        if string.find(err_msg, "bus position not found", 1, true) then
+            road_info.bus_miss = true
+        end
+        log.warning("使用onnx模型寻路出错，回退最近节点法:" .. err_msg)
         Auto.mouse_to_blank()
     elseif routed then
         Auto.mouse_to_blank()
+        road_info.src = tostring(routed_src or "node")
+        road_info.dir = tostring(routed_dir or "-")
+        road_info.res = "ok"
         if routed_src ~= "left_map" then
             local wait_t0 = Auto.wall_s()
             local left_map = false
-            for _ = 1, 16 do
+            local reclick_count = 0
+            -- CONNECTING/加载期间地图仍可见，等待上限放宽到约 10s，并在等待期内补检「进入」按钮防止空等。
+            for i = 1, 30 do
                 if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
                     left_map = true
                     break
                 end
+                if i % 4 == 0 and reclick_count < 2
+                    and Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true })
+                then
+                    reclick_count = reclick_count + 1
+                    log.debug(string.format(
+                        "等待离开路线图期间补点进入按钮 (%d/2): dir=%s src=%s",
+                        reclick_count, tostring(routed_dir), tostring(routed_src)
+                    ))
+                end
                 Auto.sleep(0.25)
             end
-            if has_peek and routed_src == "mybus" and left_map then
+            road_info.wait_s = Auto.wall_s() - wait_t0
+            road_info.left_map = left_map
+            road_info.reclicks = reclick_count
+            -- 统一等确认离开路线图后再出队（覆盖 node / panel / mybus），避免未生效或超时时丢步导致下一秒方向错位。
+            if has_peek and left_map then
+                self._road_wait_timeout_streak = 0
                 self.mirror_map:consume_next_step()
+            elseif has_peek and not left_map then
+                road_info.res = "wait_timeout"
+                self._road_wait_timeout_streak = (tonumber(self._road_wait_timeout_streak) or 0) + 1
+                if self._road_wait_timeout_streak >= 2 then
+                    log.warning(string.format(
+                        "连续%d次等待离开路线图超时，清空队列重新规划: dir=%s src=%s waited=%.2fs",
+                        self._road_wait_timeout_streak, tostring(routed_dir), tostring(routed_src), road_info.wait_s
+                    ))
+                    self.mirror_map.floor_map = {}
+                    self._road_wait_timeout_streak = 0
+                else
+                    log.warning(string.format(
+                        "等待离开路线图超时，保留当前队列步骤: dir=%s src=%s waited=%.2fs",
+                        tostring(routed_dir), tostring(routed_src), road_info.wait_s
+                    ))
+                end
             end
             log.debug(string.format(
                 "等待离开路线图结束: dir=%s src=%s waited=%.2fs left_map=%s",
-                tostring(routed_dir), tostring(routed_src), Auto.wall_s() - wait_t0, tostring(left_map)
+                tostring(routed_dir), tostring(routed_src), road_info.wait_s, tostring(left_map)
             ))
+        else
+            road_info.left_map = true
         end
-        return true
+        return finish_road_info(true)
     else
         Auto.mouse_to_blank()
     end
 
+    road_info.fallback = true
     local early = nil
+    local fallback_src = "fallback"
     local ok2, err2 = pcall(function()
         for _ = 1, 3 do
             while Auto.take_screenshot() == nil do end
             if search_road_mod.search_road_default_distance() then
                 Auto.sleep(1)
+                fallback_src = "fb_default"
                 early = "true"
                 return
             end
             if Auto.click_element("mirror/road_in_mir/enter_assets.png") then
+                fallback_src = "fb_enter"
                 early = "true"
                 return
             end
             if call_retry() == false then
+                fallback_src = "fb_retry_fail"
                 early = "false"
                 return
             end
@@ -138,10 +278,12 @@ local function _search_road_impl(self)
                 while Auto.take_screenshot() == nil do end
                 if search_road_mod.search_road_farthest_distance() then
                     Auto.sleep(1)
+                    fallback_src = "fb_farthest"
                     early = "true"
                     return
                 end
                 if call_retry() == false then
+                    fallback_src = "fb_retry_fail"
                     early = "false"
                     return
                 end
@@ -150,10 +292,14 @@ local function _search_road_impl(self)
     end)
     if ok2 then
         if early == "true" then
-            return true
+            road_info.res = "fb_ok"
+            road_info.src = road_info.src .. "->" .. fallback_src
+            return finish_road_info(true)
         end
         if early == "false" then
-            return false
+            road_info.res = "fb_fail"
+            road_info.src = road_info.src .. "->" .. fallback_src
+            return finish_road_info(false)
         end
     else
         if util.is_cancel(err2) then
@@ -163,14 +309,18 @@ local function _search_road_impl(self)
             log.error("寻路出错:" .. error_text(err2) .. ", 尝试重进镜牢")
         else
             log.error("寻路出错:" .. error_text(err2))
-            return false
+            road_info.res = "error"
+            return finish_road_info(false)
         end
     end
 
     if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
-        return true
+        road_info.res = "fb_ok"
+        road_info.src = road_info.src .. "->fb_enter2"
+        return finish_road_info(true)
     end
     local start_time = Auto.wall_s()
+    road_info.res = "reenter"
     log.info("寻路出错, 尝试重进镜牢")
     while true do
         if Auto.take_screenshot() ~= nil then
@@ -180,11 +330,12 @@ local function _search_road_impl(self)
             end
             if retry_mod.check_times(start_time) then
                 call_back_init_menu()
-                return false
+                return finish_road_info(false)
             end
             Auto.mouse_to_blank()
             if Auto.click_element("mirror/road_in_mir/enter_assets.png") then
-                return true
+                road_info.res = "reenter_ok"
+                return finish_road_info(true)
             end
             if Auto.click_element("home/drive_assets.png")
                 or Auto.find_element("home/window_assets.png")
@@ -199,20 +350,37 @@ local function _search_road_impl(self)
                 if Auto.click_element("mirror/road_in_mir/setting_assets.png") then
                     Auto.sleep(1)
                 elseif call_retry() == false then
-                    return false
+                    return finish_road_info(false)
                 end
             end
         end
     end
+    return finish_road_info(nil)
 end
 
 local function search_road(self)
     log.info("开始执行 镜牢寻路")
     local start_time = Auto.wall_s()
     local result = _search_road_impl(self)
+    local dt = Auto.wall_s() - start_time
+    local ri = self._last_road_stat
+    if type(ri) == "table" then
+        log.info(string.format(
+            "[road F%s] res=%s src=%s dir=%s dt=%.2fs wait=%.2fs left_map=%s reclick=%d q_left=%s",
+            tostring(self.floor or 0),
+            tostring(ri.res),
+            tostring(ri.src),
+            tostring(ri.dir),
+            dt,
+            tonumber(ri.wait_s) or 0,
+            tostring(ri.left_map == true),
+            tonumber(ri.reclicks) or 0,
+            tostring(ri.q_left)
+        ))
+    end
     local msg = "结束执行 镜牢寻路"
     log.info(msg)
-    log.debug(msg .. " 耗时:" .. util.format_hms(Auto.wall_s() - start_time))
+    log.debug(msg .. " 耗时:" .. util.format_hms(dt))
     return result
 end
 M.search_road = search_road
@@ -246,6 +414,14 @@ local function re_start(self)
             self:_log_floor_time(Auto.wall_s(), self.floor)
         end
         Auto.record_stat(self:_build_stat_payload("defeated", false, defeat_elapsed, self.floor))
+        if type(self._log_run_summary) == "function" then
+            self:_log_run_summary("defeated", defeat_elapsed, self.floor)
+        end
+        -- 标记本次战败已落库，防止随后领取战败通行证经验时 claim.lua 再写一条空 cleared 记录。
+        self.defeat_stat_recorded = true
+    end
+    if type(self._reset_telemetry) == "function" then
+        self:_reset_telemetry()
     end
     self.first_battle = true
     self.starlight_configured = false
@@ -288,6 +464,9 @@ local function event_handling(self)
     local loop_count = 30
     Auto.set_model("clam")
     local event_chance = 15
+    local exit_reason = "unknown"
+    local picked_branch = "none"
+    local check_count = 0
 
     local function step()
         -- 自动截图
@@ -296,17 +475,21 @@ local function event_handling(self)
         end
 
         if call_retry() == false then
+            exit_reason = "retry_fail"
             return "false"
         end
 
         -- 如果在战斗中、进入配队界面或回到镜牢路线图中，则跳出循环
         if Auto.find_element("battle/turn_assets.png") then
+            exit_reason = "battle"
             return "break"
         end
         if Auto.find_element("teams/identify_assets.png") then
+            exit_reason = "team"
             return "break"
         end
         if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
+            exit_reason = "map"
             return "break"
         end
 
@@ -349,6 +532,7 @@ local function event_handling(self)
                     math.floor((finishes_bbox[1] + finishes_bbox[3]) / 2),
                     math.floor((finishes_bbox[2] + finishes_bbox[4]) / 2),
                 })
+                exit_reason = "continue_fallback"
                 return "break"
             else
                 local coordinates = Auto.find_element("event/select_first_option_assets.png", {
@@ -369,8 +553,10 @@ local function event_handling(self)
         if unknown_pos then
             if self.defense_for_solo then
                 -- 小指良单通模式：不选“？？？”选项，规避诅咒饰品
+                picked_branch = "avoid_unknown"
                 get_event_handling():click_option_avoiding_unknown()
             else
+                picked_branch = "unknown"
                 Auto.mouse_click({ unknown_pos[1], unknown_pos[2] })
             end
             event_chance = event_chance - 1
@@ -384,15 +570,18 @@ local function event_handling(self)
             positions_list = util.sorted(positions_list, function(x)
                 return { x[2], x[1] }
             end)
+            picked_branch = "gain_ego"
             Auto.mouse_click({ positions_list[1][1], positions_list[1][2] })
             event_chance = event_chance - 1
             return "continue"
         end
         if Auto.click_element("event/advantage_check.png") then
+            picked_branch = "advantage"
             event_chance = event_chance - 1
             return "continue"
         end
         if Auto.click_element("event/gain_a_ego_depending_on_result.png") then
+            picked_branch = "gain_by_result"
             event_chance = event_chance - 1
             return "continue"
         end
@@ -400,11 +589,13 @@ local function event_handling(self)
         -- 如果需要罪人判定
         if Auto.find_element("event/choices_assets.png")
             and Auto.find_element("event/select_first_option_assets.png") then
+            if picked_branch == "none" then picked_branch = "first_opt" end
             Auto.click_element("event/select_first_option_assets.png")
             event_chance = event_chance - 1
         end
         if Auto.find_element("event/perform_the_check_feature_assets.png", { threshold = 0.75 })
             and (get_event_handling():decision_event_handling()) then
+            check_count = check_count + 1
             -- 输入后立即刷新画面，避免继续在已失效的判定帧上匹配其它按钮。
             return "continue"
         end
@@ -443,6 +634,7 @@ local function event_handling(self)
             log.debug("识别模式切换到激进模式")
         end
         if loop_count < 0 then
+            exit_reason = "timeout"
             log.error("无法解决事件,尝试回到初始界面")
             call_back_init_menu()
             return "break"
@@ -465,6 +657,16 @@ local function event_handling(self)
     local event_elapsed_time = event_end_time - event_start_time
     self.event_total_time = self.event_total_time + event_elapsed_time
     self.event_times = self.event_times + 1
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+        if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
+        if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
+        self._floor_phase_s.event = (tonumber(self._floor_phase_s.event) or 0) + event_elapsed_time
+        self._floor_phase_n.event = (tonumber(self._floor_phase_n.event) or 0) + 1
+    end
+    log.info(string.format(
+        "[event F%s] exit=%s branch=%s checks=%d dt=%.2fs",
+        tostring(self.floor or 0), exit_reason, picked_branch, check_count, event_elapsed_time
+    ))
     log.info("结束执行 镜牢事件")
     log.debug("结束执行 镜牢事件 耗时:" .. util.format_hms(event_elapsed_time))
     if self._push_live_stat then self:_push_live_stat("event", true) end

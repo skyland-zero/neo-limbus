@@ -30,6 +30,8 @@ import {
   toggleTeamRotation,
 } from "./src/store";
 import { BUILTIN_STRATEGIES, validateTeamForStrategy } from "./src/strategies";
+import { buildMirrorStartPayload, MIRROR_SYSTEM_INDEX } from "./src/mirrorPayload";
+import { createBlankTeam } from "./src/mockData";
 import { decodeTeamCode, encodeTeamCode } from "./src/teamCode";
 import { resolveCurrentSeason } from "./src/themes/limbus";
 
@@ -43,20 +45,24 @@ test("renders the Neo Limbus shell in default Limbus theme", async () => {
   expect(app.texts().some((t) => t.startsWith("S8 · 刺点"))).toBe(true);
 });
 
-test("switches between task config and monitor tabs in default 740x615 window", async () => {
+test("opens live preview by default and hides monitor sub-tab inside other tasks", async () => {
   const app = await open("./App.tsx", DESKTOP);
   await app.press("id:dock-drive-btn");
-  await app.waitFor("任务配置");
-  await app.waitFor("运行监控");
-  await app.waitFor("轮次");
-  await app.press("id:tab-task-monitor");
-  await app.waitFor("运行日志");
+  await app.waitFor("实时预览");
   await app.waitFor("打开远程");
+  await app.waitFor("运行日志");
+  await app.press("id:limbus-task-tab-mirror_dungeon");
+  await app.waitFor("轮次");
+  await app.waitFor("已就绪");
+  expect(app.texts()).not.toContain("运行监控");
+  expect(app.texts()).not.toContain("任务配置");
 });
 
 test("shows three-column split when window is wide (>= 960px)", async () => {
   const app = await open("./App.tsx", WIDE);
   await app.press("id:dock-drive-btn");
+  await app.waitFor("打开远程");
+  await app.press("id:limbus-task-tab-mirror_dungeon");
   await app.waitFor("轮次");
   await app.waitFor("运行日志");
   expect(app.texts()).not.toContain("任务配置");
@@ -101,11 +107,15 @@ test("navigates to teams, opens 4-tab inline editor, rotation, daily mapping, th
 
 test("starts mock task and shows global status bar outside monitor view", async () => {
   const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:dock-settings-btn");
+  await app.waitFor("Mock 演示");
+  await app.press("Mock 演示");
   await app.press("id:dock-drive-btn");
-  await app.waitFor("任务配置");
+  await app.press("id:limbus-task-tab-mirror_dungeon");
+  await app.waitFor("轮次");
   await app.press("id:task-start-btn");
   await app.waitFor("停止");
-  await app.waitFor("运行监控 ›");
+  await app.waitFor("实时预览 ›");
   await app.press("id:runbar-stop-btn");
   await app.waitFor("启动");
 });
@@ -397,6 +407,10 @@ test("validates all 17 presets, 14 routes, embedded team codes, strategies, and 
 test("defaults to Limbus theme, toggles panel/variant/picker, and switches cleanly to Fluent", async () => {
   const app = await open("./App.tsx", DESKTOP);
   await app.waitFor("id:limbus-season-badge");
+  expect(
+    app.texts().some((t) => t.startsWith("S8 · PUNCTUM · 第十章 · 2026-09-17")),
+  ).toBe(false);
+  await app.press("id:limbus-season-badge");
   await app.waitFor("id:limbus-season-detail");
   expect(
     app.texts().some((t) => t.startsWith("S8 · PUNCTUM · 第十章 · 2026-09-17")),
@@ -405,8 +419,6 @@ test("defaults to Limbus theme, toggles panel/variant/picker, and switches clean
   expect(
     app.texts().some((t) => t.startsWith("S8 · PUNCTUM · 第十章 · 2026-09-17")),
   ).toBe(false);
-  await app.press("id:limbus-season-badge");
-  await app.waitFor("id:limbus-season-detail");
   await app.waitFor("id:home-open-showcase-picker-btn");
   await app.waitFor("车窗");
   await app.waitFor("驾驶");
@@ -434,7 +446,9 @@ test("defaults to Limbus theme, toggles panel/variant/picker, and switches clean
 
   // Navigate dock pages
   await app.press("id:dock-drive-btn");
-  await app.waitFor("任务配置");
+  await app.waitFor("打开远程");
+  await app.press("id:limbus-task-tab-mirror_dungeon");
+  await app.waitFor("轮次");
   await app.press("id:dock-teams-btn");
   await app.waitFor("队伍编成");
   await app.press("id:dock-stats-btn");
@@ -471,6 +485,90 @@ test("resolves current season ignoring Walpurgis codes and falls back for future
   expect(s9.number).toBe(9);
   expect(s9.dayCount).toBe(null);
   expect(s9.badgeText).toBe("SEASON 9");
+});
+
+test("builds single-team and multi-team rotation mirror_dungeon start payloads", () => {
+  expect(MIRROR_SYSTEM_INDEX.poise).toBe(4);
+  expect(MIRROR_SYSTEM_INDEX.sinking).toBe(5);
+  const baseTeam = createBlankTeam(1);
+  const solo = {
+    ...baseTeam,
+    id: "team-1",
+    number: 1,
+    name: "小指良伪单通",
+    system: "poise" as const,
+    code: "CODE_A",
+    strategy: { ...baseTeam.strategy, strategyId: "ryoshu_pseudo_solo" as const, soloFallbackTurns: 5, defeatLimit: 1 as const },
+    mirror: {
+      ...baseTeam.mirror,
+      routeId: "hos_ryoshu_solo_normal_route",
+      shopStrategy: "skip_shop",
+      ignoreShop: [1, 1, 1, 1, 1],
+      useStarlight: true,
+      starlightLevels: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+      observeGifts: ["spiderweb_entangled_in_red"],
+    },
+  };
+  const farm = {
+    ...baseTeam,
+    id: "team-4",
+    number: 4,
+    name: "蜘蛛巢全家桶",
+    system: "poise" as const,
+    code: "CODE_B",
+    strategy: { ...baseTeam.strategy, strategyId: "standard_winrate" as const, defeatLimit: 5 as const },
+    mirror: {
+      ...baseTeam.mirror,
+      routeId: "spiderweb_family_normal_farm_route",
+      shopStrategy: "aggressive_fuse",
+      ignoreShop: [0, 0, 0, 1, 1],
+      useStarlight: false,
+      starlightLevels: [1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
+      observeGifts: ["spiderweb_entangled_in_red"],
+      onlySystemFuse: true,
+      skillReplacement: true,
+      skillReplacementMode: 3 as const,
+      discardSystems: { ...baseTeam.mirror.discardSystems, sinking: true },
+    },
+  };
+
+  const single = buildMirrorStartPayload({
+    rotationTeams: [solo],
+    mirrorCount: 1,
+    hardMirror: false,
+    screenshotIntervalMs: 200,
+    mouseActionIntervalMs: 90,
+  });
+  expect(single.rotation_teams).toBe(undefined);
+  expect(single.team_number).toBe(1);
+  expect(single.defense_for_solo).toBe(true);
+  expect(single.observe_ego_gift).toBe(true);
+  expect(single.starlight_auto_tier).toBe(true);
+
+  const rotated = buildMirrorStartPayload({
+    rotationTeams: [solo, farm],
+    mirrorCount: 2,
+    hardMirror: false,
+    screenshotIntervalMs: 200,
+    mouseActionIntervalMs: 90,
+  });
+  expect(rotated.rotation_teams?.length).toBe(2);
+  const r0 = rotated.rotation_teams![0]!;
+  const r1 = rotated.rotation_teams![1]!;
+  expect(r0.queue_slot).toBe(1);
+  expect(r1.queue_slot).toBe(4);
+  expect(r0.team_number).toBe(1);
+  expect(r1.team_number).toBe(1);
+  expect(r0.team_code).toBe("CODE_A");
+  expect(r1.team_code).toBe("CODE_B");
+  expect(r0.defense_for_solo).toBe(true);
+  expect(r1.defense_for_solo).toBe(false);
+  expect(r1.observe_ego_gift).toBe(false);
+  expect(r1.use_starlight).toBe(false);
+  expect(r1.starlight_auto_tier).toBe(false);
+  expect(r1.shop_strategy).toBe(2);
+  expect(r1.discard_systems).toEqual(["sinking"]);
+  expect(r1.skill_replacement_mode).toBe(3);
 });
 
 test("manages showcase rotation pool order, interval, random non-repeat cycle, and cleanup", () => {
@@ -522,7 +620,7 @@ test("distinguishes mirror vs non-mirror status, queue stop label, and switch co
   const app = await open("./App.tsx", DESKTOP);
   await app.press("id:home-start-queue-btn");
   await app.waitFor("■ 停止队列");
-  expect(app.texts().some((t) => t.startsWith("F1/"))).toBe(true);
+  expect(app.texts().some((t) => /^F\d+\//.test(t))).toBe(true);
 
   await app.press("id:dock-drive-btn");
   await app.press("id:limbus-task-tab-claim_rewards");
@@ -549,4 +647,20 @@ test("distinguishes mirror vs non-mirror status, queue stop label, and switch co
   await app.press("id:home-stop-btn");
   await app.waitFor("今日镜牢");
   expect(app.texts().some((t) => t.startsWith("▶ 出发"))).toBe(true);
+});
+
+test("defaults drive tab to preview and picks overflow tasks via grouped popover", async () => {
+  const app = await open("./App.tsx", DESKTOP);
+  await app.press("id:dock-drive-btn");
+  await app.waitFor("实时预览");
+  await app.waitFor("打开远程");
+  await app.waitFor("暂停刷新");
+
+  await app.press("id:limbus-all-tasks-trigger");
+  await app.waitFor("经验本");
+  await app.type("id:limbus-task-search-input", "经验本");
+  await app.press("id:limbus-popover-task-exp_luxcavation");
+  await app.waitFor("启动");
+  expect(app.texts()).toContain("经验本");
+  expect(app.texts()).not.toContain("运行监控");
 });

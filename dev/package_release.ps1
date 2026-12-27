@@ -80,7 +80,7 @@ try {
   if (-not $SkipBuild) {
     Write-Host "[release] building ReleaseFast (stripped) artifacts..."
     $zigOut = Join-Path $work 'zigout'
-    & zig build --prefix $zigOut -Doptimize=ReleaseFast -Dstrip=true install release-tool updater-tool installer-tool launcher-tool
+    & zig build --prefix $zigOut -Doptimize=ReleaseFast -Dstrip=true -Ddebug-logs=false install release-tool updater-tool installer-tool launcher-tool
     if ($LASTEXITCODE -ne 0) { throw 'zig build failed' }
     $binDir = Join-Path $zigOut 'bin'
   } else {
@@ -257,12 +257,12 @@ Neo Limbus v$Version (Windows x64)
   # 3. File manifest + hash cache of staged tree
   Write-Host "[release] hashing staged files..."
   $stageFiles = @(Get-ChildItem $stage -Recurse -File | Sort-Object FullName)
-  $stagePrefixLen = $stage.Length + 1
+  $stageRoot = (Get-Item -LiteralPath $stage).FullName.TrimEnd('\', '/')
   $fileEntries = New-Object System.Collections.Generic.List[object]
   $currentHashes = @{}
   [long]$rawBytes = 0
   foreach ($f in $stageFiles) {
-    $rel = $f.FullName.Substring($stagePrefixLen).Replace('\', '/')
+    $rel = [System.IO.Path]::GetRelativePath($stageRoot, $f.FullName).Replace('\', '/')
     $hash = Get-Sha256Hex $f.FullName
     $currentHashes[$rel] = $hash
     $rawBytes += $f.Length
@@ -298,10 +298,10 @@ Neo Limbus v$Version (Windows x64)
     $prevDir = Join-Path $work ("prev-" + $prevVer)
     & $tool unpack $prevPath $prevDir
     if ($LASTEXITCODE -ne 0) { throw "unpack previous package failed: $prevPath" }
-    $prevPrefixLen = $prevDir.Length + 1
+    $prevRoot = (Get-Item -LiteralPath $prevDir).FullName.TrimEnd('\', '/')
     $prevHashes = @{}
     foreach ($pf in @(Get-ChildItem $prevDir -Recurse -File)) {
-      $rel = $pf.FullName.Substring($prevPrefixLen).Replace('\', '/')
+      $rel = [System.IO.Path]::GetRelativePath($prevRoot, $pf.FullName).Replace('\', '/')
       $prevHashes[$rel] = Get-Sha256Hex $pf.FullName
     }
 

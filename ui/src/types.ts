@@ -531,6 +531,28 @@ export interface CredStatePayload {
   savedUser?: string | null;
 }
 
+export interface AgentLogItem {
+  id?: number;
+  time?: string;
+  level?: string;
+  message?: string;
+}
+
+export interface AgentLogPayload extends AgentLogItem {
+  items?: AgentLogItem[];
+}
+
+export interface AgentStatusPayload {
+  connected?: boolean;
+  device?: string;
+  task_id?: string;
+  task_name?: string;
+  stage?: string;
+  turn?: number;
+  progress?: string;
+  updated_at?: string;
+}
+
 export type DeviceTargetMode = "pc" | "mumu" | "adb";
 
 export interface DeviceInfo {

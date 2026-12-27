@@ -25,6 +25,7 @@ import {
   type IdentityCatalogEntry,
 } from "../catalog";
 import type { SinnerLoadout } from "../types";
+import { collectionReady, isEgoOwned, isIdentityOwned } from "../store";
 import {
   ActionButton,
   CenteredDialog,
@@ -80,6 +81,7 @@ export function LimbusPickerDialog(props: {
   const query = signal("");
   const raritySel = signal("all");
   const keywordSel = signal("all");
+  const ownFilter = signal("all");
 
   const isOpen = computed(() => props.target() !== null);
   const selectedId = props.selectedId;
@@ -88,6 +90,7 @@ export function LimbusPickerDialog(props: {
     query.set("");
     raritySel.set("all");
     keywordSel.set("all");
+    ownFilter.set("all");
     props.onClose();
   };
 
@@ -102,7 +105,9 @@ export function LimbusPickerDialog(props: {
     const q = query().trim().toLowerCase();
     const rar = raritySel();
     const kw = keywordSel();
+    const ownedOnly = collectionReady() && ownFilter() === "owned";
     return getIdentitiesForSinner(t.sinnerId).filter((item) => {
+      if (ownedOnly && !isIdentityOwned(item.id)) return false;
       if (rar !== "all" && String(item.rarity) !== rar) return false;
       if (kw !== "all") {
         const hitKw = item.keywords.includes(kw) || item.types.includes(kw);
@@ -118,7 +123,9 @@ export function LimbusPickerDialog(props: {
     const t = props.target();
     if (!t || t.mode !== "ego") return [];
     const q = query().trim().toLowerCase();
+    const ownedOnly = collectionReady() && ownFilter() === "owned";
     return getEgosForSinner(t.sinnerId, rankSel()).filter((item) => {
+      if (ownedOnly && !isEgoOwned(item.id)) return false;
       if (!q) return true;
       const hay = `${item.id} ${item.nameZh} ${item.nameEn} ${item.rank} ${item.affinity}`.toLowerCase();
       return hay.includes(q);
@@ -213,6 +220,16 @@ export function LimbusPickerDialog(props: {
                 onChange={(v) => props.onChangeRankSel(v as "all" | EgoRank)}
               />
             </If>
+            <If when={collectionReady()}>
+              <SegmentedPills
+                items={[
+                  { value: "all", label: "全部" },
+                  { value: "owned", label: "仅已拥有" },
+                ]}
+                value={ownFilter()}
+                onChange={(v) => ownFilter.set(v)}
+              />
+            </If>
           </View>
 
           {/* Body: Left 1:1 grid + Right 1:1 preview */}
@@ -275,6 +292,19 @@ export function LimbusPickerDialog(props: {
                               objectFit="contain"
                             />
                           </View>
+                          <If when={collectionReady() && !isIdentityOwned(item().id)}>
+                            <View
+                              class="absolute inset-0 items-center justify-center"
+                              style={{ backgroundColor: "rgba(10, 8, 12, 0.55)" }}
+                            >
+                              <View
+                                class="px-1.5 py-0.5 rounded-[3px]"
+                                style={{ backgroundColor: "rgba(120, 72, 30, 0.92)" }}
+                              >
+                                <Text class="text-[9px] leading-[12px] font-medium text-white">未拥有</Text>
+                              </View>
+                            </View>
+                          </If>
                         </View>
                         <View class="px-1.5 py-1 gap-0.5">
                           <Text
@@ -324,6 +354,19 @@ export function LimbusPickerDialog(props: {
                               {item().rank}
                             </Text>
                           </View>
+                          <If when={collectionReady() && !isEgoOwned(item().id)}>
+                            <View
+                              class="absolute inset-0 items-center justify-center"
+                              style={{ backgroundColor: "rgba(10, 8, 12, 0.55)" }}
+                            >
+                              <View
+                                class="px-1.5 py-0.5 rounded-[3px]"
+                                style={{ backgroundColor: "rgba(120, 72, 30, 0.92)" }}
+                              >
+                                <Text class="text-[9px] leading-[12px] font-medium text-white">未拥有</Text>
+                              </View>
+                            </View>
+                          </If>
                         </View>
                         <View class="px-1.5 py-1">
                           <Text
@@ -384,6 +427,14 @@ export function LimbusPickerDialog(props: {
                     >
                       {`ID ${previewIdentity()!.id} · 赛季 ${previewIdentity()!.season}`}
                     </Text>
+                    <If when={collectionReady()}>
+                      <Text
+                        class="text-[10px] font-medium"
+                        style={{ color: isIdentityOwned(previewIdentity()!.id) ? "#16A34A" : "#B45309" }}
+                      >
+                        {isIdentityOwned(previewIdentity()!.id) ? "已拥有" : "未拥有"}
+                      </Text>
+                    </If>
                   </View>
                   <View class="flex-row flex-wrap gap-1">
                     <Each of={previewIdentity()!.affinities} key={(a) => `aff-${a}`}>
@@ -477,6 +528,14 @@ export function LimbusPickerDialog(props: {
                     <Text class="text-[10px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                       {`ID ${previewEgo()!.id} · ${previewEgo()!.rank}`}
                     </Text>
+                    <If when={collectionReady()}>
+                      <Text
+                        class="text-[10px] font-medium"
+                        style={{ color: isEgoOwned(previewEgo()!.id) ? "#16A34A" : "#B45309" }}
+                      >
+                        {isEgoOwned(previewEgo()!.id) ? "已拥有" : "未拥有"}
+                      </Text>
+                    </If>
                   </View>
                   <View class="flex-row flex-wrap gap-1">
                     <View

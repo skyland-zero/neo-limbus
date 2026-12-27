@@ -146,7 +146,7 @@ local function wait_battle_start(on_battle_start)
             if Auto.find_element("base/waiting_assets.png") or Auto.find_element("base/waiting_2_assets.png") then
                 last_progress = now
             end
-            Auto.sleep(0.5)
+            Auto.sleep(0.25)
         end
     end
 end

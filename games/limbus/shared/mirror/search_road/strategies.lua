@@ -177,13 +177,17 @@ local function search_road_default_distance()
         local road_list = coord_dict_sorted_desc(all_weight_entries)
         for _, road in ipairs(road_list) do
             if 0 < road[1] and road[1] < win * 16 / 9 and 0 < road[2] and road[2] < win then
+                log.debug(string.format("[road:dbg] default_dist click=(%.0f,%.0f)", road[1], road[2]))
                 Auto.mouse_click({ road[1], road[2] })
                 Auto.sleep(0.75)
                 if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+                    log.debug(string.format("[road:dbg] default_dist enter_hit=(%.0f,%.0f)", road[1], road[2]))
                     return true
                 end
             end
         end
+    else
+        log.debug("[road:dbg] default_dist bus_position=nil")
     end
     return false
 end
@@ -211,17 +215,22 @@ local function search_road_farthest_distance()
             local x = road[1] + bus_position[1]
             local y = road[2] + bus_position[2]
             if 0 < x and x < win * 16 / 9 and 0 < y and y < win then
+                log.debug(string.format("[road:dbg] farthest_dist click=(%.0f,%.0f)", x, y))
                 Auto.mouse_click({ x, y })
                 Auto.sleep(0.75)
                 if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+                    log.debug(string.format("[road:dbg] farthest_dist enter_hit=(%.0f,%.0f)", x, y))
                     return true
                 end
             end
         end
         Auto.mouse_click({ bus_position[1], bus_position[2] })
         if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+            log.debug("[road:dbg] farthest_dist mybus_enter_hit")
             return true
         end
+    else
+        log.debug("[road:dbg] farthest_dist bus_position=nil")
     end
     return false
 end
@@ -286,6 +295,7 @@ function MirrorMap:peek_next_step()
     }
 
     if #self.floor_map > 0 then
+        log.debug(string.format("[road:dbg] queue_peek=%s remain=%d [%s]", tostring(self.floor_map[1]), #self.floor_map, table.concat(self.floor_map, ",")))
         return self.floor_map[1]
     end
     return false
@@ -293,7 +303,9 @@ end
 
 function MirrorMap:consume_next_step()
     if type(self.floor_map) == "table" and #self.floor_map > 0 then
-        return table.remove(self.floor_map, 1)
+        local popped = table.remove(self.floor_map, 1)
+        log.debug(string.format("[road:dbg] queue_pop=%s remain=%d [%s]", tostring(popped), #self.floor_map, table.concat(self.floor_map, ",")))
+        return popped
     end
     return nil
 end
@@ -304,6 +316,31 @@ function MirrorMap:get_next_step()
         return self:consume_next_step()
     end
     return next_step
+end
+
+local function enter_button_gone()
+    return not Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true })
+end
+
+local function click_enter_until_gone(require_seen)
+    -- 点击「进入」并确认面板/按钮消失：面板滑入动画中截到的旧坐标常导致第一次点击落空，
+    -- 按钮仍可见时用新截图重试点击（此时光标已在附近，落点更稳）。
+    local saw_enter = false
+    for attempt = 1, 3 do
+        if not Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+            if require_seen and not saw_enter then
+                return false
+            end
+            return enter_button_gone()
+        end
+        saw_enter = true
+        Auto.sleep(0.45)
+        if enter_button_gone() then
+            return true
+        end
+        log.debug("进入节点按钮仍可见，重试点击 attempt=" .. tostring(attempt))
+    end
+    return false
 end
 
 function MirrorMap:enter_next_node(next_step)
@@ -317,22 +354,61 @@ function MirrorMap:enter_next_node(next_step)
         return resolve("_keyboard_enter_succeeded", keyboard_enter_succeeded)()
     end
 
-    local next_position = self:_get_next_position(next_step)
-    if next_position then
-        Auto.mouse_click({ next_position[1], next_position[2] })
-        Auto.sleep(1.25)
-        if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
-            log.debug("enter_next_node(" .. tostring(next_step) .. ") 命中节点点击")
-            return true, "node"
+    -- 面板/「进入」按钮已显示时（如相机已聚焦选中节点，缩放地图上 bus 模板不再匹配），直接点击进入。
+    if Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+        if click_enter_until_gone() then
+            log.debug("enter_next_node(" .. tostring(next_step) .. ") 直接点击已显示的进入按钮")
+            return true, "panel"
         end
     end
+
+    local next_position = self:_get_next_position(next_step)
+    if next_position then
+        log.debug(string.format("[road:dbg] enter_node dir=%s click=(%.0f,%.0f)", tostring(next_step), next_position[1], next_position[2]))
+        Auto.mouse_click({ next_position[1], next_position[2] })
+        local panel_shown = false
+        -- @debug-begin
+        local _dbg_panel_polls = 0
+        local _dbg_panel_t0 = Auto.wall_s()
+        -- @debug-end
+        for _ = 1, 6 do
+            -- @debug-begin
+            _dbg_panel_polls = _dbg_panel_polls + 1
+            -- @debug-end
+            Auto.sleep(0.25)
+            if Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+                panel_shown = true
+                break
+            end
+        end
+        -- @debug-begin
+        log.debug(string.format(
+            "[road:dbg] panel_wait dir=%s shown=%s polls=%d dt=%.2fs",
+            tostring(next_step), tostring(panel_shown), _dbg_panel_polls, Auto.wall_s() - _dbg_panel_t0
+        ))
+        -- @debug-end
+        if panel_shown then
+            -- 等面板滑入动画稳定后再截图点击，避免点到动画中的旧位置。
+            Auto.sleep(0.3)
+            if click_enter_until_gone() then
+                log.debug("enter_next_node(" .. tostring(next_step) .. ") 命中节点点击")
+                return true, "node"
+            end
+            log.debug("[road:dbg] click_enter_until_gone 失败 dir=" .. tostring(next_step))
+        end
+    else
+        log.debug("[road:dbg] enter_node _get_next_position=nil dir=" .. tostring(next_step))
+    end
     if Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true }) then
+        log.debug("[road:dbg] enter_node 尝试 mybus 原地兜底 dir=" .. tostring(next_step))
         Auto.sleep(1.25)
-        if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+        -- 必须真实看到并点掉「进入」按钮才算成功，避免点击已通关节点空转返回 true。
+        if click_enter_until_gone(true) then
             log.info("enter_next_node(" .. tostring(next_step) .. ") 命中 mybus 原地兜底点击")
             return true, "mybus"
         end
     end
+    log.debug("[road:dbg] enter_node 全部未命中 dir=" .. tostring(next_step))
     return false, "miss"
 end
 
@@ -345,18 +421,39 @@ function MirrorMap:_get_next_position(direction)
         { 500 * scale, -400 * scale },
     }
     local position = DIRECTION_INDEX[direction]
-    for _ = 1, 3 do
+    if position == nil then
+        error("unknown direction: " .. tostring(direction), 0)
+    end
+    for attempt = 1, 3 do
         local bus_position = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
+        -- @debug-begin
+        local _dbg_src = bus_position and "clam" or nil
+        -- @debug-end
+        if not bus_position then
+            bus_position = Auto.find_element("mirror/mybus_default_distance.png", {
+                model = "normal",
+                threshold = 0.74,
+                take_screenshot = true,
+            })
+            -- @debug-begin
+            _dbg_src = bus_position and "normal:0.74" or "miss"
+            -- @debug-end
+        end
         if bus_position then
-            if position == nil then
-                error("unknown direction: " .. tostring(direction), 0)
-            end
             local road = three_roads[position]
+            -- @debug-begin
+            log.debug(string.format(
+                "[road:dbg] get_next_pos dir=%s attempt=%d src=%s bus=(%.0f,%.0f) target=(%.0f,%.0f)",
+                tostring(direction), attempt, tostring(_dbg_src),
+                bus_position[1], bus_position[2], bus_position[1] + road[1], bus_position[2] + road[2]
+            ))
+            -- @debug-end
             return {
                 bus_position[1] + road[1],
                 bus_position[2] + road[2],
             }
         end
+        log.debug(string.format("[road:dbg] get_next_pos bus未命中 dir=%s attempt=%d/3", tostring(direction), attempt))
         Auto.sleep(0.35)
     end
     return nil

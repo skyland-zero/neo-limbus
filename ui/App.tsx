@@ -1,4 +1,4 @@
-import { createMotion, effect, Image, mount, signal, Text, View, windowSize, type JSX } from "nsh";
+import { createMotion, effect, Image, mount, nativeComponent, signal, Text, View, windowSize, type ImageAsset, type JSX } from "nsh";
 import { Button, Progress, ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, isAvailable as desktopAvailable, Window } from "nsh/desktop";
 import {
@@ -25,17 +25,20 @@ import { LimbusTitleBar } from "./src/components/limbus/LimbusTitleBar";
 import { identityImageUrl } from "./src/catalog";
 import { LIMBUS_ASSETS, LIMBUS_FOCUS_POSITION } from "./src/themes/limbus";
 import { initAppUpdater } from "./src/updater";
-import type { NavPage } from "./src/types";
+import type { AgentLogPayload, AgentStatusPayload, NavPage } from "./src/types";
 import {
   activePage,
   childStage,
-  compactTab,
+  dataMode,
   exitRequested,
   formatElapsed,
   initUiPrefs,
   limbusBackdrop,
   logs,
   monitorWidth,
+  onAgentLog,
+  onAgentStatus,
+  onNativeUiMode,
   pendingQuit,
   resolvedShowcase,
   resolveShowcaseArtUrl,
@@ -44,6 +47,7 @@ import {
   selectedTaskId,
   selectTask,
   showcaseFocus,
+  showcaseSwapPrev,
   sidebarCollapsed,
   sidebarWidth,
   stopTask,
@@ -52,6 +56,14 @@ import {
 } from "./src/store";
 
 const WIDE_SPLIT_WIDTH = 960;
+
+const AgentEvents = nativeComponent<
+  { active?: boolean },
+  { agentLog: AgentLogPayload; agentStatus: AgentStatusPayload; uiMode: { mock?: boolean } }
+>("neo-limbus.events", {
+  props: ["active"],
+  events: ["agentLog", "agentStatus", "uiMode"],
+});
 
 function TaskStatusBar() {
   const runBarExpanded = signal(false);
@@ -65,10 +77,7 @@ function TaskStatusBar() {
   const rs = () => runningSummary();
 
   const openMonitor = () => {
-    const runningId = st().taskId;
-    if (runningId) selectTask(runningId, true);
-    else activePage.set("task");
-    compactTab.set("monitor");
+    selectTask("preview");
   };
 
   return (
@@ -146,11 +155,11 @@ function TaskStatusBar() {
           </Button>
           <Button
             testID="runbar-monitor-btn"
-            accessibilityLabel="打开运行监控"
+            accessibilityLabel="打开实时预览"
             onPress={openMonitor}
             class="h-[22px] px-1 items-center justify-center hover:opacity-80 transition-opacity"
           >
-            <Text class="text-[12px] leading-[16px] font-medium text-primary">运行监控 ›</Text>
+            <Text class="text-[12px] leading-[16px] font-medium text-primary">实时预览 ›</Text>
           </Button>
         </View>
       </View>
@@ -204,19 +213,6 @@ function PageScene(props: { page: NavPage; children?: JSX.Element }) {
   );
 }
 
-function TabScene(props: { from: "left" | "right"; children?: JSX.Element }) {
-  const motion = createMotion({
-    enter: props.from === "right" ? "fadeInRight" : "fadeInLeft",
-    duration: 160,
-    easing: "easeOut",
-  });
-  return (
-    <View style={motion.style} class="flex-1 min-h-0 flex-col">
-      {props.children}
-    </View>
-  );
-}
-
 function MainPages(props: { wideSplit: () => boolean; isPreviewTask: () => boolean }) {
   return (
     <>
@@ -248,28 +244,8 @@ function MainPages(props: { wideSplit: () => boolean; isPreviewTask: () => boole
               <If
                 when={props.wideSplit()}
                 else={
-                  /* Default two-column mode (< 960px): TaskHeader with [任务配置 | 运行监控] Tabs */
-                  <View class="flex-1 min-h-0 flex-col">
-                    <TaskHeader
-                      showTabs={() => true}
-                      activeTab={compactTab}
-                      onSelectTab={(t) => compactTab.set(t)}
-                    />
-                    <View class="flex-1 min-h-0 overflow-hidden">
-                      <If
-                        when={compactTab() === "config"}
-                        else={
-                          <TabScene from="right">
-                            <MonitorPane />
-                          </TabScene>
-                        }
-                      >
-                        <TabScene from="left">
-                          <TaskWorkbench hideHeader={() => true} />
-                        </TabScene>
-                      </If>
-                    </View>
-                  </View>
+                  /* Default compact mode (< 960px): direct TaskWorkbench (monitor lives in 实时预览 tab) */
+                  <TaskWorkbench />
                 }
               >
                 {/* Wide three-column mode (>= 960px): Resizable TaskWorkbench + MonitorPane */}
@@ -303,6 +279,44 @@ function MainPages(props: { wideSplit: () => boolean; isPreviewTask: () => boole
   );
 }
 
+function ShowcaseArtLayer(props: {
+  src: string | ImageAsset;
+  position: string;
+  animate: boolean;
+  onError: () => void;
+}) {
+  // Mounted fresh per keyed art change so opacity starts at 0 on frame zero (zero flash).
+  const enterMotion = createMotion(
+    props.animate
+      ? {
+          initial: { opacity: 0, scale: 1.045 },
+          enter: {
+            keyframes: {
+              opacity: [0, 1],
+              scale: [1.045, 1.0],
+            },
+            duration: 420,
+            easing: "easeOut",
+          },
+        }
+      : undefined,
+  );
+  return (
+    <View class="absolute inset-0" style={enterMotion.style}>
+      <Image
+        src={props.src}
+        class="w-full h-full"
+        style={{
+          objectFit: "cover",
+          objectPosition: props.position,
+        }}
+        fadeDuration={0}
+        onError={props.onError}
+      />
+    </View>
+  );
+}
+
 function LimbusShellBackdrop() {
   const artFailedKey = signal("");
   const sc = () => resolvedShowcase();
@@ -313,20 +327,36 @@ function LimbusShellBackdrop() {
     }
     return resolveShowcaseArtUrl(sc().kind, sc().id, sc().variant);
   };
+  const focusPos = () => LIMBUS_FOCUS_POSITION[showcaseFocus()];
   const backdropImg = () => {
     if (limbusBackdrop() === "backdoor") return LIMBUS_ASSETS.mephiBackdoor;
     if (limbusBackdrop() === "mephi") return LIMBUS_ASSETS.mephiBus;
     return null;
   };
-  const artMotion = createMotion();
-  let lastArtKey = "";
+  const ambientMotion = createMotion();
+
   effect(() => {
-    const key = artKey();
-    if (lastArtKey && key !== lastArtKey) {
-      void artMotion.play("fadeIn", { duration: 360, easing: "easeOut" });
+    const onHome = activePage() === "home";
+    if (onHome) {
+      void ambientMotion.play({
+        keyframes: {
+          scale: [1.04, 1.09],
+          translateX: [-7, 7],
+          translateY: [-4, 4],
+        },
+        duration: 18000,
+        easing: "easeInOut",
+        iterations: "infinite",
+        direction: "alternate",
+        frameRate: 30,
+      });
+    } else {
+      ambientMotion.stop();
     }
-    lastArtKey = key;
   });
+
+  const keyedArt = () => [{ key: artKey(), src: artSrc(), pos: focusPos() }];
+  const prevSnapshot = () => showcaseSwapPrev();
 
   return (
     <View
@@ -341,17 +371,28 @@ function LimbusShellBackdrop() {
           fadeDuration={0}
         />
       </If>
-      <View class="absolute inset-0" style={artMotion.style}>
-        <Image
-          src={artSrc()}
-          class="w-full h-full"
-          style={{
-            objectFit: "cover",
-            objectPosition: LIMBUS_FOCUS_POSITION[showcaseFocus()],
-          }}
-          fadeDuration={0}
-          onError={() => artFailedKey.set(artKey())}
-        />
+      <View class="absolute inset-0" style={ambientMotion.style}>
+        <If when={prevSnapshot() !== null}>
+          <Image
+            src={prevSnapshot()!.src}
+            class="absolute inset-0 w-full h-full"
+            style={{
+              objectFit: "cover",
+              objectPosition: prevSnapshot()!.pos,
+            }}
+            fadeDuration={0}
+          />
+        </If>
+        <Each of={keyedArt()} key={(item) => item.key}>
+          {(item) => (
+            <ShowcaseArtLayer
+              src={item().src}
+              position={item().pos}
+              animate={prevSnapshot() !== null}
+              onError={() => artFailedKey.set(item().key)}
+            />
+          )}
+        </Each>
       </View>
     </View>
   );
@@ -370,7 +411,7 @@ function WorkbenchShell() {
     if (!taskStatus().running) return false;
     if (activePage() === "task") {
       if (isPreviewTask()) return false;
-      if (wideSplit() || compactTab() === "monitor") return false;
+      if (wideSplit()) return false;
     }
     return true;
   };
@@ -386,6 +427,14 @@ function WorkbenchShell() {
       when={uiTheme() === "limbus"}
       else={
         <View class={`flex-1 flex-col ${desktopAvailable ? "bg-transparent" : "bg-background"}`}>
+          <If when={dataMode() === "real"}>
+            <AgentEvents
+              onAgentLog={onAgentLog}
+              onAgentStatus={onAgentStatus}
+              onUiMode={onNativeUiMode}
+              style={{ position: "absolute", width: 0, height: 0 }}
+            />
+          </If>
           <TitleBarBar compactSidebar={compactSidebar} />
 
           {/* Win11 Mica Alt shell: left sidebar directly on Mica Alt, right panel floats with rounded-tl */}
@@ -423,6 +472,14 @@ function WorkbenchShell() {
       }
     >
       <View testID="limbus-shell" class="relative flex-1 flex-col bg-[#2B2420] overflow-hidden">
+        <If when={dataMode() === "real"}>
+          <AgentEvents
+            onAgentLog={onAgentLog}
+            onAgentStatus={onAgentStatus}
+            onUiMode={onNativeUiMode}
+            style={{ position: "absolute", width: 0, height: 0 }}
+          />
+        </If>
         <LimbusShellBackdrop />
         <LimbusTitleBar />
 

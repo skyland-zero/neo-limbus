@@ -35,12 +35,20 @@ local function run(self)
     -- 本次运行的开始时间
     local run_start_time = Auto.wall_s()
 
+    local function add_phase(key, dt, inc)
+        if type(self._add_phase_time) == "function" then
+            self:_add_phase_time(key, dt, inc)
+        end
+    end
+
     if Auto.find_element("home/drive_assets.png")
         or Auto.find_element("home/window_assets.png") then
         back_init_menu_mod.dismiss_event_popup()
         Auto.click_element("home/drive_assets.png")
         Auto.sleep(0.5)
+        local mk_t0 = Auto.wall_s()
         make_enkephalin_mod.make_enkephalin_module()
+        add_phase("prep", Auto.wall_s() - mk_t0, 0)
     end
 
     local battle = get_battle()
@@ -122,13 +130,20 @@ local function run(self)
 
         -- 选择楼层主题包的情况
         if Auto.find_element("mirror/theme_pack/feature_theme_pack_assets.png") then
+            local pack_t0 = Auto.wall_s()
             self:ensure_spiderweb_confirmed("theme_pack")
             local new_floor = (not theme_pack_active) or preparing
             local previous_floor = nil
             if new_floor then
                 Auto.sleep(1.0) -- 等待主题包页面加载完成再做标题OCR（未命中时 get_floor 会重试一次）
                 previous_floor = self.floor
+                -- @debug-begin
+                local _dbg_gf_t0 = Auto.wall_s()
+                -- @debug-end
                 self.floor = get_floor_mod.get_floor(self.floor, "mirror/theme_pack/theme_pack_setting_assets.png")
+                -- @debug-begin
+                log.debug(string.format("[run:dbg] get_floor prev=%s cur=%s dt=%.2fs", tostring(previous_floor), tostring(self.floor), Auto.wall_s() - _dbg_gf_t0))
+                -- @debug-end
                 self.floor_detect_failed = (self.floor == 0)
                 self.mirror_map:refresh_floor(self.floor, true)
                 if self.floor > 0 then
@@ -148,12 +163,15 @@ local function run(self)
             end
             if new_floor then
                 -- 先输出刚结束的一层耗时，再开始新一层计时。
+                self.defeat_stat_recorded = false
                 local now = Auto.wall_s()
                 self:_log_floor_time(now, previous_floor)
                 self.current_floor_start_time = now
                 self.current_floor_time_complete = true
                 self.current_floor_pack = chosen_pack or ""
                 self.current_floor_shop_s = 0
+                self._floor_phase_s = {}
+                self._floor_phase_n = {}
                 self.theme_pack_timing_start_count = self.theme_pack_timing_start_count + 1
                 theme_pack_active = true
                 preparing = false
@@ -162,6 +180,7 @@ local function run(self)
             elseif chosen_pack and chosen_pack ~= "" then
                 self.current_floor_pack = chosen_pack
             end
+            add_phase("pack", Auto.wall_s() - pack_t0, 1)
             return "continue"
         end
 
@@ -212,6 +231,10 @@ local function run(self)
                     return self:search_road()
                 end)
                 self.find_road_total_time = self.find_road_total_time + elapsed
+                if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+                    if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
+                    self._floor_phase_s.road = (tonumber(self._floor_phase_s.road) or 0) + elapsed
+                end
                 if self._push_live_stat then self:_push_live_stat("road", false) end
             end
             return "continue"
@@ -227,7 +250,9 @@ local function run(self)
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
+            local p_t0 = Auto.wall_s()
             self:select_mirror_team()
+            add_phase("prep", Auto.wall_s() - p_t0, 0)
             return "continue"
         end
 
@@ -253,7 +278,9 @@ local function run(self)
                     end
                     self.solo_formation_attempts = self.solo_formation_attempts + 1
                 end
+                local f_t0 = Auto.wall_s()
                 team_formation_mod.team_formation(self.sinner_team)
+                add_phase("form", Auto.wall_s() - f_t0, 1)
                 self.first_battle = false
                 return "continue"
             end
@@ -283,9 +310,13 @@ local function run(self)
             self:ensure_spiderweb_confirmed("team_page")
             if Auto.click_element("battle/chaim_to_battle_assets.png")
                 or Auto.click_element("battle/normal_to_battle_assets.png") then
+                local w_t0 = Auto.wall_s()
+                local b_t0 = tonumber(self.battle_total_time) or 0
                 battle:wait_battle_start(function()
                     self:_fight()
                 end)
+                local fight_dt = (tonumber(self.battle_total_time) or 0) - b_t0
+                add_phase("load", math.max(0, (Auto.wall_s() - w_t0) - fight_dt), 1)
                 call_retry()
                 return "continue"
             end
@@ -328,25 +359,33 @@ local function run(self)
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
+            local p_t0 = Auto.wall_s()
             self:enter_mir_with_star()
+            add_phase("prep", Auto.wall_s() - p_t0, 0)
             return "continue"
         end
 
         -- 如果遇到选择ego饰品的情况
         if Auto.find_element("mirror/road_in_mir/acquire_ego_gift_card.png") then
+            local g_t0 = Auto.wall_s()
             self:acquire_ego_gift()
+            add_phase("gift", Auto.wall_s() - g_t0, 1)
             return "continue"
         end
         if main_loop_count < 50
             and Auto.find_element("mirror/road_in_mir/acquire_ego_gift_box_assets.png", { model = "clam" })
             and Auto.find_element("mirror/road_in_mir/acquire_ego_gift_refuse_assets.png", { model = "clam" }) then
+            local g_t0 = Auto.wall_s()
             self:acquire_ego_gift(2)
+            add_phase("gift", Auto.wall_s() - g_t0, 1)
             return "continue"
         end
         if main_loop_count < 30 then
             local refuse_res = Auto.find_language_text("拒绝饰品", "refuse")
             if refuse_res ~= false and refuse_res ~= nil then
+                local g_t0 = Auto.wall_s()
                 self:acquire_ego_gift(2)
+                add_phase("gift", Auto.wall_s() - g_t0, 1)
                 return "continue"
             end
         end
@@ -376,11 +415,13 @@ local function run(self)
 
         -- 选择奖励卡
         if Auto.find_element("mirror/road_in_mir/select_encounter_reward_card_assets.png") then
+            local c_t0 = Auto.wall_s()
             if self.reward_cards then
                 reward_card_mod.get_reward_card(self.reward_cards_select)
             else
                 reward_card_mod.get_reward_card()
             end
+            add_phase("card", Auto.wall_s() - c_t0, 1)
             return "continue"
         end
 
@@ -400,14 +441,20 @@ local function run(self)
             Auto.click_element("home/drive_assets.png")
             log.info("主界面命中 Drive/Window，开始 road_to_mir")
             Auto.sleep(0.5)
-            if self:road_to_mir() and self.bequest_from_the_previous_game then
+            local r_t0 = Auto.wall_s()
+            local r_ok = self:road_to_mir()
+            add_phase("r2m", Auto.wall_s() - r_t0, 1)
+            if r_ok and self.bequest_from_the_previous_game then
                 return "break"
             end
             return "continue"
         end
         -- 在镜牢界面，进入镜牢
         if Auto.click_element("mirror/road_to_mir/enter_assets.png") then
-            if self:road_to_mir() and self.bequest_from_the_previous_game then
+            local r_t0 = Auto.wall_s()
+            local r_ok = self:road_to_mir()
+            add_phase("r2m", Auto.wall_s() - r_t0, 1)
+            if r_ok and self.bequest_from_the_previous_game then
                 return "break"
             end
             return "continue"
@@ -419,7 +466,9 @@ local function run(self)
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
+            local p_t0 = Auto.wall_s()
             self:select_init_ego_gift()
+            add_phase("prep", Auto.wall_s() - p_t0, 0)
             return "continue"
         end
 
@@ -429,7 +478,9 @@ local function run(self)
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
+            local p_t0 = Auto.wall_s()
             self:select_observe_ego_gift()
+            add_phase("prep", Auto.wall_s() - p_t0, 0)
             return "continue"
         end
 
@@ -459,6 +510,15 @@ local function run(self)
         Auto.mouse_click_blank()
         call_retry()
         main_loop_count = main_loop_count - 1
+        self.main_loop_miss_count = (tonumber(self.main_loop_miss_count) or 0) + 1
+        -- @debug-begin
+        if self.main_loop_miss_count % 5 == 0 then
+            log.debug(string.format(
+                "[run:dbg] main_loop_miss total=%d remain=%d floor=%s model=%s",
+                self.main_loop_miss_count, main_loop_count, tostring(self.floor), tostring(Auto.get_model())
+            ))
+        end
+        -- @debug-end
         if main_loop_count % 10 == 0 then
             log.info("镜牢道中识别次数剩余" .. tostring(main_loop_count) .. "次")
         end

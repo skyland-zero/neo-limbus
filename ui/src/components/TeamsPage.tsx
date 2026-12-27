@@ -37,6 +37,8 @@ import {
   applyPresetToDraft,
   applyRotationPreset,
   closeTeamEditor,
+  collectionCounts,
+  collectionReady,
   dailyTeams,
   deleteTeamById,
   deletingTeamId,
@@ -48,6 +50,8 @@ import {
   formatElapsed,
   hardMirrorTeamId,
   importTeamsJson,
+  loadoutMissing,
+  missingSummaryText,
   moveRotationTeam,
   narrowTeamDetailOpen,
   openEditTeam,
@@ -60,6 +64,7 @@ import {
   rotateQueueOnce,
   rotationOverlaps,
   saveTeamDraft,
+  selectTask,
   setDailyExpTeam,
   setDailyThreadTeam,
   setHardMirrorTeam,
@@ -87,6 +92,7 @@ import {
   type StrategyId,
   type SystemName,
   type TeamEditorTab,
+  type TeamPreset,
   type TeamPurpose,
   type TeamRecord,
   type TeamsSubView,
@@ -326,9 +332,15 @@ function DeployedPortraitStrip(props: {
 function PresetPickerDialog() {
   const chosenPresetId = signal(TEAM_PRESETS[0]?.id ?? "");
   const tierFilter = signal<"all" | "S" | "A" | "B" | "DAILY">("all");
+  const ownedFilter = signal<"all" | "owned">("all");
+  const missingFor = (preset: TeamPreset) => loadoutMissing(preset.loadouts);
+  const missingCount = (preset: TeamPreset) => missingFor(preset).total;
   const visiblePresets = () => {
     const f = tierFilter();
-    return f === "all" ? TEAM_PRESETS : TEAM_PRESETS.filter((p) => p.tier === f);
+    const ownedOnly = collectionReady() && ownedFilter() === "owned";
+    return TEAM_PRESETS.filter(
+      (p) => (f === "all" || p.tier === f) && (!ownedOnly || missingCount(p) === 0),
+    );
   };
   const selectedPreset = () => TEAM_PRESETS.find((p) => p.id === chosenPresetId()) ?? null;
   const freeSlot = () => {
@@ -368,24 +380,42 @@ function PresetPickerDialog() {
         <View class="flex-row flex-wrap items-start justify-between gap-2">
           <View class="gap-0.5 flex-1 min-w-[200px]">
             <Text class="text-[16px] leading-[22px] font-semibold text-foreground">
-              {`从内置预设新建（共 ${TEAM_PRESETS.length} 套）`}
+              {`从内置预设新建（共 ${visiblePresets().length} 套）`}
             </Text>
             <Text class="text-[12px] leading-[16px] text-muted-foreground">
               {`将填入空编队位 #${String(freeSlot()).padStart(2, "0")}，自动载入路线、商店、星光、换技与观测配置。`}
             </Text>
           </View>
-          <SegmentedPills
-            items={PRESET_TIER_ITEMS}
-            value={tierFilter()}
-            onChange={(v) => {
-              const next = v as "all" | "S" | "A" | "B" | "DAILY";
-              tierFilter.set(next);
-              const list = next === "all" ? TEAM_PRESETS : TEAM_PRESETS.filter((p) => p.tier === next);
-              if (list.length > 0 && !list.some((p) => p.id === chosenPresetId())) {
-                chosenPresetId.set(list[0]!.id);
-              }
-            }}
-          />
+          <View class="flex-row flex-wrap items-center gap-1.5">
+            <SegmentedPills
+              items={PRESET_TIER_ITEMS}
+              value={tierFilter()}
+              onChange={(v) => {
+                const next = v as "all" | "S" | "A" | "B" | "DAILY";
+                tierFilter.set(next);
+                const list = visiblePresets();
+                if (list.length > 0 && !list.some((p) => p.id === chosenPresetId())) {
+                  chosenPresetId.set(list[0]!.id);
+                }
+              }}
+            />
+            <If when={collectionReady()}>
+              <SegmentedPills
+                items={[
+                  { value: "all", label: "全部预设" },
+                  { value: "owned", label: "仅可组建" },
+                ]}
+                value={ownedFilter()}
+                onChange={(v) => {
+                  ownedFilter.set(v as "all" | "owned");
+                  const list = visiblePresets();
+                  if (list.length > 0 && !list.some((p) => p.id === chosenPresetId())) {
+                    chosenPresetId.set(list[0]!.id);
+                  }
+                }}
+              />
+            </If>
+          </View>
         </View>
         <Scroll style={{ maxHeight: listMaxH() }} contentClass="flex-row flex-wrap gap-2 pr-1">
           <Each of={visiblePresets()} key={(p) => p.id}>
@@ -436,6 +466,13 @@ function PresetPickerDialog() {
                     {preset().description}
                   </Text>
                   <View class="w-full flex-row flex-wrap items-center gap-1 pt-0.5">
+                    <If when={collectionReady()}>
+                      <StatusBadge
+                        text={missingCount(preset()) === 0 ? "可组建" : `缺 ${missingCount(preset())}`}
+                        tone={missingCount(preset()) === 0 ? "ok" : "warn"}
+                        textClass="text-[9px] leading-[12px]"
+                      />
+                    </If>
                     <If when={Boolean(preset().timeHint)}>
                       <StatusBadge text={preset().timeHint!} tone="neutral" textClass="text-[9px] leading-[12px]" />
                     </If>
@@ -457,6 +494,18 @@ function PresetPickerDialog() {
           <View class="px-3 py-2 rounded-[7px] bg-muted/60 border border-border/80">
             <Text class="text-[11px] leading-[15px] text-muted-foreground">
               {`配队要求：${selectedPreset()!.requirements!}`}
+            </Text>
+          </View>
+        </If>
+        <If when={collectionReady() && selectedPreset() !== null}>
+          <View class="px-3 py-2 rounded-[7px] bg-muted/60 border border-border/80">
+            <Text
+              class="text-[11px] leading-[15px]"
+              style={{ color: missingCount(selectedPreset()!) === 0 ? "#16A34A" : "#B45309" }}
+            >
+              {missingCount(selectedPreset()!) === 0
+                ? "已拥有收藏齐全，可直接组建。"
+                : `缺少（${missingCount(selectedPreset()!)}）：${missingSummaryText(missingFor(selectedPreset()!))}`}
             </Text>
           </View>
         </If>
@@ -1751,7 +1800,7 @@ function RotationView() {
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <View class="flex-row items-center gap-2">
             <Text class="text-[14px] font-semibold text-foreground">镜牢队伍轮换（FIFO 队列）</Text>
-            <StatusBadge text="待后端接入自动切换" tone="warn" textClass="text-[10px] leading-[13px]" />
+            <StatusBadge text="已接入后端轮换" tone="ok" textClass="text-[10px] leading-[13px]" />
           </View>
           <ActionButton
             testID="rotate-once-btn"
@@ -2196,6 +2245,19 @@ export function TeamsPage() {
           onChange={(v) => teamsSubView.set(v as TeamsSubView)}
         />
         <View class="flex-row flex-wrap items-center gap-1.5">
+          <Button
+            testID="collection-box-btn"
+            accessibilityLabel="查看已拥有收藏识别任务"
+            onPress={() => selectTask("collection_scan", true)}
+            class="px-2 py-1 rounded-[6px] border border-border/80 bg-card/70 flex-row items-center gap-1.5 hover:bg-accent/40 transition-colors"
+          >
+            <StatusBadge text="BOX" tone="info" textClass="text-[9px] leading-[12px]" />
+            <Text class="text-[10px] leading-[13px] text-muted-foreground">
+              {collectionReady()
+                ? `人格 ${collectionCounts().identities} · E.G.O ${collectionCounts().egos}`
+                : "未识别已拥有"}
+            </Text>
+          </Button>
           <ActionButton
             testID="preset-new-btn"
             label="从预设新建"

@@ -50,17 +50,49 @@ local function search_road_from_road_map(hard_mode)
     local win = tonumber(cfg.set_win_size) or 1080
     local scale = win / 1440
     local bus = nil
+    local bus_drags = 0
+
+    -- 非路线图帧（如刚进入战斗/事件转场中）直接放弃规划，避免误拖动或误判 bus 缺失。
+    if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
+        log.info("当前不在路线图界面，跳过路线规划")
+        return {}, {}
+    end
 
     local function find_bus_with_retry(attempts)
         local tries = attempts or 3
         for i = 1, tries do
             local p = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
-            if p then return p end
-            p = Auto.find_element("mirror/mybus_default_distance.png", { model = "normal", threshold = 0.70 })
-            if p then return p end
-            if i < tries then Auto.sleep(0.30) end
+            if p then
+                log.debug(string.format("[plan:dbg] find_bus hit=clam try=%d/%d pos=(%.0f,%.0f)", i, tries, p[1], p[2]))
+                return p
+            end
+            p = Auto.find_element("mirror/mybus_default_distance.png", {
+                model = "normal",
+                threshold = 0.74,
+                take_screenshot = true,
+            })
+            if p then
+                log.debug(string.format("[plan:dbg] find_bus hit=normal:0.74 try=%d/%d pos=(%.0f,%.0f)", i, tries, p[1], p[2]))
+                return p
+            end
+            log.debug(string.format("[plan:dbg] find_bus miss try=%d/%d", i, tries))
+            if i < tries then Auto.sleep(0.35) end
         end
         return nil
+    end
+
+    -- 节点面板/「进入」已显示（例如相机聚焦选中节点后的缩放地图）时直接进入，避免 bus 模板失配。
+    if Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+        for _ = 1, 3 do
+            if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+                Auto.sleep(0.45)
+                if not Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
+                    return true, true
+                end
+            else
+                break
+            end
+        end
     end
 
     if Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true }) then
@@ -91,8 +123,10 @@ local function search_road_from_road_map(hard_mode)
             end
             local dx = 80 * scale - bus_position[1]
             local dy = 690 * scale - bus_position[2]
-            Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 1.5, dx = dx, dy = dy })
-            Auto.sleep(0.5)
+            log.debug(string.format("[plan:dbg] drag_align #%d bus=(%.0f,%.0f) dx=%.0f dy=%.0f", bus_drags + 1, bus_position[1], bus_position[2], dx, dy))
+            Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.8, dx = dx, dy = dy })
+            bus_drags = bus_drags + 1
+            Auto.sleep(0.25)
             Auto.mouse_to_blank()
             local next_bus = find_bus_with_retry(2)
             if next_bus == nil then
@@ -109,16 +143,29 @@ local function search_road_from_road_map(hard_mode)
         end
     end
 
-    local bus_pos = Auto.find_element("mirror/mybus_default_distance.png") or find_bus_with_retry(2) or bus
+    local bus_pos = find_bus_with_retry(2) or bus
     if bus == nil then
         bus = bus_pos
     end
-    if bus == nil then
-        error("bus position not found on road map", 0)
+    if bus_pos == nil then
+        bus_pos = bus
     end
+    if bus == nil then
+        log.warning(string.format("未找到地图bus位置，无法规划路线 (drags=%d dt=%.2fs)", bus_drags, Auto.wall_s() - start_time))
+        return {}, {}
+    end
+    -- @debug-begin
+    local _dbg_id_t0 = Auto.wall_s()
+    -- @debug-end
     local all_nodes = resolve("identify_nodes", identify.identify_nodes)(bus[1])
+    -- @debug-begin
+    log.debug(string.format(
+        "[plan:dbg] identify_nodes count=%d dt=%.2fs",
+        all_nodes and #all_nodes or 0, Auto.wall_s() - _dbg_id_t0
+    ))
+    -- @debug-end
     if all_nodes == nil or #all_nodes == 0 then
-        log.warning("未识别到地图节点，无法规划路线")
+        log.warning(string.format("未识别到地图节点，无法规划路线 (drags=%d dt=%.2fs)", bus_drags, Auto.wall_s() - start_time))
         return {}, {}
     end
     local y_area = resolve("divide_the_area_by_y", identify.divide_the_area_by_y)(all_nodes)
@@ -171,8 +218,10 @@ local function search_road_from_road_map(hard_mode)
                 end
                 local dx = 550 * scale - bus_position[1]
                 local dy = set_y - bus_position[2]
-                Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 1.5, dx = dx, dy = dy })
-                Auto.sleep(0.5)
+                log.debug(string.format("[plan:dbg] drag_row=%s bus=(%.0f,%.0f) dx=%.0f dy=%.0f", tostring(reset_position), bus_position[1], bus_position[2], dx, dy))
+                Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.8, dx = dx, dy = dy })
+                bus_drags = bus_drags + 1
+                Auto.sleep(0.25)
                 Auto.mouse_to_blank()
                 bus_position = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
                 if bus_position == nil then
@@ -188,7 +237,21 @@ local function search_road_from_road_map(hard_mode)
     end
 
     local nodes_column = resolve("divide_the_area_by_x", identify.divide_the_area_by_x)(all_nodes)
+    -- @debug-begin
+    local _dbg_rd_t0 = Auto.wall_s()
+    -- @debug-end
     local connections = resolve("identify_road", identify.identify_road)(bus, nodes_column, bus_row)
+    -- @debug-begin
+    local _dbg_cols = {}
+    for ci = 1, #nodes_column do
+        _dbg_cols[ci] = tostring(#nodes_column[ci])
+    end
+    log.debug(string.format(
+        "[plan:dbg] y_areas=%d bus_row=%s reset=%s col_sizes=[%s] conns=%d road_dt=%.2fs",
+        #y_area, tostring(bus_row and bus_row.value or bus_row), tostring(reset_position),
+        table.concat(_dbg_cols, ","), #(connections or {}), Auto.wall_s() - _dbg_rd_t0
+    ))
+    -- @debug-end
 
     local route_graph = RouteGraph.new(nodes_column, bus_row, bus, hard_mode)
     route_graph:init_road(connections)
@@ -196,11 +259,18 @@ local function search_road_from_road_map(hard_mode)
     local min_weight, path = route_graph:find_min_weight_route()
     if path ~= nil and #path > 0 then
         local directions, road_class_list = route_graph:get_path_directions(path)
-        log.info("寻路规划: 最小权重=" .. tostring(min_weight) .. " 方向=" .. format_str_list(directions) .. " 路径=" .. format_str_list(road_class_list))
+        log.info(string.format(
+            "寻路规划: 最小权重=%s 方向=%s 路径=%s [nodes=%d cols=%d conns=%d drags=%d dt=%.2fs]",
+            tostring(min_weight), format_str_list(directions), format_str_list(road_class_list),
+            #all_nodes, #nodes_column, #(connections or {}), bus_drags, Auto.wall_s() - start_time
+        ))
         return directions, road_class_list
     end
 
-    log.warning("未能检测到有效路径")
+    log.warning(string.format(
+        "未能检测到有效路径 [nodes=%d cols=%d conns=%d drags=%d dt=%.2fs]",
+        #all_nodes, #nodes_column, #(connections or {}), bus_drags, Auto.wall_s() - start_time
+    ))
     return {}, {}
 end
 

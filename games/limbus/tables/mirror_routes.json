@@ -28,10 +28,10 @@
       "routeId": "hos_ryoshu_solo_normal_route",
       "nameZh": "小指良零商店 7 人极速路线",
       "nameEn": "Ryoshu Zero-Shop 7-Sinner Route",
-      "summaryZh": "星光永动（星际旅行 20 + 蜘蛛巢 70 = 90）；优先地狱鸡/某个世界/宅邸/自动/赌徒/遗忘/句点等短包，避开无慈悲小怪海与落泪/钉与锤/情感屈从/吞噬的慢包，1–5 层全跳商店。",
+      "summaryZh": "星光永动（星际旅行 20 + 蜘蛛巢 70 = 90）；优先地狱鸡/某个世界/自动/赌徒/遗忘/句点等短包，避开无慈悲小怪海与宅邸/落泪/钉与锤/情感屈从/吞噬的高危慢包，1–5 层全跳商店。",
       "floorCounts": [5],
       "floorThemePacks": [
-        { "startFloor": 1, "endFloor": 5, "packs": ["chick", "地狱鸡", "certain", "某个世界", "dregs", "宅邸", "automated", "自动", "gambl", "赌徒", "forgot", "遗忘", "bullet", "句点", "miracle", "区的奇"] }
+        { "startFloor": 1, "endFloor": 5, "packs": ["chick", "地狱鸡", "certain", "某个世界", "automated", "自动", "gambl", "赌徒", "forgot", "遗忘", "bullet", "句点", "miracle", "区的奇"] }
       ],
       "targetGifts": [
         { "id": "stone_tomb", "nameZh": "石冢", "nameEn": "Stone Tomb", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false }

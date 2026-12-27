@@ -116,7 +116,7 @@ pub const PersonaProfile = struct {
     arc_amp: f64,
     /// Probability of slight overshoot + correction on moves > 220px.
     overshoot_rate: f64,
-    /// Median click hold duration (ms) for log-normal sampling in [54, 78].
+    /// Median click hold duration (ms) for log-normal sampling in [85, 115].
     click_hold_mean_ms: f64,
     /// Log-normal spread for click hold duration in [0.16, 0.26].
     click_hold_sigma: f64,
@@ -320,7 +320,7 @@ pub const Humanizer = struct {
             .arc_bias = uniformFrom(prng, -0.18, 0.18),
             .arc_amp = uniformFrom(prng, 0.06, 0.16),
             .overshoot_rate = uniformFrom(prng, 0.03, 0.10),
-            .click_hold_mean_ms = uniformFrom(prng, 54.0, 78.0),
+            .click_hold_mean_ms = uniformFrom(prng, 85.0, 115.0),
             .click_hold_sigma = uniformFrom(prng, 0.16, 0.24),
             .click_drift_amp = uniformFrom(prng, 0.3, 1.5),
             .click_drift_angle = uniformFrom(prng, 0.0, two_pi),
@@ -583,14 +583,21 @@ pub const Humanizer = struct {
         var cur = clampIntoBox(@floatFromInt(tx), @floatFromInt(ty), tx, ty, box_w, box_h, win_w, win_h);
         for (0..n) |i| {
             const pre_us: u32 = if (!is_touch and i == 0)
-                @intFromFloat(@round(self.nextLogNormal(14_000.0, 0.24, 8_000.0, 24_000.0)))
+                @intFromFloat(@round(self.nextLogNormal(28_000.0, 0.22, 18_000.0, 45_000.0)))
             else
                 0;
 
-            const base_hold_ms = self.config.click_hold_override_ms orelse self.persona.click_hold_mean_ms;
-            const hold_med_us = base_hold_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.72, 1.65);
-            const hold_min_us: f64 = if (is_touch) 70_000.0 else 52_000.0;
-            const hold_cap_base: f64 = if (is_touch) 150_000.0 else 115_000.0;
+            // Keep Unity/Win32 clicks long enough (>=75ms) to survive 30-60 FPS & RDP frames,
+            // and never shrink an explicit click_hold_override_ms by effectiveSpeed().
+            const hold_med_us = if (self.config.click_hold_override_ms) |ov_ms|
+                ov_ms * 1000.0
+            else
+                self.persona.click_hold_mean_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.90, 1.30);
+            const hold_min_us: f64 = if (self.config.click_hold_override_ms) |ov_ms|
+                @min(75_000.0, ov_ms * 850.0)
+            else
+                75_000.0;
+            const hold_cap_base: f64 = if (is_touch) 160_000.0 else 155_000.0;
             const hold_max_us: f64 = @max(hold_cap_base, hold_med_us * 1.35);
             const hold_us: u32 = @intFromFloat(@round(self.nextLogNormal(hold_med_us, self.persona.click_hold_sigma, hold_min_us, hold_max_us)));
 
@@ -1246,7 +1253,7 @@ test "100 distinct seeds produce spread-out valid personas" {
         try testing.expect(p.arc_bias >= -0.18 and p.arc_bias <= 0.18);
         try testing.expect(p.arc_amp >= 0.06 and p.arc_amp <= 0.16);
         try testing.expect(p.overshoot_rate >= 0.03 and p.overshoot_rate <= 0.10);
-        try testing.expect(p.click_hold_mean_ms >= 54.0 and p.click_hold_mean_ms <= 78.0);
+        try testing.expect(p.click_hold_mean_ms >= 85.0 and p.click_hold_mean_ms <= 115.0);
         try testing.expect(p.tremor_freq_hz >= 7.5 and p.tremor_freq_hz <= 12.5);
         try testing.expect(p.sample_hz >= 130.0 and p.sample_hz <= 240.0);
         if (p.speed_factor < min_speed) min_speed = p.speed_factor;
@@ -1341,24 +1348,38 @@ test "planMove overshoot passes target and corrects back cleanly" {
     try testing.expect(found_overshoot);
 }
 
-test "planClick enforces anti-drop hold floor >= 70ms" {
+test "planClick enforces anti-drop hold floor >= 75ms" {
     const testing = std.testing;
     var h = Humanizer.initWithSeed(99, .{});
-    h.persona.click_hold_mean_ms = 60.0;
+    h.persona.click_hold_mean_ms = 90.0;
     for (0..200) |_| {
         const cp = h.planClick(true, 3, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (cp.slice()) |a| {
-            try testing.expect(a.hold_us >= 70_000);
+            try testing.expect(a.hold_us >= 75_000);
             try testing.expectEqual(@as(u32, 0), a.pre_us);
             try testing.expect(@abs(a.up_x - 500) <= 30);
             try testing.expect(@abs(a.up_y - 500) <= 16);
         }
         const mp = h.planClick(false, 2, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (mp.slice(), 0..) |a, idx| {
-            try testing.expect(a.hold_us >= 52_000 and a.hold_us <= 120_000);
-            if (idx == 0) try testing.expect(a.pre_us >= 8_000 and a.pre_us <= 24_000);
+            try testing.expect(a.hold_us >= 75_000 and a.hold_us <= 160_000);
+            if (idx == 0) try testing.expect(a.pre_us >= 18_000 and a.pre_us <= 45_000);
         }
     }
+
+    // Explicit click_hold_override_ms must not be shrunk by fast preset speed factor.
+    var h_ov = Humanizer.initWithSeed(123, .{ .preset = .fast, .click_hold_override_ms = 110.0 });
+    h_ov.persona.speed_factor = 0.62;
+    var sum_us: f64 = 0.0;
+    const samples: usize = 300;
+    for (0..samples) |_| {
+        const mp = h_ov.planClick(false, 1, 1.0, 500, 500, 80, 40, 1920, 1080);
+        const a = mp.slice()[0];
+        try testing.expect(a.hold_us >= 75_000 and a.hold_us <= 160_000);
+        sum_us += @floatFromInt(a.hold_us);
+    }
+    const mean_ms = (sum_us / @as(f64, @floatFromInt(samples))) / 1000.0;
+    try testing.expect(mean_ms >= 98.0 and mean_ms <= 125.0);
 }
 
 test "planSwipe kinds respect displacement tolerance and hold floors" {

@@ -94,6 +94,7 @@ end
 
 local function _run_reward_phase(self, run_start_time)
     log.info("开始进行镜牢奖励领取")
+    local claim_t0 = Auto.wall_s()
 
     if self.bequest_from_the_previous_game then
         self:get_reward_in_road()
@@ -148,13 +149,10 @@ local function _run_reward_phase(self, run_start_time)
                 failed = false
                 return "continue"
             end
+            -- 即使未满100%（如途中战败）也尝试领取阶段性通行证经验与星光，绝不点击「放弃领取奖励」。
             if Auto.click_element("mirror/claim_reward/claim_rewards_assets.png") then
+                log.info("未满100%结算，尝试领取阶段性奖励（不放弃）")
                 Auto.sleep(1)
-            end
-            if Auto.click_element("mirror/claim_reward/claim_forfeit_assets.png", {
-                model = "normal",
-                take_screenshot = true,
-            }) then
                 return "continue"
             end
         else
@@ -282,7 +280,10 @@ local function _run_reward_phase(self, run_start_time)
                     end
                 end
                 if self.pass_coins ~= nil and self.pass_coins ~= 0 then
-                    log.info("本次镜牢领取" .. tostring(self.pass_coins) .. "个通行证经验")
+                    if not self._pass_coins_logged then
+                        self._pass_coins_logged = true
+                        log.info("本次镜牢领取" .. tostring(self.pass_coins) .. "个通行证经验")
+                    end
                 else
                     log.warning("无法识别通行证经验数量，可能是UI发生变化")
                 end
@@ -337,6 +338,9 @@ local function _run_reward_phase(self, run_start_time)
     -- 计时结束
     local end_time = Auto.wall_s()
     local elapsed_time = end_time - run_start_time
+    if type(self._add_phase_time) == "function" then
+        self:_add_phase_time("claim", end_time - claim_t0, 1)
+    end
 
     if self.theme_pack_timing_start_count == 5 then -- 五层都从卡包页开始计时，才更新完整一轮的耗时历史。
         local cfg_config = cfg.config or cfg
@@ -446,11 +450,20 @@ local function _run_reward_phase(self, run_start_time)
     -- 从领奖页中途启动时，同样输出启动后这一段不完整的耗时。
     if self.current_floor_start_time == nil then
         self.current_floor_start_time = run_start_time
+        self.current_floor_time_complete = false
     end
     self:_log_floor_time(end_time, self.floor)
 
     if type(self._build_stat_payload) == "function" and type(Auto.record_stat) == "function" then
-        Auto.record_stat(self:_build_stat_payload("cleared", self.theme_pack_timing_start_count == 5, elapsed_time, 0))
+        if self.defeat_stat_recorded then
+            self.defeat_stat_recorded = false
+            log.info("跳过重复结算统计（本局战败已记录）")
+        else
+            Auto.record_stat(self:_build_stat_payload("cleared", self.theme_pack_timing_start_count == 5, elapsed_time, 0))
+            if type(self._log_run_summary) == "function" then
+                self:_log_run_summary("cleared", elapsed_time, 0)
+            end
+        end
     end
 
     -- 输出战斗总时间

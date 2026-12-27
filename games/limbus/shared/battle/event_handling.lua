@@ -79,6 +79,7 @@ function EventHandling:_click_first_hit(assets, now)
             my_crop = self.sinner_bbox,
         })
         if best_option then
+            log.info("[event_check] tier=" .. tostring(asset))
             Auto.mouse_action_with_pos(best_option)
             self.last_action_time = now
             self.fallback_offset = 0
@@ -97,9 +98,17 @@ function EventHandling:decision_event_handling_ocr(now)
     end
 
     local order = 0
+    local level_count = 0
+    local raw_text = ""
     local ok, err = pcall(function()
         local ocr_data = Auto.find_text_element("", self.sinner_bbox, { only_text = true })
+        if type(ocr_data) == "table" then
+            raw_text = table.concat(ocr_data.txts or ocr_data, " ")
+        elseif type(ocr_data) == "string" then
+            raw_text = ocr_data
+        end
         local levels = extract_levels(ocr_data or {})
+        level_count = #levels
         for _, level in ipairs(self.SUCCESS_LEVEL_PRIORITY) do
             local found_idx = nil
             for j = 1, #levels do
@@ -125,6 +134,10 @@ function EventHandling:decision_event_handling_ocr(now)
 
     local scale = cfg.set_win_size / 1440
     local sinner_index = (order + self.fallback_offset) % self.SINNER_COUNT
+    log.info(string.format(
+        "[event_check] tier=ocr_fallback idx=%d offset=%d levels=%d raw='%s'",
+        sinner_index, self.fallback_offset, level_count, string.sub(raw_text, 1, 60)
+    ))
     Auto.mouse_click({ (150 + 140 * sinner_index) * scale, 1300 * scale })
     self.last_action_time = now
     self.fallback_offset = (self.fallback_offset + 1) % self.SINNER_COUNT

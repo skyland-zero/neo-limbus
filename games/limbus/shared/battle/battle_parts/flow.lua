@@ -63,8 +63,76 @@ local function fight(self, opts)
     local acted_this_turn = false
     local defense_for_solo_used_this_turn = false
     local start_time = Auto.wall_s()
+    local battle_t0 = start_time
+    local last_turn_t = start_time
+    local turns_acted = 0
+    local turn_sum_s = 0
+    local max_turn_s = 0
+    local def_turns = 0
+    local end_reason = "unknown"
+    self.last_op_info = nil
+    -- @debug-begin
+    local _dbg_turn_polls = 0
+    local _dbg_turn_miss = 0
+    local _dbg_last_op_dt = 0
+    -- @debug-end
+
+    local function record_turn_elapsed(now)
+        if turns_acted > 0 then
+            local tdt = math.max(0, now - last_turn_t)
+            turn_sum_s = turn_sum_s + tdt
+            if tdt > max_turn_s then max_turn_s = tdt end
+            -- @debug-begin
+            log.debug(string.format(
+                "[battle:dbg] turn_done turn=%d dur=%.2fs op_dt=%.2fs polls=%d miss=%d wait=%.2fs",
+                turns_acted, tdt, _dbg_last_op_dt, _dbg_turn_polls, _dbg_turn_miss, waiting
+            ))
+            _dbg_turn_polls = 0
+            _dbg_turn_miss = 0
+            -- @debug-end
+            last_turn_t = now
+        end
+    end
+
+    local function finish_battle(ret)
+        local now = Auto.wall_s()
+        local dur = math.max(0, now - battle_t0)
+        if turns_acted > 0 then
+            local tail = math.max(0, now - last_turn_t)
+            if tail > max_turn_s then max_turn_s = tail end
+            turn_sum_s = turn_sum_s + tail
+        end
+        local avg_turn = turns_acted > 0 and (turn_sum_s / turns_acted) or 0
+        local op_info = type(self.last_op_info) == "table" and self.last_op_info or {}
+        self.last_battle_stats = {
+            end_reason = end_reason,
+            dur_s = dur,
+            turns = turns_acted,
+            avg_turn_s = avg_turn,
+            max_turn_s = max_turn_s,
+            polls = total_count,
+            miss = fail_count,
+            creature = op_info.is_creature == true,
+            dmg_p = use_damage_p,
+            def_turns = def_turns,
+            fail_times = tonumber(self.fail_times) or 0,
+        }
+        log.info(string.format(
+            "[battle] end=%s dur=%.1fs turns=%d avg_turn=%.1fs max_turn=%.1fs polls=%d miss=%d rate=%s%% creature=%s dmg_p=%s def_turns=%d fail_times=%d",
+            tostring(end_reason), dur, turns_acted, avg_turn, max_turn_s, total_count, fail_count,
+            format_match_rate(fail_count, total_count),
+            tostring(op_info.is_creature == true),
+            tostring(use_damage_p),
+            def_turns,
+            tonumber(self.fail_times) or 0
+        ))
+        return ret
+    end
 
     local function perform_battle_operation()
+        -- @debug-begin
+        local _dbg_op_t0 = Auto.wall_s()
+        -- @debug-end
         local limited_defense_succeeded, deferred = self:_battle_operation({
             first_turn = first_turn,
             turn_index = turn_index,
@@ -78,7 +146,22 @@ local function fight(self, opts)
             defense_for_solo_used_this_turn = defense_for_solo_used_this_turn,
         })
         if deferred then
+            log.debug(string.format("[battle:dbg] op_deferred turn=%d polls=%d", turn_index, total_count))
             return false
+        end
+        if not acted_this_turn then
+            local now_op = Auto.wall_s()
+            if turns_acted > 0 then
+                record_turn_elapsed(now_op)
+            end
+            turns_acted = turns_acted + 1
+            last_turn_t = now_op
+            -- @debug-begin
+            _dbg_last_op_dt = now_op - _dbg_op_t0
+            -- @debug-end
+            if type(self.last_op_info) == "table" and self.last_op_info.used_defense then
+                def_turns = def_turns + 1
+            end
         end
         acted_this_turn = true
         defense_for_solo_used_this_turn = defense_for_solo_used_this_turn or limited_defense_succeeded
@@ -94,14 +177,20 @@ local function fight(self, opts)
             start_time = math.max(start_time, Auto.get_restore_time())
         end
         if not infinite_battle and retry_mod.check_times(start_time, 900 + 300 * combat_count, false) then
+            end_reason = "timeout"
+            log.warning(string.format("[battle] 战斗超时(%.1fs)，返回主界面", Auto.wall_s() - battle_t0))
             back_init_menu_mod.back_init_menu()
             return false, true
         end
 
         total_count = total_count + 1
+        -- @debug-begin
+        _dbg_turn_polls = _dbg_turn_polls + 1
+        -- @debug-end
 
         if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
             if infinite_battle then return "continue" end
+            end_reason = "legend"
             return false, true
         end
 
@@ -157,8 +246,10 @@ local function fight(self, opts)
             Auto.sleep(1)
             start_time = Auto.wall_s()
             self.fail_times = self.fail_times + 1
+            log.info(string.format("[battle] 检测到全灭界面(dead_all) fail_times=%d turns=%d", self.fail_times, turns_acted))
             defense_for_solo_used_this_turn = false
             if self:reached_defeat_limit(defense_for_solo_state, defeat_limit) then
+                end_reason = "defeat"
                 return false, true
             end
             return "continue"
@@ -175,6 +266,8 @@ local function fight(self, opts)
                     dead_position[2] + 30 * my_scale,
                 }
                 if Auto.find_language_text("阵亡", "dead", dead_bbox) ~= false then
+                    log.info(string.format("[battle] 检测到阵亡提示，执行放弃重开 turns=%d", turns_acted))
+                    end_reason = "give_up"
                     while true do
                         Auto.mouse_to_blank()
                         if Auto.take_screenshot() ~= nil then
@@ -293,6 +386,7 @@ local function fight(self, opts)
                         math.floor((finishes_bbox[1] + finishes_bbox[3]) / 2),
                         math.floor((finishes_bbox[2] + finishes_bbox[4]) / 2),
                     })
+                    if not infinite_battle then end_reason = "event_continue" end
                     return infinite_battle and "continue" or "break"
                 end
                 event_chance = -1
@@ -313,6 +407,7 @@ local function fight(self, opts)
         end
 
         if Auto.find_element("mirror/road_in_mir/select_encounter_reward_card_assets.png") then
+            if not infinite_battle then end_reason = "reward_card" end
             return infinite_battle and "continue" or "break"
         end
 
@@ -344,16 +439,19 @@ local function fight(self, opts)
                 end
             end
             Auto.click_element("battle/battle_finish_confirm_assets.png")
+            if not infinite_battle then end_reason = "victory" end
             return infinite_battle and "continue" or "break"
         end
 
         if Auto.find_element("mirror/road_in_mir/legend_assets.png")
             or Auto.find_element("mirror/road_in_mir/acquire_ego_gift_card.png")
         then
+            if not infinite_battle then end_reason = "post_battle" end
             return infinite_battle and "continue" or "break"
         end
 
         if chance <= (math.floor(self.INIT_CHANCE / 2) + 1) and Auto.find_element("teams/identify_assets.png") then
+            if not infinite_battle then end_reason = "team_page" end
             return infinite_battle and "continue" or "break"
         end
 
@@ -361,6 +459,7 @@ local function fight(self, opts)
             return "continue"
         end
         if retry_mod.retry() == false then
+            end_reason = "retry_fail"
             return false, true
         end
 
@@ -368,7 +467,14 @@ local function fight(self, opts)
         Auto.sleep(waiting)
         waiting = self:_update_wait_time(waiting, true, total_count)
         fail_count = fail_count + 1
+        -- @debug-begin
+        _dbg_turn_miss = _dbg_turn_miss + 1
+        if fail_count % 5 == 0 then
+            log.debug(string.format("[battle:dbg] poll_miss miss=%d total=%d chance=%d wait=%.2fs", fail_count, total_count, chance, waiting))
+        end
+        -- @debug-end
         if chance < 0 then
+            if not infinite_battle then end_reason = "stalled" end
             return infinite_battle and "continue" or "break"
         end
         return "continue"
@@ -381,11 +487,14 @@ local function fight(self, opts)
     while self.running do
         local res, should_return = poll_once()
         if should_return then
-            return res
+            return finish_battle(res)
         end
         if res == "break" then
             break
         end
+    end
+    if not self.running and end_reason == "unknown" then
+        end_reason = "stopped"
     end
 
     self.defense_all_time = false
@@ -394,7 +503,7 @@ local function fight(self, opts)
         .. " 匹配总次数" .. tostring(total_count)
         .. " 匹配成功率" .. format_match_rate(fail_count, total_count) .. "%"
     )
-    return self.first_battle and first_battle_reward or nil
+    return finish_battle(self.first_battle and first_battle_reward or nil)
 end
 
 M.fight = fight

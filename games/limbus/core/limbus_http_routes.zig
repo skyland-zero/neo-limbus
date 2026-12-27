@@ -12,6 +12,7 @@ const api = automation.api;
 const http_ext = automation.http_extension;
 const team_code = @import("team_code.zig");
 const catalog_pack = @import("catalog_pack.zig");
+const collection_store = @import("collection_store.zig");
 
 const max_teams_bytes: usize = 1 << 20;
 const max_table_bytes: usize = 2 << 20;
@@ -1053,9 +1054,70 @@ fn handlePutUiPrefs(ctx: *http_ext.RouteContext, req: *const http_ext.Request, r
     res.json(.ok, "{\"ok\":true}\n");
 }
 
+fn handleGetCollection(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    _ = req;
+    const path = std.fs.path.join(ctx.alloc, &.{ gameDir(), "config", "collection.json" }) catch return;
+    defer ctx.alloc.free(path);
+
+    g_teams_mutex.lockUncancelable(ctx.io);
+    defer g_teams_mutex.unlock(ctx.io);
+
+    const raw = std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.alloc, .limited(collection_store.max_collection_bytes)) catch {
+        res.json(.ok, collection_store.default_collection_json);
+        return;
+    };
+    defer ctx.alloc.free(raw);
+    if (!collection_store.validPayload(ctx.alloc, raw)) {
+        res.json(.ok, collection_store.default_collection_json);
+        return;
+    }
+    res.json(.ok, raw);
+}
+
+fn handlePutCollection(ctx: *http_ext.RouteContext, req: *const http_ext.Request, res: *http_ext.ResponseWriter) void {
+    const body = req.readBody(ctx.alloc) catch |err| switch (err) {
+        error.PayloadTooLarge => {
+            res.fail(ctx.alloc, .payload_too_large, "collection JSON 超过 512 KB 上限");
+            return;
+        },
+        else => {
+            res.fail(ctx.alloc, .bad_request, "读取请求体失败");
+            return;
+        },
+    };
+    defer ctx.alloc.free(body);
+
+    const trimmed = std.mem.trim(u8, body, " \t\r\n");
+    if (trimmed.len == 0 or trimmed.len > collection_store.max_collection_bytes) {
+        res.fail(ctx.alloc, .bad_request, "请求体为空或过大");
+        return;
+    }
+    if (!collection_store.validPayload(ctx.alloc, trimmed)) {
+        res.fail(ctx.alloc, .bad_request, "无效的 collection JSON（需要 identities/egos 数字 ID 数组）");
+        return;
+    }
+
+    const path = std.fs.path.join(ctx.alloc, &.{ gameDir(), "config", "collection.json" }) catch {
+        res.fail(ctx.alloc, .internal_server_error, "路径解析失败");
+        return;
+    };
+    defer ctx.alloc.free(path);
+
+    g_teams_mutex.lockUncancelable(ctx.io);
+    defer g_teams_mutex.unlock(ctx.io);
+
+    writeFileAtomic(ctx.io, path, trimmed) catch {
+        res.fail(ctx.alloc, .internal_server_error, "collection.json 写入失败");
+        return;
+    };
+    res.json(.ok, "{\"ok\":true}\n");
+}
+
 pub const routes = [_]http_ext.Route{
     .{ .method = .GET, .path = "/api/teams", .handler = handleGetTeams },
     .{ .method = .PUT, .path = "/api/teams", .handler = handlePutTeams },
+    .{ .method = .GET, .path = "/api/collection", .handler = handleGetCollection },
+    .{ .method = .PUT, .path = "/api/collection", .handler = handlePutCollection },
     .{ .method = .GET, .path = "/api/teams/presets", .handler = handleGetPresets },
     .{ .method = .POST, .path = "/api/teams/code/inspect", .handler = handleInspectCode },
     .{ .method = .POST, .path = "/api/teams/code/generate", .handler = handleGenerateCode },

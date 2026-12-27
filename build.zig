@@ -13,7 +13,7 @@ pub fn build(b: *std.Build) void {
 
     const enable_opencv = b.option(bool, "opencv", "Install trimmed OpenCV shim DLL next to agent") orelse true;
     const strip = b.option(bool, "strip", "Strip debug symbols") orelse false;
-    const enable_debug_logs = b.option(bool, "debug-logs", "Include debug/timing logs (default: true in Debug, false in Release*)") orelse (optimize == .debug);
+    const enable_debug_logs = b.option(bool, "debug-logs", "Include debug/timing logs (default: true; release packaging passes -Ddebug-logs=false)") orelse true;
     const build_options = b.addOptions();
     build_options.addOption(bool, "ort", false);
     build_options.addOption(bool, "opencv", enable_opencv);
@@ -355,6 +355,17 @@ pub fn build(b: *std.Build) void {
     gen_routes_run.addPassthruArgs();
     const gen_routes_step = b.step("gen-routes-lua", "Generate games/limbus/shared/mirror/routes_data.lua from tables/mirror_routes.json");
     gen_routes_step.dependOn(&gen_routes_run.step);
+
+    const gen_col_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_collection_lua.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gen_col_exe = b.addExecutable(.{ .name = "limbus-gen-collection-lua", .root_module = gen_col_mod });
+    const gen_col_run = b.addRunArtifact(gen_col_exe);
+    gen_col_run.addPassthruArgs();
+    const gen_col_step = b.step("gen-collection-lua", "Generate games/limbus/shared/collection/catalog_data.lua from games/limbus/tables/*.tsv");
+    gen_col_step.dependOn(&gen_col_run.step);
 
     const fetch_cat_mod = b.createModule(.{
         .root_source_file = b.path("games/limbus/tools/fetch_catalog.zig"),

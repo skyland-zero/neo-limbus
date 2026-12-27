@@ -241,6 +241,12 @@ local function score_card(info, strategy, opts)
         bonus = bonus + w.secondary_bonus
     end
 
+    -- Optional guard against OCR-missed blank trial text beating a known mild card solely on bonus.
+    local unknown_pen = tonumber(req.unknown_trial_penalty) or 0
+    if #parsed == 0 and unknown_pen > 0 then
+        penalty = penalty + unknown_pen
+    end
+
     return bonus - penalty, parsed, has_coin_power
 end
 

@@ -17,7 +17,7 @@
 
 - **Zig 层**：
   - 高频调试日志、时间戳采集（如 `[ocrtime]` / `[ocrbox]`）统一包在 `if (comptime build_options.debug_logs) { ... }` 中。
-  - `build.zig` 的 `-Ddebug-logs` 选项默认 `Debug` 为 `true`、`Release*` 为 `false`，通过单一 `build_options.createModule()` 共享给 `neo_automation` 和 `neo_limbus_game`。
+  - `build.zig` 的 `-Ddebug-logs` 选项默认**所有模式（含本地 `ReleaseFast`）均为 `true`**，`dev/package_release.ps1`（GitHub Actions 发布构建）显式传 `-Ddebug-logs=false` 才在编译期裁剪；通过单一 `build_options.createModule()` 共享给 `neo_automation` 和 `neo_limbus_game`。
   - 关键启动状态、`[warn]` 与 `[error]` 告警保留，便于排查用户反馈。
 - **Lua 层**：
   - 调试日志统一写成独立语句 `log.debug(...)` / `log_obj.debug(...)`（避免放进赋值、`return` 或带副作用的表达式里）。

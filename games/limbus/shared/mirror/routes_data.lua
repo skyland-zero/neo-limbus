@@ -43,8 +43,6 @@ local ROUTES = {
                     "地狱鸡",
                     "certain",
                     "某个世界",
-                    "dregs",
-                    "宅邸",
                     "automated",
                     "自动",
                     "gambl",

@@ -450,6 +450,27 @@ export function createTasks(teamChoices: () => OptionChoice[]): TaskMeta[] {
       options: [teamOpt("team", "目标编队", "1", "常规")],
     },
     {
+      id: "collection_scan",
+      name: "识别已获取",
+      description: "扫描罪人「全人格 / 全 E.G.O」列表，识别已拥有的人格与 E.G.O 并保存到本地收藏。",
+      group: "工具",
+      options: [
+        {
+          key: "scope",
+          label: "识别范围",
+          kind: "select",
+          defaultValue: "both",
+          section: "常规",
+          summary: true,
+          choices: [
+            { value: "both", label: "人格 + E.G.O" },
+            { value: "identities", label: "仅人格" },
+            { value: "egos", label: "仅 E.G.O" },
+          ],
+        },
+      ],
+    },
+    {
       id: "screenshot",
       name: "辅助截图",
       description: "截取当前子会话游戏画面并保存到本地目录。",

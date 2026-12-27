@@ -50,6 +50,10 @@ function Shop:heal_sinner()
     local loop_count = 16
     Auto.set_model("clam")
     log.debug("开始执行罪人治疗模块")
+    -- @debug-begin
+    local _dbg_heal_t0 = Auto.wall_s()
+    local _dbg_heal_reason = "done"
+    -- @debug-end
     local sinner_be_heal = false
     local money_fail_count = 0
 
@@ -67,6 +71,9 @@ function Shop:heal_sinner()
             Auto.set_model("aggressive")
         end
         if loop_count < 0 then
+            -- @debug-begin
+            _dbg_heal_reason = "timeout"
+            -- @debug-end
             log.error("治疗罪人失败")
             return "break"
         end
@@ -74,6 +81,9 @@ function Shop:heal_sinner()
         if sinner_be_heal == true
             and Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
             if Auto.find_element("mirror/shop/shop_coins_assets.png", { take_screenshot = true }) then
+                -- @debug-begin
+                _dbg_heal_reason = "healed"
+                -- @debug-end
                 return "break"
             elseif Auto.find_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
                 return "continue"
@@ -94,11 +104,17 @@ function Shop:heal_sinner()
                     money_fail_count = money_fail_count + 1
                     log.warning("无法读取剩余金钱，跳过治疗")
                     if money_fail_count >= 2 then
+                        -- @debug-begin
+                        _dbg_heal_reason = "money_fail"
+                        -- @debug-end
                         return "break"
                     end
                     return "continue"
                 end
                 if money < 100 then
+                    -- @debug-begin
+                    _dbg_heal_reason = "low_money:" .. tostring(money)
+                    -- @debug-end
                     log.debug("金币不足，无法治疗罪人")
                     return "break"
                 end
@@ -120,6 +136,12 @@ function Shop:heal_sinner()
             break
         end
     end
+    -- @debug-begin
+    log.debug(string.format(
+        "[shop:heal:dbg] reason=%s healed=%s loops_used=%d dt=%.2fs",
+        _dbg_heal_reason, tostring(sinner_be_heal), 16 - loop_count, Auto.wall_s() - _dbg_heal_t0
+    ))
+    -- @debug-end
     Auto.set_model("clam")
 end
 
@@ -134,6 +156,11 @@ function Shop:enhance_gifts()
     end
 
     log.info("[shop:enhance] 开始执行饰品升级模块")
+    -- @debug-begin
+    local _dbg_enh_t0 = Auto.wall_s()
+    local _dbg_enh_cnt = 0
+    local _dbg_enh_skip = 0
+    -- @debug-end
 
     local my_scale = cfg.set_win_size / 1440
     local loop_try_count = 14
@@ -188,12 +215,20 @@ function Shop:enhance_gifts()
                 )
                 if level_IV then
                     if check_enhanced(level_IV) == false then
+                        log.debug(string.format("[shop:enhance:dbg] 点击本体系IV级 (%.0f,%.0f)", level_IV[1], level_IV[2]))
                         Auto.mouse_click({ level_IV[1], level_IV[2] })
                         if self:ego_gift_to_power_up() == false then
                             broken = true
                         else
                             self.enhance_gifts_list[#self.enhance_gifts_list + 1] = level_IV
+                            -- @debug-begin
+                            _dbg_enh_cnt = _dbg_enh_cnt + 1
+                            -- @debug-end
                         end
+                    else
+                        -- @debug-begin
+                        _dbg_enh_skip = _dbg_enh_skip + 1
+                        -- @debug-end
                     end
                     if not broken then
                         system_level_IV = true
@@ -263,14 +298,23 @@ function Shop:enhance_gifts()
                     end
                     for _, gift in ipairs(gifts) do
                         if check_enhanced(gift) == false then
+                            log.debug(string.format("[shop:enhance:dbg] 点击体系饰品 (%.0f,%.0f)", gift[1], gift[2]))
                             Auto.mouse_click({ gift[1], gift[2] })
                             if self:ego_gift_to_power_up() == false then
+                                log.debug("[shop:enhance:dbg] ego_gift_to_power_up=false，终止本轮升级")
                                 next_gift = false
                                 break
                             else
                                 self.enhance_gifts_list[#self.enhance_gifts_list + 1] = gift
+                                -- @debug-begin
+                                _dbg_enh_cnt = _dbg_enh_cnt + 1
+                                -- @debug-end
                             end
                             next_gift = false
+                        else
+                            -- @debug-begin
+                            _dbg_enh_skip = _dbg_enh_skip + 1
+                            -- @debug-end
                         end
                     end
                 end
@@ -302,6 +346,12 @@ function Shop:enhance_gifts()
         end
     end
 
+    -- @debug-begin
+    log.debug(string.format(
+        "[shop:enhance:dbg] upgraded=%d skipped=%d cached=%d loops_left=%d dt=%.2fs",
+        _dbg_enh_cnt, _dbg_enh_skip, #self.enhance_gifts_list, loop_count, Auto.wall_s() - _dbg_enh_t0
+    ))
+    -- @debug-end
     if retry_mod.retry() == false then
         error(RestartGame, 0)
     end
