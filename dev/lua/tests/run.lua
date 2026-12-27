@@ -157,6 +157,13 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
         opening_bonus = { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 },
         use_starlight = true,
         starlight_auto_tier = true,
+        ignore_shop = { 1, 1, 1, 1, 1 },
+        shop_strategy = 0,
+        do_not_buy = true,
+        do_not_fuse = true,
+        do_not_enhance = true,
+        max_normal_refresh = 0,
+        shop_allow_starlight_fuse = false,
     }, 1)
     local auto_entered = false
     set_responder(function(op, a)
@@ -183,8 +190,10 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     local ok_auto_low, err_auto_low = pcall(function() prep.enter_mir_with_star(m_auto) end)
     check(ok_auto_low and auto_entered, "auto_tier at owned=57 proceeds without aborting: " .. tostring(err_auto_low))
     check(m_auto.observe_ego_gift == false and m_auto.require_spiderweb == false, "auto_tier at owned=57 disables observe and spiderweb gate")
-    check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil and m_auto.use_damage_p == true, "auto_tier at owned=57 disables defense and enables damage P")
+    check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil and m_auto.use_damage_p == false, "auto_tier at owned=57 disables defense and defaults to winrate P")
     check(m_auto.use_starlight == true and m_auto.opening_bonus[3] == 0, "auto_tier at owned=57 zeroes bonuses and keeps use_starlight=true")
+    check(m_auto.shop.ignore_shop[1] == 0 and m_auto.shop.ignore_shop[2] == 0 and m_auto.shop.ignore_shop[3] == 0 and m_auto.shop.ignore_shop[4] == 1 and m_auto.shop.ignore_shop[5] == 1, "auto_tier zero enables 1-3F shops")
+    check(m_auto.shop.do_not_buy == false and m_auto.shop.do_not_fuse == false and m_auto.shop.do_not_enhance == false and m_auto.shop.fuse_switch == true and m_auto.shop.allow_starlight_fuse == false and m_auto.shop.max_normal_refresh == 1, "auto_tier zero enables non-starlight shop actions")
     check(m_auto:ensure_spiderweb_confirmed("fight") == true, "auto_tier downgraded run passes spiderweb gate")
     check(m_auto.starlight_configured == true, "auto_tier marks starlight_configured to avoid duplicate OCR")
     local ocr_reenter = 0
@@ -258,6 +267,13 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     check(ok_obs_win and obs_ret == true, "observe succeeds when 1/1 and confirmed ok=" .. tostring(ok_obs_win) .. " ret=" .. tostring(obs_ret))
     check(mirror_req.spiderweb_confirmed == true and mirror_req.defense_for_solo_state.observer.no_revive == true, "observe enables no_revive only after confirmation")
     check(mirror_req:ensure_spiderweb_confirmed("fight") == true, "ensure_spiderweb_confirmed passes after confirmation")
+    check(mirror_req.observe_done == true, "observe marks observe_done=true after confirmation")
+    local obs_reenter_calls = 0
+    set_responder(function(op)
+        if op == "find_element" then obs_reenter_calls = obs_reenter_calls + 1; return { found = false } end
+        return { ok = true }
+    end)
+    check(obs_mod.select_observe_ego_gift(mirror_req) == true and obs_reenter_calls == 0, "select_observe_ego_gift skips duplicate re-entry once confirmed")
     set_responder(function() return { ok = true } end)
 end
 
@@ -323,6 +339,110 @@ local function test_run12_log_optimizations(check, set_responder)
     end)
     local tp_live = obs:read_team_page_live_count()
     check(tp_live == 1 and not saved_crop, "team page retries fade-in OCR before saving unknown crop")
+
+    -- 4) mybus fallback does not consume queue while map stays visible
+    local mm2 = sr.MirrorMap.new(2, false)
+    mm2.floor_map = { "M", "D" }
+    mm2.enter_next_node = function() return true, "mybus" end
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" and type(a.target) == "string" and a.target:find("legend_assets.png", 1, true) then
+            return { found = true, x = 100, y = 100 }
+        end
+        return { found = false }
+    end)
+    road.search_road({ mirror_map = mm2 })
+    check(mm2.floor_map[1] == "M" and #mm2.floor_map == 2, "mybus fallback preserves queue if legend stays visible")
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        return { found = false }
+    end)
+    road.search_road({ mirror_map = mm2 })
+    check(mm2.floor_map[1] == "D" and #mm2.floor_map == 1, "mybus fallback consumes queue after leaving map")
+
+    -- 5) Attendance popup OCR dismiss + free-only claim (never catch-up / paid lunacy)
+    local bim = require("shared.system.back_init_menu")
+    check(bim.is_attendance_popup_text("Christmas Attendance Check Event") == true, "attendance popup en header match")
+    check(bim.is_attendance_popup_text("活动签到") == true, "attendance popup zh match")
+    check(bim.is_attendance_popup_text("Mirror Dungeon") == false, "attendance popup rejects non-attendance text")
+    check(bim.is_attendance_grid_point_safe(720, 616, 1920, 1080) == true, "grid point Day 4 is safe")
+    check(bim.is_attendance_grid_point_safe(1100, 885, 1920, 1080) == false, "Attendance Catch-up button is blocked by safe clamp")
+    check(bim.is_paid_catchup_dialog_text("Spend 130 Paid Lunacy?") == true, "paid lunacy guard catches en dialog")
+    check(bim.is_paid_catchup_dialog_text("是否消耗130付费狂气补签？") == true, "paid lunacy guard catches zh dialog")
+    check(bim.is_paid_catchup_dialog_text("Christmas Attendance Check Event") == false, "paid lunacy guard ignores normal banner")
+
+    local clicks = {}
+    local esc_count = 0
+    local day4_claimed = false
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then return { found = false } end
+        if op == "find_regions_by_color" then
+            -- Day 4 (x ~ 735..782, y ~ 552..600) has low lock area (33); all others locked (200)
+            local roi = a.roi or { 0, 0, 0, 0 }
+            local is_day4 = roi[1] >= 720 and roi[1] <= 760 and roi[2] >= 540 and roi[2] <= 570
+            if a.rg_diff_min == 0 then
+                return { ok = true, items = { { roi[1] + 5, roi[2] + 5, is_day4 and 99 or 210 } } }
+            end
+            return { ok = true, items = { { roi[1] + 5, roi[2] + 5, is_day4 and 66 or 10 } } }
+        end
+        if op == "ocr_canvas" then
+            local c = a.crop or { 0, 0, 0, 0 }
+            if c[2] >= 800 then return { ok = true, txts = { "Attendance Catch-up" } } end
+            if c[1] >= 220 and c[1] <= 640 and c[2] >= 570 and c[2] <= 610 then
+                return { ok = true, txts = { "COMPLETE" } }
+            end
+            if day4_claimed and c[1] >= 650 and c[1] <= 700 and c[2] >= 570 and c[2] <= 610 then
+                return { ok = true, txts = { "COMPLETE" } }
+            end
+            return { ok = true, txts = { "" } }
+        end
+        if op == "mouse_click" then
+            clicks[#clicks + 1] = { a.x, a.y }
+            if a.x >= 680 and a.x <= 760 and a.y >= 580 and a.y <= 660 then
+                day4_claimed = true
+            end
+            return { ok = true }
+        end
+        if op == "key_press" and a.key == "esc" then esc_count = esc_count + 1; return { ok = true } end
+        return { ok = true }
+    end)
+    local dismissed = bim.dismiss_event_popup()
+    check(dismissed == true and day4_claimed == true and #clicks >= 3, "dismiss_event_popup claims Day 4 then closes")
+    check(clicks[#clicks][1] > 1700 and clicks[#clicks][2] > 220 and clicks[#clicks][2] < 280, "dismiss_event_popup closes yellow X last")
+    local hit_catchup = false
+    for _, pt in ipairs(clicks) do
+        if pt[2] >= 830 then hit_catchup = true end
+    end
+    check(not hit_catchup and esc_count == 0, "dismiss_event_popup never touches Catch-up row")
+
+    -- Post-click paid lunacy kill switch test
+    local paid_clicks = 0
+    local paid_esc = 0
+    set_responder(function(op, a)
+        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+        if op == "find_element" then return { found = false } end
+        if op == "find_regions_by_color" then
+            local roi = a.roi or { 0, 0, 0, 0 }
+            local is_day4 = roi[1] >= 720 and roi[1] <= 760 and roi[2] >= 540 and roi[2] <= 570
+            if a.rg_diff_min == 0 then
+                return { ok = true, items = { { roi[1] + 5, roi[2] + 5, is_day4 and 99 or 210 } } }
+            end
+            return { ok = true, items = { { roi[1] + 5, roi[2] + 5, is_day4 and 66 or 10 } } }
+        end
+        if op == "ocr_canvas" then
+            local c = a.crop or { 0, 0, 0, 0 }
+            if paid_clicks > 0 and c[1] >= 500 and c[2] >= 300 and c[2] <= 360 then
+                return { ok = true, txts = { "Spend 130 Paid Lunacy?" } }
+            end
+            return { ok = true, txts = { "" } }
+        end
+        if op == "mouse_click" then paid_clicks = paid_clicks + 1; return { ok = true } end
+        if op == "key_press" and a.key == "esc" then paid_esc = paid_esc + 1; return { ok = true } end
+        return { ok = true }
+    end)
+    local paid_claimed, paid_aborted = bim.claim_free_attendance_tiles()
+    check(paid_claimed == 0 and paid_aborted == true and paid_esc >= 2, "paid lunacy dialog triggers immediate ESC abort")
 
     set_responder(function() return { ok = true } end)
 end

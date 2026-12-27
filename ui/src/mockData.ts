@@ -203,7 +203,7 @@ export function createTasks(teamChoices: () => OptionChoice[]): TaskMeta[] {
       description: "循环执行当前界面战斗，直至手动停止（对照 AALC 工具箱无限战斗）。",
       group: "镜牢与战斗",
       options: [
-        { key: "useDamageP", label: "启用伤害 P", kind: "switch", defaultValue: "on", section: "战斗选项" },
+        { key: "useDamageP", label: "启用伤害 P", kind: "switch", defaultValue: "off", section: "战斗选项" },
         { key: "prioritizeSkill3", label: "优先三技能", kind: "switch", defaultValue: "off", section: "战斗选项" },
         { key: "avoidSkill3", label: "避免三技能", kind: "switch", defaultValue: "off", section: "战斗选项" },
       ],
@@ -417,7 +417,7 @@ export function defaultMirrorConfig(system: SystemName = "tremor"): TeamMirrorCo
     secondSystemUpgrade: false,
     avoidSkill3: false,
     prioritizeSkill3: false,
-    useDamageP: true,
+    useDamageP: false,
     reFormationEachFloor: false,
     defenseStrategy: "none",
     useStarlight: false,

@@ -39,7 +39,7 @@ local STRATEGIES = {
     },
     prioritize_s3 = {
         id = "prioritize_s3",
-        use_damage_p = true,
+        use_damage_p = false,
         skill_bias = "prioritize_s3",
         prioritize_skill_3 = true,
         avoid_skill_3 = false,

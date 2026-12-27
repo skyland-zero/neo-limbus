@@ -114,6 +114,10 @@ local function read_select_counter(bbox)
 end
 
 local function select_observe_ego_gift(self)
+    if self.observe_done or (self.require_spiderweb and self.spiderweb_confirmed) then
+        log.debug("观测饰品已完成，跳过重复进入")
+        return true
+    end
     -- 观测EGO饰品选择
     local targets = self.observe_ego_gift_selected or {}
     log.info(string.format(
@@ -384,6 +388,7 @@ local function select_observe_ego_gift(self)
 
     if confirmed and selected_spiderweb then
         self.spiderweb_confirmed = true
+        self.observe_done = true
         if self.defense_for_solo_state and type(self.defense_for_solo_state.enable_run_cache) == "function" then
             self.defense_for_solo_state:enable_run_cache()
         end
@@ -393,6 +398,8 @@ local function select_observe_ego_gift(self)
             "observe_spiderweb_confirm_failed",
             "未能确认获取必需观测饰品「赤红纠缠的蜘蛛巢」，已中止任务，禁止继续战斗"
         )
+    else
+        self.observe_done = true
     end
 
     for _ = 1, 5 do

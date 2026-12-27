@@ -16,7 +16,8 @@ function Shop:in_shop(layer)
     self.current_floor = tonumber(layer) or 1
     local shop_t0 = Auto.wall_s()
     local phase_times = {}
-    if self.route_id and self.route_id ~= "" then
+    local shop_ignored = layer >= 1 and layer <= 5 and is_enabled(self.ignore_shop[layer])
+    if (not shop_ignored) and self.route_id and self.route_id ~= "" then
         local prot = self:get_protected_gift_names(self.current_floor)
         local recs = self:get_active_fusion_recipes(self.current_floor)
         if #prot.raw > 0 or #recs > 0 then

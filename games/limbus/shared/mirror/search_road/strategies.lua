@@ -250,12 +250,9 @@ local function copy_array(src)
     return out
 end
 
-function MirrorMap:get_next_step()
+function MirrorMap:peek_next_step()
     if #self.floor_map > 0 then
-        local next_step = table.remove(self.floor_map, 1)
-        if next_step ~= nil then
-            return next_step
-        end
+        return self.floor_map[1]
     end
 
     local search_fn = resolve("search_road_from_road_map", planner.search_road_from_road_map)
@@ -289,9 +286,24 @@ function MirrorMap:get_next_step()
     }
 
     if #self.floor_map > 0 then
-        return table.remove(self.floor_map, 1)
+        return self.floor_map[1]
     end
     return false
+end
+
+function MirrorMap:consume_next_step()
+    if type(self.floor_map) == "table" and #self.floor_map > 0 then
+        return table.remove(self.floor_map, 1)
+    end
+    return nil
+end
+
+function MirrorMap:get_next_step()
+    local next_step = self:peek_next_step()
+    if type(next_step) == "string" then
+        return self:consume_next_step()
+    end
+    return next_step
 end
 
 function MirrorMap:enter_next_node(next_step)
@@ -310,16 +322,18 @@ function MirrorMap:enter_next_node(next_step)
         Auto.mouse_click({ next_position[1], next_position[2] })
         Auto.sleep(1.25)
         if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
-            return true
+            log.debug("enter_next_node(" .. tostring(next_step) .. ") 命中节点点击")
+            return true, "node"
         end
     end
     if Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true }) then
         Auto.sleep(1.25)
         if Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
-            return true
+            log.info("enter_next_node(" .. tostring(next_step) .. ") 命中 mybus 原地兜底点击")
+            return true, "mybus"
         end
     end
-    return false
+    return false, "miss"
 end
 
 function MirrorMap:_get_next_position(direction)
@@ -343,7 +357,7 @@ function MirrorMap:_get_next_position(direction)
                 bus_position[2] + road[2],
             }
         end
-        Auto.sleep(1)
+        Auto.sleep(0.35)
     end
     return nil
 end

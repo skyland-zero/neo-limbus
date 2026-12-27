@@ -11,7 +11,7 @@ local M = {}
 
 local FLOOR_BAND_ROI = { 760, 495, 1860, 590 }
 local FLOOR_CLEAR_MIN_AREA = 300
-local THEME_PACK_TITLE_RATIO = { 0.32, 0.04, 0.68, 0.16 }
+local THEME_PACK_TITLE_RATIO = { 0.32, 0.11, 0.68, 0.22 }
 
 local function clear_badge_mask()
     return { r_min = 190, rg_diff_min = 60, g_max = 255, b_max = 255, close_size = 3, close_iter = 2 }
@@ -84,6 +84,11 @@ local function get_floor(previous_floor, setting_assets)
     -- Fast path on theme-pack selection screen: OCR top-center title ("选择1层主题卡包" / "Floor 1") with zero clicks.
     if setting_assets == "mirror/theme_pack/theme_pack_setting_assets.png" then
         local title_floor, title_text = read_floor_from_title()
+        if title_floor == nil then
+            Auto.sleep(0.45)
+            Auto.take_screenshot()
+            title_floor, title_text = read_floor_from_title()
+        end
         if title_floor ~= nil then
             if title_floor ~= previous_floor + 1 then
                 log.info("楼层识别异常：上一层为 " .. tostring(previous_floor) .. "，预计当前为 " .. tostring(previous_floor + 1) .. "，实际识别为 " .. tostring(title_floor) .. "，使用识别结果继续")

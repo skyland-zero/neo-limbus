@@ -48,18 +48,38 @@ local function _search_road_impl(self)
         log.debug("简单键盘寻路失败，回退到常规寻路")
     end
 
+    local has_peek = type(self.mirror_map.peek_next_step) == "function"
+        and type(self.mirror_map.consume_next_step) == "function"
     local routed = false
+    local routed_dir = nil
+    local routed_src = nil
     local ok, err = pcall(function()
-        local next_node = self.mirror_map:get_next_step()
+        local next_node = has_peek and self.mirror_map:peek_next_step() or self.mirror_map:get_next_step()
         if next_node then
             if next_node == true then
                 routed = true
+                routed_src = "direct"
                 return
             end
-            if self.mirror_map:enter_next_node(next_node) then
+            local entered, enter_src = self.mirror_map:enter_next_node(next_node)
+            if entered then
                 routed = true
+                routed_dir = next_node
+                routed_src = enter_src or "node"
+                if has_peek and routed_src ~= "mybus" then
+                    self.mirror_map:consume_next_step()
+                end
                 return
             end
+            if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
+                log.info("进入下一节点(" .. tostring(next_node) .. ")期间已离开地图，保留队列并跳过回退")
+                routed = true
+                routed_dir = next_node
+                routed_src = "left_map"
+                return
+            end
+            log.info("路线已规划(方向=" .. tostring(next_node) .. ")但进入节点失败，保留队列并回退最近节点法")
+            return
         end
         log.info("未能构建路线图，尝试使用最近节点法重新寻路")
     end)
@@ -72,6 +92,24 @@ local function _search_road_impl(self)
         Auto.mouse_to_blank()
     elseif routed then
         Auto.mouse_to_blank()
+        if routed_src ~= "left_map" then
+            local wait_t0 = Auto.wall_s()
+            local left_map = false
+            for _ = 1, 16 do
+                if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
+                    left_map = true
+                    break
+                end
+                Auto.sleep(0.25)
+            end
+            if has_peek and routed_src == "mybus" and left_map then
+                self.mirror_map:consume_next_step()
+            end
+            log.debug(string.format(
+                "等待离开路线图结束: dir=%s src=%s waited=%.2fs left_map=%s",
+                tostring(routed_dir), tostring(routed_src), Auto.wall_s() - wait_t0, tostring(left_map)
+            ))
+        end
         return true
     else
         Auto.mouse_to_blank()
@@ -210,6 +248,9 @@ local function re_start(self)
         Auto.record_stat(self:_build_stat_payload("defeated", false, defeat_elapsed, self.floor))
     end
     self.first_battle = true
+    self.starlight_configured = false
+    self.observe_done = false
+    self.spiderweb_confirmed = false
     self.start_time = Auto.wall_s()
     self.solo_formation_attempts = 0
     if self.defense_for_solo then
@@ -241,6 +282,7 @@ end
 M.re_start = re_start
 
 local function event_handling(self)
+    log.info("开始执行 镜牢事件")
     -- 遇到有SKIP的情况
     local event_start_time = Auto.wall_s()
     local loop_count = 30
@@ -423,6 +465,8 @@ local function event_handling(self)
     local event_elapsed_time = event_end_time - event_start_time
     self.event_total_time = self.event_total_time + event_elapsed_time
     self.event_times = self.event_times + 1
+    log.info("结束执行 镜牢事件")
+    log.debug("结束执行 镜牢事件 耗时:" .. util.format_hms(event_elapsed_time))
     if self._push_live_stat then self:_push_live_stat("event", true) end
 end
 M.event_handling = event_handling

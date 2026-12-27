@@ -35,8 +35,10 @@ local function run(self)
     -- 本次运行的开始时间
     local run_start_time = Auto.wall_s()
 
-    if Auto.click_element("home/drive_assets.png")
+    if Auto.find_element("home/drive_assets.png")
         or Auto.find_element("home/window_assets.png") then
+        back_init_menu_mod.dismiss_event_popup()
+        Auto.click_element("home/drive_assets.png")
         Auto.sleep(0.5)
         make_enkephalin_mod.make_enkephalin_module()
     end
@@ -124,7 +126,7 @@ local function run(self)
             local new_floor = (not theme_pack_active) or preparing
             local previous_floor = nil
             if new_floor then
-                Auto.sleep(2) -- 等待主题包页面加载完成再打开楼层设置
+                Auto.sleep(1.0) -- 等待主题包页面加载完成再做标题OCR（未命中时 get_floor 会重试一次）
                 previous_floor = self.floor
                 self.floor = get_floor_mod.get_floor(self.floor, "mirror/theme_pack/theme_pack_setting_assets.png")
                 self.floor_detect_failed = (self.floor == 0)
@@ -389,9 +391,13 @@ local function run(self)
             return "continue"
         end
 
-        -- 在主界面时，开始进入镜牢
-        if Auto.click_element("home/drive_assets.png")
+        -- 在主界面时，开始进入镜牢（先拦截半透明活动签到弹窗，避免透视命中 Drive/Window）
+        if Auto.find_element("home/drive_assets.png")
             or Auto.find_element("home/window_assets.png") then
+            if back_init_menu_mod.dismiss_event_popup() then
+                return "continue"
+            end
+            Auto.click_element("home/drive_assets.png")
             log.info("主界面命中 Drive/Window，开始 road_to_mir")
             Auto.sleep(0.5)
             if self:road_to_mir() and self.bequest_from_the_previous_game then
@@ -417,8 +423,9 @@ local function run(self)
             return "continue"
         end
 
-        if Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
-            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox }) then
+        if (not self.observe_done) and (not self.spiderweb_confirmed)
+            and (Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
+            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })) then
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
@@ -446,6 +453,9 @@ local function run(self)
         end
 
         -- 防卡死
+        if main_loop_count % 10 == 0 and back_init_menu_mod.dismiss_event_popup() then
+            return "continue"
+        end
         Auto.mouse_click_blank()
         call_retry()
         main_loop_count = main_loop_count - 1

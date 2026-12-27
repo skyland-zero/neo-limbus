@@ -378,22 +378,30 @@ function BattleRosterObserver:read_team_page_live_count()
         { name = "ocr_plain", fn = function() return Auto.get_text_from_screenshot(crop, { only_text = true }) end },
     }
     local last_text, last_reason = "", "no_match"
-    for _, att in ipairs(attempts) do
-        local ok, ocr_res = pcall(att.fn)
-        if not ok then
-            if util.is_cancel(ocr_res) then error(ocr_res, 0) end
-        else
-            local text = ocr_parts_to_text(ocr_res)
-            local live_count, kind = parse_team_page_text(text, max_count)
-            last_text, last_reason = text, tostring(kind)
-            if live_count ~= nil then
-                self.last_team_page_live_count = live_count
-                self:_record_run_count(live_count, "team_page_ocr")
-                log.info(string.format(
-                    "伪单通编队页人数识别(%s/%s): live_count=%d text='%s'",
-                    att.name, tostring(kind), live_count, text
-                ))
-                return live_count
+    for pass = 1, 2 do
+        if pass == 2 then
+            Auto.sleep(0.25)
+            if type(Auto.take_screenshot) == "function" then
+                pcall(Auto.take_screenshot)
+            end
+        end
+        for _, att in ipairs(attempts) do
+            local ok, ocr_res = pcall(att.fn)
+            if not ok then
+                if util.is_cancel(ocr_res) then error(ocr_res, 0) end
+            else
+                local text = ocr_parts_to_text(ocr_res)
+                local live_count, kind = parse_team_page_text(text, max_count)
+                last_text, last_reason = text, tostring(kind)
+                if live_count ~= nil then
+                    self.last_team_page_live_count = live_count
+                    self:_record_run_count(live_count, "team_page_ocr")
+                    log.info(string.format(
+                        "伪单通编队页人数识别(%s/%s): live_count=%d text='%s'",
+                        att.name, tostring(kind), live_count, text
+                    ))
+                    return live_count
+                end
             end
         end
     end

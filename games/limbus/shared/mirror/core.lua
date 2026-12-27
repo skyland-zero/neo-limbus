@@ -157,6 +157,8 @@ function Mirror.new(team_setting, team_num)
         observe_ego_gift_selected = ts.observe_ego_gift_selected,
         require_spiderweb = require_spiderweb,
         spiderweb_confirmed = false,
+        observe_done = false,
+        starlight_configured = false,
         entered_prepare = false,
         defense_first_round = strat.defense_first_round,
         defense_for_solo = strat.defense_for_solo,
@@ -398,6 +400,13 @@ function Mirror:road_to_mir()
             Auto.click_element("base/renew_confirm_assets.png")
             call_back_init_menu()
             return nil
+        end
+        if Auto.find_element("home/drive_assets.png", { model = "normal" })
+            or Auto.find_element("home/window_assets.png", { model = "normal" })
+        then
+            if back_init_menu_mod.dismiss_event_popup() then
+                return nil
+            end
         end
         if Auto.click_element("home/drive_assets.png", { model = "normal" }) then
             Auto.sleep(0.5)

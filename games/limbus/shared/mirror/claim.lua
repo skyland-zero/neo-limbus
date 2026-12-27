@@ -299,8 +299,9 @@ local function _run_reward_phase(self, run_start_time)
             Auto.sleep(1)
             return "continue"
         end
-        -- 处理周年活动弹出的窗口
-        if Auto.click_element("home/close_anniversary_event_assets.png") then
+        -- 处理周年活动与每日签到弹窗
+        if Auto.click_element("home/close_anniversary_event_assets.png")
+            or (main_loop_count % 5 == 0 and require("shared.system.back_init_menu").dismiss_event_popup()) then
             return "continue"
         end
         call_retry()

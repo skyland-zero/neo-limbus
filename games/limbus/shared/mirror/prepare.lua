@@ -136,10 +136,27 @@ local function enter_mir_with_star(self)
                         self.defense_for_solo = false
                         self.defense_for_solo_state = nil
                     end
-                    self.use_damage_p = true
+                    self.use_damage_p = false
+                    local enabled_recovery_shops = false
+                    if type(self.shop) == "table" then
+                        local ig = type(self.shop.ignore_shop) == "table" and self.shop.ignore_shop or {}
+                        if util.is_enabled(ig[1]) and util.is_enabled(ig[2]) and util.is_enabled(ig[3]) then
+                            self.shop.ignore_shop = { 0, 0, 0, 1, 1 }
+                            self.shop.do_not_buy = false
+                            self.shop.do_not_fuse = false
+                            self.shop.do_not_enhance = false
+                            self.shop.fuse_switch = true
+                            self.shop.allow_starlight_fuse = false
+                            if (tonumber(self.shop.max_normal_refresh) or 0) < 1 then
+                                self.shop.max_normal_refresh = 1
+                            end
+                            enabled_recovery_shops = true
+                        end
+                    end
                     log.info(string.format(
-                        "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：不观测、不守备、不点恩惠，直接全员双P+Enter",
-                        tostring(avail)
+                        "[starlight_auto_tier] 星光=%s(<70)，降档为 zero：不观测、不守备、不点恩惠，直接全员胜率P+Enter%s",
+                        tostring(avail),
+                        enabled_recovery_shops and "，并开启1–3F商店(不烧星光)" or ""
                     ))
                 else
                     log.info(string.format(
