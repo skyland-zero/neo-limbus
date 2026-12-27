@@ -1,6 +1,12 @@
-# Neo Limbus
+<p align="center">
+  <img src="ui/assets/app_icon.png" alt="Neo Limbus" width="96" height="96" />
+</p>
 
-基于 Windows 子会话的《边狱巴士》（Limbus Company）PC 端后台自动化工具。
+<h1 align="center">Neo Limbus</h1>
+
+<p align="center">
+  基于 Windows 子会话的《边狱巴士》（Limbus Company）PC 端后台自动化工具
+</p>
 
 > **上游来源说明**：本项目参考并移植自 [KIYI671/AhabAssistantLimbusCompany](https://github.com/KIYI671/AhabAssistantLimbusCompany)（AALC）。本项目**仅更换了前端界面与后端实现语言，全部自动化模板与任务逻辑均来源于该上游仓库**，模板图片资源来源于 [KIYI671/AALCImageResources](https://github.com/KIYI671/AALCImageResources)。
 
@@ -28,6 +34,24 @@ Release 版启动至待机实测（对比上游 AALC `V1.0.9`，详见 [benchmar
 - **安装包更小**：含 359 张原分辨率无损卡面/图标的 `Setup.exe` 实测约 **`47.7 MiB`**，解压约 **`102.6 MiB` / `61` 文件**（AALC 为 `151 MiB` 压缩包 / `340 MiB`、`1,657` 文件）。
 
 > 注：以上运行资源数据为启动至待机阶段实测，战斗中 / OCR 运行态待补测。
+
+---
+
+## 📸 界面预览
+
+> 以下截图为 `mock` 演示模式下的实际窗口画面（`680 × 476`），支持「边狱巴士」专属主题与 Fluent 双主题切换。
+
+<p align="center">
+  <img src="docs/screenshots/home-expanded.jpg" alt="首页与紧凑执勤抽屉" width="760" />
+</p>
+
+| 满幅看板（收起抽屉） | 罪人编队（6×2 工牌排版） |
+| --- | --- |
+| ![满幅看板](docs/screenshots/home-collapsed.jpg) | ![罪人编队](docs/screenshots/teams-grid.jpg) |
+
+| 任务配置 | 更换首页看板 |
+| --- | --- |
+| ![任务配置](docs/screenshots/tasks-config.jpg) | ![更换首页看板](docs/screenshots/showcase-picker.jpg) |
 
 ---
 
