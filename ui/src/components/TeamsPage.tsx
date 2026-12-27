@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View, windowSize } from "nsh";
+import { createMotion, Scroll, signal, Text, View, windowSize, type JSX } from "nsh";
 import {
   Accordion,
   AccordionHeader,
@@ -349,6 +349,11 @@ function PresetPickerDialog() {
     pushToast(`已载入预设：${preset.name}`, "info");
   };
 
+  const winW = () => windowSize().width || 680;
+  const winH = () => windowSize().height || 476;
+  const dlgW = () => Math.min(760, Math.max(440, Math.round(winW() * 0.92)));
+  const listMaxH = () => Math.max(150, Math.round(winH() * 0.88 - 175));
+
   return (
     <CenteredDialog
       testID="preset-picker-dialog"
@@ -357,9 +362,9 @@ function PresetPickerDialog() {
       onOpenChange={(e) => {
         if (!e.open) presetPickerOpen.set(false);
       }}
-      class="w-[680px]"
+      style={{ width: dlgW() }}
     >
-      <View class="px-5 py-4 gap-3">
+      <View class="px-4 py-3.5 gap-2.5 flex-col min-h-0">
         <View class="flex-row flex-wrap items-start justify-between gap-2">
           <View class="gap-0.5 flex-1 min-w-[200px]">
             <Text class="text-[16px] leading-[22px] font-semibold text-foreground">
@@ -382,7 +387,7 @@ function PresetPickerDialog() {
             }}
           />
         </View>
-        <Scroll class="max-h-[340px]" contentClass="flex-row flex-wrap gap-2 pr-1">
+        <Scroll style={{ maxHeight: listMaxH() }} contentClass="flex-row flex-wrap gap-2 pr-1">
           <Each of={visiblePresets()} key={(p) => p.id}>
             {(preset) => {
               const selected = () => chosenPresetId() === preset().id;
@@ -634,12 +639,16 @@ function SlotGridSection() {
             <Text class="text-[12px] font-medium text-muted-foreground">
               {`游戏内编队位 1–40（已配 ${teams().length}/40）`}
             </Text>
-            <Text class="text-[11px] text-muted-foreground">
-              {slotsAccordionOpen().includes("slots") ? "▾" : "▸"}
+            <Text
+              class={`text-[11px] text-muted-foreground transition-transform duration-150 ease-out ${
+                slotsAccordionOpen().includes("slots") ? "rotate-90" : "rotate-0"
+              }`}
+            >
+              ▸
             </Text>
           </AccordionTrigger>
         </AccordionHeader>
-        <AccordionPanel>
+        <AccordionPanel reveal>
           <View class={`p-2.5 gap-2 ${ROW_DIVIDER_CLASS}`}>
             <Text class="text-[10px] leading-[14px] text-muted-foreground">
               游戏内队名须保持默认「编队#N」或右上角切换「按序号」；点击空位新建，点击已用格打开编辑。
@@ -836,6 +845,7 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
           <View class="px-3.5 py-2 border-b border-border/70 shrink-0">
             <Tabs
               orientation="horizontal"
+              indicatorClass="inset-y-[2px] rounded-[5px] bg-card border border-border"
               class="flex-row flex-wrap items-center p-0.5 rounded-[7px] bg-muted border border-border/60 gap-0.5 self-start"
               accessibilityLabel="编队编辑分组"
             >
@@ -846,13 +856,11 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
                     <Tab
                       selected={active()}
                       onPress={() => editingTab.set(tab().id)}
-                      class={`h-[26px] px-2.5 rounded-[5px] items-center justify-center ${
-                        active() ? "bg-card border border-border" : ""
-                      }`}
+                      class="h-[26px] px-2.5 rounded-[5px] border border-transparent items-center justify-center bg-transparent hover:bg-card/35 transition-colors duration-150"
                     >
                       <Text
-                        class={`text-[12px] leading-[16px] ${
-                          active() ? "font-semibold text-foreground" : "text-muted-foreground"
+                        class={`text-[12px] leading-[16px] font-medium ${
+                          active() ? "text-foreground" : "text-muted-foreground"
                         }`}
                       >
                         {tab().label}
@@ -2056,6 +2064,15 @@ function DailyMappingView() {
   );
 }
 
+function SubViewScene(props: { children?: JSX.Element }) {
+  const motion = createMotion({ enter: "fadeIn", duration: 160, easing: "easeOut" });
+  return (
+    <View style={motion.style} class="flex-1 min-h-0 flex-col">
+      {props.children}
+    </View>
+  );
+}
+
 export function TeamsPage() {
   const width = () => windowSize().width || 740;
   const wide = () => width() >= WIDE_SPLIT_WIDTH;
@@ -2201,36 +2218,44 @@ export function TeamsPage() {
 
       {/* Main sub-view area */}
       <If when={teamsSubView() === "roster"}>
-        <If
-          when={wide()}
-          else={
-            /* Narrow mode (< 960px): switch between rich list and full-width card editor */
-            <If
-              when={narrowTeamDetailOpen() && editingDraft() !== null}
-              else={renderRosterList(false)}
-            >
-              <TeamDetailEditor wide={wide} />
-            </If>
-          }
-        >
-          {/* Wide mode (>= 960px): side-by-side master list + inline 6x2 card editor */}
-          <View class="flex-1 min-h-0 flex-row">
-            <View class="w-[244px] shrink-0 h-full border-r border-border/80">
-              {renderRosterList(true)}
+        <SubViewScene>
+          <If
+            when={wide()}
+            else={
+              /* Narrow mode (< 960px): switch between rich list and full-width card editor */
+              <If
+                when={narrowTeamDetailOpen() && editingDraft() !== null}
+                else={renderRosterList(false)}
+              >
+                <SubViewScene>
+                  <TeamDetailEditor wide={wide} />
+                </SubViewScene>
+              </If>
+            }
+          >
+            {/* Wide mode (>= 960px): side-by-side master list + inline 6x2 card editor */}
+            <View class="flex-1 min-h-0 flex-row">
+              <View class="w-[244px] shrink-0 h-full border-r border-border/80">
+                {renderRosterList(true)}
+              </View>
+              <View class="flex-1 min-w-0 h-full">
+                <TeamDetailEditor wide={wide} />
+              </View>
             </View>
-            <View class="flex-1 min-w-0 h-full">
-              <TeamDetailEditor wide={wide} />
-            </View>
-          </View>
-        </If>
+          </If>
+        </SubViewScene>
       </If>
 
       <If when={teamsSubView() === "rotation"}>
-        <RotationView />
+        <SubViewScene>
+          <RotationView />
+        </SubViewScene>
       </If>
 
       <If when={teamsSubView() === "daily"}>
-        <DailyMappingView />
+        <SubViewScene>
+          <DailyMappingView />
+        </SubViewScene>
       </If>
 
       <PresetPickerDialog />

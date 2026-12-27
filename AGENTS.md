@@ -34,7 +34,19 @@
 - 前端 `mock` 模式走 `asset:/catalog/...`，切到 `real` 模式时自动调用 `setCatalogHttpBase` 走后端 `/api/catalog/image`。
 - `dev/package_release.ps1` 优先只打包 `limbus_catalog.bin`（替代 359 个散 `.webp`）。
 
-## 4. 验证与工作区边界
+## 4. UI（NSH）组件与原生动画约定
+
+- **能用 NSH 内置组件的全部优先用 NSH 组件**（如 `nsh/base`、`nsh/base/plot`），不要手写同类替代控件。
+- **默认开启 NSH 原生动画**，不要自行实现定时器/RAF 缓动或手动位移指示器：
+  - Tab 与分段切换统一用 `Tabs` + `Tab` 并配置 `indicatorClass` / `indicatorStyle`（原生弹簧滑动指示器）；禁止在选中态切换字重（统一 `font-medium`）或增删 `border`（常驻 `border border-transparent`），防止文字与边框跳动。
+  - 折叠区域：`AccordionPanel` 与 `Collapsible` 默认开启 `reveal`（原生弹簧高度过渡），箭头配合 `transition-transform duration-150 ease-out rotate-90`。
+  - 浮层与进度：`Popover` / `Select` 配齐 `popupStartingClass` / `popupEndingClass` + `transition-all`；`Dialog` 使用原生 `animation="fade"` + `backdropClass` 过渡；`Progress` 指示条配 `transition-all duration-300 ease-out`。
+  - 图表：`Plot` 默认配置 `appearGeneration` + `motion`（及 `Bar` 的 `stagger`）。
+  - 页面/子视图/面板显隐与 `Toast`：统一使用 `createMotion` 内置预设（如 `fadeIn` / `fadeInLeft` / `fadeInRight` / `fadeInUp` / `fadeInDown` / `popIn`）配合 `transition-*` / `active:scale-*`。
+  - 例外：`Image.fadeDuration` 保持 `0`，避免本地缓存图片切换时闪烁。
+- 弹框（`CenteredDialog` 等）按 `windowSize()` 动态约束宽高与内部滚动区，不得写死大尺寸导致小窗溢出；缩略图与预览按真实素材比例布局（图鉴方图 `1:1`，看板横图 `16:9`）。
+
+## 5. 验证与工作区边界
 
 - 改前端后运行：`cd ui && nsh check && nsh test`。
 - 改 Lua 打包/任务后，可用 `zig build build-lua -- all --strip-debug --dist-dir <临时目录>` 验证裁剪结果与 LuaJIT 语法。

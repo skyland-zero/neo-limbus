@@ -40,7 +40,7 @@ import {
   showcaseImageUrl,
   type ShowcaseCacheStats,
 } from "./api";
-import { getEgo, getIdentity, identityImageUrl, setCatalogHttpBase } from "./catalog";
+import { getCatalogHttpBase, getEgo, getIdentity, identityImageUrl, setCatalogHttpBase } from "./catalog";
 import { defaultStrategyConfig, STRATEGY_BY_ID, validateTeamForStrategy } from "./strategies";
 import { cloneLoadouts, createDefaultLoadouts, orderedSinnerKeys, tryDecodeTeamCode } from "./teamCode";
 import {
@@ -207,6 +207,26 @@ function hydrateUiPrefsObject(raw: Record<string, unknown>): void {
   }
 }
 
+async function probeMockCatalogHttpBase(): Promise<void> {
+  if (dataMode() !== "mock" || getCatalogHttpBase()) return;
+  if (typeof globalThis.fetch !== "function") return;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+  try {
+    const res = await globalThis.fetch(
+      `${DEFAULT_BASE_URL}/api/catalog/image?path=${encodeURIComponent("sinners/1.webp")}`,
+      controller ? { signal: controller.signal } : undefined,
+    );
+    if (res.ok && dataMode() === "mock" && !getCatalogHttpBase()) {
+      setCatalogHttpBase(`${DEFAULT_BASE_URL}/api/catalog/image?path=`);
+    }
+  } catch {
+    // Stay on local fallback when backend is not running in mock mode
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export async function initUiPrefs(): Promise<void> {
   if (uiPrefsLoaded) return;
   uiPrefsLoaded = true;
@@ -222,6 +242,7 @@ export async function initUiPrefs(): Promise<void> {
   } catch {
     // Ignore storage unavailable in tests
   }
+  void probeMockCatalogHttpBase();
 }
 
 export async function loadRemoteUiPrefs(): Promise<void> {

@@ -295,7 +295,7 @@ export function UpdateSettings() {
               value={progressPct()}
               class="w-full"
               trackClass="h-1.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.1]"
-              indicatorClass="h-full rounded-full bg-primary"
+              indicatorClass="h-full rounded-full bg-primary transition-all duration-300 ease-out"
             />
           </If>
 

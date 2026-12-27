@@ -112,10 +112,10 @@ function ThemePreviewCards() {
         accessibilityLabel="预览并切换至边狱巴士主题"
         onPress={() => applyUiTheme("limbus")}
         class={`flex-1 min-w-0 gap-1 p-1 rounded-[5px] border transition-colors ${
-          isLimbus() ? "border-[#B02A26] bg-[#2B1919]/75" : "border-border/70 bg-muted/40 hover:border-border"
+          isLimbus() ? "border-[#B5302B] bg-[#5A2D29]/80" : "border-border/70 bg-muted/40 hover:border-border"
         }`}
       >
-        <View class="relative w-full h-[54px] rounded-[2px] overflow-hidden bg-[#0E0E10]">
+        <View class="relative w-full h-[54px] rounded-[2px] overflow-hidden bg-[#2B2420]">
           <If when={limbusBg() !== null}>
             <Image
               src={limbusBg()!}
@@ -128,11 +128,11 @@ function ThemePreviewCards() {
             class="absolute inset-0"
             style={{
               backgroundImage:
-                "linear-gradient(90deg, rgba(14,14,16,0.05) 0%, rgba(14,14,16,0.45) 58%, rgba(14,14,16,0.82) 100%)",
+                "linear-gradient(90deg, rgba(46,38,33,0.05) 0%, rgba(46,38,33,0.36) 58%, rgba(46,38,33,0.70) 100%)",
             }}
           />
           {/* Mini right floating panel */}
-          <View class="absolute top-1.5 right-1.5 bottom-3 w-[40px] rounded-[1px] bg-[#161619]/88 p-1 justify-between">
+          <View class="absolute top-1.5 right-1.5 bottom-3 w-[40px] rounded-[1px] bg-[#3A302A]/88 p-1 justify-between">
             <View class="gap-0.5">
               <View class="h-[3px] w-[22px] bg-[#C93832]" />
               <View class="h-[3px] w-full bg-[#E8E2D8]/35" />
@@ -141,7 +141,7 @@ function ThemePreviewCards() {
             <View class="h-[6px] w-full rounded-[1px] bg-[#B02A26]" />
           </View>
           {/* Mini bottom dock */}
-          <View class="absolute left-0 right-0 bottom-0 h-[8px] bg-[#0E0E10] flex-row items-center px-1.5 gap-1">
+          <View class="absolute left-0 right-0 bottom-0 h-[8px] bg-[#342A25] flex-row items-center px-1.5 gap-1">
             <View class="h-[2px] w-[12px] bg-[#C93832]" />
             <View class="h-[2px] w-[10px] bg-[#E8E2D8]/25" />
             <View class="h-[2px] w-[10px] bg-[#E8E2D8]/25" />
@@ -174,7 +174,7 @@ export function ThemeMenuButton() {
       offset={6}
       popupClass={
         isLimbus()
-          ? "w-[258px] bg-popover rounded-[2px] border border-[#323036] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
+          ? "w-[258px] bg-popover rounded-[2px] border border-[#5D4F46] shadow-2xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
           : "w-[258px] bg-popover rounded-[8px] border border-border shadow-xl p-3 gap-2.5 origin-top transition-all duration-150 ease-out"
       }
       popupStartingClass="opacity-0 scale-95 -translate-y-1"
@@ -186,7 +186,7 @@ export function ThemeMenuButton() {
           accessibilityLabel="主题与外观"
           class={
             isLimbus()
-              ? "h-[26px] w-[26px] rounded-[2px] bg-[#201F24]/80 hover:bg-[#2C2A31] items-center justify-center transition-colors shrink-0"
+              ? "h-[26px] w-[26px] rounded-[2px] bg-[#4D4038]/86 hover:bg-[#5C4D43] items-center justify-center transition-colors shrink-0"
               : "h-[26px] w-[26px] rounded-[6px] bg-transparent hover:bg-foreground/[0.06] active:scale-95 items-center justify-center transition-all duration-150 shrink-0"
           }
         >

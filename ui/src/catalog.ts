@@ -1,3 +1,4 @@
+import { signal } from "nsh";
 import {
   CATALOG_EGOS,
   CATALOG_IDENTITIES,
@@ -144,18 +145,23 @@ export function formatEgoName(entry: EgoCatalogEntry | undefined): string {
   return entry.nameZh || entry.nameEn || entry.id;
 }
 
-let catalogHttpBaseOverride: string | null = null;
+const catalogHttpBaseOverride = signal<string | null>(null);
 
 /** Later backend integration can set e.g. `http://127.0.0.1:60815/api/catalog/image?path=` */
 export function setCatalogHttpBase(base: string | null): void {
-  catalogHttpBaseOverride = base;
+  catalogHttpBaseOverride.set(base);
+}
+
+export function getCatalogHttpBase(): string | null {
+  return catalogHttpBaseOverride();
 }
 
 export function catalogAssetUrl(relPath: string): string {
   const clean = relPath.replace(/^\/+/, "");
   if (!clean) return "";
-  if (catalogHttpBaseOverride) {
-    return `${catalogHttpBaseOverride}${encodeURIComponent(clean)}`;
+  const base = catalogHttpBaseOverride();
+  if (base) {
+    return `${base}${encodeURIComponent(clean)}`;
   }
   return `asset:/catalog/${clean}`;
 }

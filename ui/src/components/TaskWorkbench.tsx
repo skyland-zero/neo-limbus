@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { createMotion, effect, Scroll, signal, Text, View } from "nsh";
 import {
   Accordion,
   AccordionHeader,
@@ -63,6 +63,7 @@ export function TaskHeader(props: {
           <View class="h-4 w-px bg-border shrink-0" />
           <Tabs
             orientation="horizontal"
+            indicatorClass="inset-y-[2px] rounded-[5px] bg-card border border-border"
             class="flex-row items-center p-0.5 rounded-[7px] bg-muted border border-border/60 gap-0.5 shrink-0"
             accessibilityLabel="任务视图切换"
           >
@@ -70,17 +71,13 @@ export function TaskHeader(props: {
               testID="tab-task-config"
               selected={props.activeTab?.() === "config"}
               onPress={() => props.onSelectTab?.("config")}
-              class={`h-[26px] px-2.5 rounded-[5px] items-center justify-center shrink-0 transition-all duration-150 ${
-                props.activeTab?.() === "config"
-                  ? "bg-card border border-border"
-                  : "bg-transparent hover:bg-card/60"
-              }`}
+              class="h-[26px] px-2.5 rounded-[5px] border border-transparent items-center justify-center shrink-0 bg-transparent hover:bg-card/35 transition-colors duration-150"
             >
               <Text
-                class={`text-[12px] leading-[16px] shrink-0 ${
+                class={`text-[12px] leading-[16px] font-medium shrink-0 ${
                   props.activeTab?.() === "config"
-                    ? "font-semibold text-foreground"
-                    : "font-normal text-muted-foreground"
+                    ? "text-foreground"
+                    : "text-muted-foreground"
                 }`}
                 style={{ numberOfLines: 1 }}
               >
@@ -91,17 +88,13 @@ export function TaskHeader(props: {
               testID="tab-task-monitor"
               selected={props.activeTab?.() === "monitor"}
               onPress={() => props.onSelectTab?.("monitor")}
-              class={`h-[26px] px-2.5 rounded-[5px] flex-row items-center justify-center gap-1.5 shrink-0 transition-all duration-150 ${
-                props.activeTab?.() === "monitor"
-                  ? "bg-card border border-border"
-                  : "bg-transparent hover:bg-card/60"
-              }`}
+              class="h-[26px] px-2.5 rounded-[5px] border border-transparent flex-row items-center justify-center gap-1.5 shrink-0 bg-transparent hover:bg-card/35 transition-colors duration-150"
             >
               <Text
-                class={`text-[12px] leading-[16px] shrink-0 ${
+                class={`text-[12px] leading-[16px] font-medium shrink-0 ${
                   props.activeTab?.() === "monitor"
-                    ? "font-semibold text-foreground"
-                    : "font-normal text-muted-foreground"
+                    ? "text-foreground"
+                    : "text-muted-foreground"
                 }`}
                 style={{ numberOfLines: 1 }}
               >
@@ -244,12 +237,23 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
   const advancedModified = () =>
     advancedOptions().filter((o) => getTaskOpt(task().id, o.key) !== o.defaultValue).length;
 
+  const contentMotion = createMotion();
+  let lastTaskId = "";
+  effect(() => {
+    const id = task().id;
+    if (lastTaskId && id !== lastTaskId) {
+      void contentMotion.play("fadeIn", { duration: 160, easing: "easeOut" });
+    }
+    lastTaskId = id;
+  });
+
   return (
     <View class="flex-1 min-h-0 flex-col">
       <If when={!props.hideHeader?.()}>
         <TaskHeader />
       </If>
 
+      <View style={contentMotion.style} class="flex-1 min-h-0">
       <Scroll class="flex-1 min-h-0" contentClass="p-3.5 gap-3 pb-6">
         <View class="flex-row flex-wrap items-center justify-between gap-2">
           <Text class="text-[12px] leading-[17px] text-muted-foreground flex-1 min-w-[200px]">
@@ -318,12 +322,16 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
                       />
                     </If>
                   </View>
-                  <Text class="text-[12px] text-muted-foreground">
-                    {advancedOpen().includes("advanced") ? "▾" : "▸"}
+                  <Text
+                    class={`text-[12px] text-muted-foreground transition-transform duration-150 ease-out ${
+                      advancedOpen().includes("advanced") ? "rotate-90" : "rotate-0"
+                    }`}
+                  >
+                    ▸
                   </Text>
                 </AccordionTrigger>
               </AccordionHeader>
-              <AccordionPanel>
+              <AccordionPanel reveal>
                 <View class={ROW_DIVIDER_CLASS}>
                   <Each of={advancedOptions()} key={(o) => `${task().id}-adv-${o.key}`}>
                     {(opt, idx) => (
@@ -353,6 +361,7 @@ export function TaskWorkbench(props: { hideHeader?: () => boolean }) {
           </View>
         </If>
       </Scroll>
+      </View>
     </View>
   );
 }

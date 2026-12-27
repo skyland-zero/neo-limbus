@@ -94,8 +94,8 @@ export function SettingsPage() {
                 }`}
               >
                 <Text
-                  class={`text-[12px] leading-[16px] ${
-                    selected() ? "font-semibold text-primary" : "text-foreground"
+                  class={`text-[12px] leading-[16px] font-medium ${
+                    selected() ? "text-primary" : "text-foreground"
                   }`}
                 >
                   {sec().label}

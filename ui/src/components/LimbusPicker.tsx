@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import {
   AFFINITY_COLORS,
@@ -128,6 +128,16 @@ export function LimbusPickerDialog(props: {
   const previewIdentity = () => getIdentity(selectedId());
   const previewEgo = () => getEgo(selectedId());
 
+  const winW = () => windowSize().width || 680;
+  const winH = () => windowSize().height || 476;
+  const dlgW = () => Math.min(820, Math.max(460, Math.round(winW() * 0.92)));
+  const dlgH = () => Math.min(580, Math.max(320, Math.round(winH() * 0.88)));
+  const rightW = () => Math.min(230, Math.max(176, Math.round((dlgW() - 28 - 10) * 0.34)));
+  const cols = () => (dlgW() >= 720 ? 4 : 3);
+  const leftInnerW = () => Math.max(180, dlgW() - 28 - 10 - rightW() - 6);
+  const cardW = () => Math.max(82, Math.floor((leftInnerW() - (cols() - 1) * 8) / cols()));
+  const previewSquare = () => Math.min(180, Math.max(110, rightW() - 20));
+
   return (
     <CenteredDialog
       testID="limbus-picker-dialog"
@@ -136,10 +146,10 @@ export function LimbusPickerDialog(props: {
       onOpenChange={(e) => {
         if (!e.open) closeAndReset();
       }}
-      class="w-[690px]"
+      style={{ width: dlgW(), height: dlgH() }}
     >
       <If when={props.target() !== null}>
-        <View class="p-4 gap-3">
+        <View class="p-3.5 gap-2.5 flex-col min-h-0" style={{ width: dlgW(), height: dlgH() }}>
           {/* Header */}
           <View class="flex-row items-center justify-between gap-2">
             <View class="flex-row items-center gap-2 min-w-0">
@@ -205,10 +215,10 @@ export function LimbusPickerDialog(props: {
             </If>
           </View>
 
-          {/* Body: Left grid + Right preview */}
-          <View class="flex-row gap-3 h-[340px]">
+          {/* Body: Left 1:1 grid + Right 1:1 preview */}
+          <View class="flex-1 min-h-0 flex-row gap-2.5">
             {/* Left scrollable grid */}
-            <Scroll class="flex-1 min-w-0 h-full" contentClass="flex-row flex-wrap gap-2 pr-1 pb-1">
+            <Scroll class="flex-1 min-w-0 min-h-0" contentClass="flex-row flex-wrap gap-2 pr-1 pb-1">
               <If when={props.target()!.mode === "identity"}>
                 <Each of={[...filteredIdentities()]} key={(item) => item.id}>
                   {(item) => {
@@ -219,13 +229,14 @@ export function LimbusPickerDialog(props: {
                         testID={`pick-identity-${item().id}`}
                         accessibilityLabel={formatIdentityTitle(item())}
                         onPress={() => props.onChangeSelectedId(item().id)}
-                        class={`w-[110px] rounded-[7px] border overflow-hidden items-stretch ${
+                        class={`rounded-[7px] border overflow-hidden items-stretch shrink-0 ${
                           active()
                             ? "border-primary bg-accent/50"
                             : "border-border bg-card hover:border-primary/40"
                         }`}
+                        style={{ width: cardW() }}
                       >
-                        <View class="relative h-[92px] w-full bg-[#181E27]">
+                        <View class="relative w-full bg-[#28201C]" style={{ height: cardW() }}>
                           <SafeImage
                             src={identityImageUrl(item().id)}
                             label={item().titleZh}
@@ -288,13 +299,14 @@ export function LimbusPickerDialog(props: {
                         testID={`pick-ego-${item().id}`}
                         accessibilityLabel={formatEgoName(item())}
                         onPress={() => props.onChangeSelectedId(item().id)}
-                        class={`w-[110px] rounded-[7px] border overflow-hidden items-stretch ${
+                        class={`rounded-[7px] border overflow-hidden items-stretch shrink-0 ${
                           active()
                             ? "border-primary bg-accent/50"
                             : "border-border bg-card hover:border-primary/40"
                         }`}
+                        style={{ width: cardW() }}
                       >
-                        <View class="relative h-[82px] w-full bg-[#181E27]">
+                        <View class="relative w-full bg-[#28201C]" style={{ height: cardW() }}>
                           <SafeImage
                             src={egoImageUrl(item().id)}
                             label={item().nameZh}
@@ -329,10 +341,18 @@ export function LimbusPickerDialog(props: {
             </Scroll>
 
             {/* Right preview panel */}
-            <View class="w-[214px] shrink-0 rounded-[8px] border border-border bg-muted/45 p-2.5 gap-2">
+            <Scroll
+              class="shrink-0 rounded-[8px] border border-border bg-muted/45 min-h-0"
+              style={{ width: rightW() }}
+              scrollbar={false}
+              contentClass="p-2.5 gap-2"
+            >
               <If when={props.target()!.mode === "identity" && previewIdentity() !== undefined}>
-                <View class="gap-2 flex-1 min-h-0">
-                  <View class="relative w-full h-[176px] rounded-[6px] overflow-hidden border border-border bg-[#181E27]">
+                <View class="gap-2">
+                  <View
+                    class="relative self-center rounded-[6px] overflow-hidden border border-border bg-[#28201C]"
+                    style={{ width: previewSquare(), height: previewSquare() }}
+                  >
                     <SafeImage
                       src={identityImageUrl(previewIdentity()!.id)}
                       label={previewIdentity()!.titleZh}
@@ -421,8 +441,11 @@ export function LimbusPickerDialog(props: {
               </If>
 
               <If when={props.target()!.mode === "ego" && previewEgo() !== undefined}>
-                <View class="gap-2 flex-1 min-h-0">
-                  <View class="relative w-full h-[176px] rounded-[6px] overflow-hidden border border-border bg-[#181E27]">
+                <View class="gap-2">
+                  <View
+                    class="relative self-center rounded-[6px] overflow-hidden border border-border bg-[#28201C]"
+                    style={{ width: previewSquare(), height: previewSquare() }}
+                  >
                     <SafeImage
                       src={egoImageUrl(previewEgo()!.id)}
                       label={previewEgo()!.nameZh}
@@ -477,11 +500,11 @@ export function LimbusPickerDialog(props: {
                   </View>
                 </View>
               </If>
-            </View>
+            </Scroll>
           </View>
 
           {/* Footer actions */}
-          <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-border/80">
+          <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-border/80 shrink-0">
             <View class="flex-row gap-2">
               <If when={props.target()!.mode === "ego"}>
                 <ActionButton

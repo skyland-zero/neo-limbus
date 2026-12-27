@@ -31,9 +31,9 @@ type GlyphKind =
   | "settings";
 
 const GROUP_GLYPH: Record<string, GlyphKind> = {
-  镜牢与战斗: "battle",
-  日常与资源: "daily",
-  工具与控制: "tools",
+  战斗: "battle",
+  日常: "daily",
+  工具: "tools",
 };
 
 function NavGlyph(props: { kind: GlyphKind; active?: boolean }) {
@@ -161,10 +161,10 @@ function TopNavItem(props: {
     >
       <NavGlyph kind={props.glyph} active={props.selected} />
       <Text
-        class={`text-[13px] leading-[18px] flex-1 ${
+        class={`text-[13px] leading-[18px] font-medium flex-1 ${
           props.selected
-            ? "font-semibold text-[#005A9E] dark:text-[#93C5FD]"
-            : "font-normal text-[#374151] dark:text-foreground/85"
+            ? "text-[#005A9E] dark:text-[#93C5FD]"
+            : "text-[#374151] dark:text-foreground/85"
         }`}
         style={{ numberOfLines: 1 }}
       >
@@ -194,10 +194,10 @@ function TaskNavRow(props: { task: TaskMeta; testPrefix?: string }) {
       }`}
     >
       <Text
-        class={`text-[13px] leading-[18px] flex-1 min-w-0 ${
+        class={`text-[13px] leading-[18px] font-medium flex-1 min-w-0 ${
           isSelected()
-            ? "font-semibold text-[#005A9E] dark:text-[#93C5FD]"
-            : "font-normal text-[#374151] dark:text-foreground/85"
+            ? "text-[#005A9E] dark:text-[#93C5FD]"
+            : "text-[#374151] dark:text-foreground/85"
         }`}
         style={{ numberOfLines: 1 }}
       >
@@ -370,10 +370,10 @@ export function TaskSidebar() {
         >
           <NavGlyph kind="settings" active={activePage() === "settings"} />
           <Text
-            class={`text-[13px] leading-[18px] flex-1 ${
+            class={`text-[13px] leading-[18px] font-medium flex-1 ${
               activePage() === "settings"
-                ? "font-semibold text-[#005A9E] dark:text-[#93C5FD]"
-                : "font-normal text-[#374151] dark:text-foreground/85"
+                ? "text-[#005A9E] dark:text-[#93C5FD]"
+                : "text-[#374151] dark:text-foreground/85"
             }`}
           >
             设置

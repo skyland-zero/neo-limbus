@@ -1,5 +1,5 @@
 import { Canvas, Text, View, type CanvasRenderingContext2D } from "nsh";
-import { Button } from "nsh/base";
+import { Tab, Tabs } from "nsh/base";
 import {
   activePage,
   selectHome,
@@ -20,7 +20,7 @@ function DockGlyph(props: { kind: DockGlyphKind; active: boolean }) {
     <Canvas
       style={{ width: 16, height: 16 }}
       draw={(cx: CanvasRenderingContext2D) => {
-        const tint = props.active ? "#F5EFE6" : "#8F8A83";
+        const tint = props.active ? "#F7F1E8" : "#C2B6A9";
         cx.strokeStyle = tint;
         cx.fillStyle = tint;
         cx.lineWidth = 1.3;
@@ -106,13 +106,20 @@ export function LimbusDock() {
   ];
 
   return (
-    <View
+    <Tabs
       testID="limbus-dock"
-      class="h-[54px] shrink-0 flex-row items-stretch"
+      orientation="horizontal"
+      accessibilityLabel="主导航"
+      indicatorClass="inset-y-0 bg-[#5A2D29]"
+      indicatorStyle={{
+        borderBottomWidth: 2,
+        borderBottomColor: "#C93832",
+      }}
+      class="h-[54px] shrink-0 flex-row items-stretch border-t border-[#E8E2D8]/12"
       style={{
-        backgroundColor: "#0E0E10",
-        backgroundImage: "linear-gradient(180deg, #18181B 0%, #0C0C0E 100%)",
-        boxShadow: "0 -4px 18px rgba(0, 0, 0, 0.55)",
+        backgroundColor: "#342A25",
+        backgroundImage: "linear-gradient(180deg, #42362F 0%, #312722 100%)",
+        boxShadow: "0 -4px 16px rgba(24, 18, 14, 0.30)",
       }}
     >
       <Each of={[...items]} key={(it) => it.id}>
@@ -120,29 +127,18 @@ export function LimbusDock() {
           const active = () => activePage() === item().id;
           const runningDot = () => item().id === "task" && taskStatus().running;
           return (
-            <Button
+            <Tab
               testID={item().testID}
               accessibilityLabel={`${item().zh} ${item().en}`}
               selected={active()}
               onPress={item().onPress}
-              class={`relative flex-1 min-w-0 items-center justify-center gap-0.5 transition-colors ${
-                active() ? "bg-[#2A1818]" : "bg-transparent hover:bg-[#1E1D21]"
-              }`}
+              class="relative flex-1 min-w-0 items-center justify-center gap-0.5 bg-transparent hover:bg-[#493D35]/45 transition-colors duration-150 ease-out active:scale-[0.96]"
             >
-              <If when={active()}>
-                <View
-                  class="absolute bottom-0 left-3 right-3 h-[2px]"
-                  style={{
-                    backgroundColor: "#C93832",
-                    boxShadow: "0 0 8px rgba(201,56,50,0.7)",
-                  }}
-                />
-              </If>
               <View class="flex-row items-center gap-1.5">
                 <DockGlyph kind={item().glyph} active={active()} />
                 <Text
-                  class={`text-[13px] leading-[16px] ${
-                    active() ? "font-bold text-[#F5EFE6]" : "font-medium text-[#BDB6AC]"
+                  class={`text-[13px] leading-[16px] font-medium ${
+                    active() ? "text-[#F7F1E8]" : "text-[#DDD4C8]"
                   }`}
                 >
                   {item().zh}
@@ -153,16 +149,16 @@ export function LimbusDock() {
               </View>
               <Text
                 class={`text-[8.5px] leading-[10px] ${
-                  active() ? "text-[#DC9B97]" : "text-[#6F6B66]"
+                  active() ? "text-[#E6B2AE]" : "text-[#A99D91]"
                 }`}
                 style={{ letterSpacing: 1.2 }}
               >
                 {item().en}
               </Text>
-            </Button>
+            </Tab>
           );
         }}
       </Each>
-    </View>
+    </Tabs>
   );
 }

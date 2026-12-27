@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { AFTER_EXIT_ACTIONS, AFTER_POWER_ACTIONS } from "../mockData";
 import {
@@ -298,6 +298,10 @@ export function AfterCompletionDialog() {
 }
 
 export function LogDetailsDialog() {
+  const winW = () => windowSize().width || 680;
+  const winH = () => windowSize().height || 476;
+  const dlgW = () => Math.min(600, Math.max(380, Math.round(winW() * 0.9)));
+  const listMaxH = () => Math.max(140, Math.round(winH() * 0.88 - 132));
   return (
     <CenteredDialog
       testID="log-details-dialog"
@@ -306,10 +310,10 @@ export function LogDetailsDialog() {
       onOpenChange={(e) => {
         if (!e.open) logDetailsOpen.set(false);
       }}
-      class="w-[560px]"
+      style={{ width: dlgW() }}
     >
-      <View class="px-5 py-4 gap-3">
-        <View class="flex-row items-center justify-between">
+      <View class="px-4 py-3.5 gap-2.5 flex-col min-h-0">
+        <View class="flex-row items-center justify-between shrink-0">
           <Text class="text-[16px] leading-[22px] font-semibold text-foreground">
             运行日志明细（{logs().length} 条）
           </Text>
@@ -321,7 +325,11 @@ export function LogDetailsDialog() {
             <Text class="text-[13px] text-muted-foreground">✕</Text>
           </Button>
         </View>
-        <View class="max-h-[340px] rounded-[8px] border border-border bg-muted/40 p-2.5 gap-1 overflow-hidden">
+        <Scroll
+          class="rounded-[8px] border border-border bg-muted/40"
+          style={{ maxHeight: listMaxH() }}
+          contentClass="p-2.5 gap-1"
+        >
           <Each of={logs().slice(-24)} key={(l) => l.id}>
             {(entry) => (
               <View class="flex-row items-start gap-2">
@@ -345,8 +353,8 @@ export function LogDetailsDialog() {
               </View>
             )}
           </Each>
-        </View>
-        <View class="flex-row justify-end">
+        </Scroll>
+        <View class="flex-row justify-end shrink-0">
           <ActionButton label="关闭" variant="secondary" onPress={() => logDetailsOpen.set(false)} />
         </View>
       </View>

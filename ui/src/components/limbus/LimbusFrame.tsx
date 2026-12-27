@@ -13,7 +13,7 @@ export function HazardStripe(props: { height?: number; class?: string; opacity?:
         draw={(cx: CanvasRenderingContext2D, size) => {
           const w = size.width;
           const ch = size.height;
-          cx.fillStyle = "#121114";
+          cx.fillStyle = "#2E2622";
           cx.fillRect(0, 0, w, ch);
           cx.fillStyle = LIMBUS_COLORS.amber;
           const step = 12;
@@ -129,9 +129,9 @@ export function LimbusPanel(props: {
     <View
       class={`relative rounded-[2px] overflow-hidden ${props.class ?? ""}`}
       style={{
-        backgroundColor: props.translucent ? "rgba(18, 18, 21, 0.80)" : "#18181B",
-        backgroundImage: "linear-gradient(180deg, rgba(232, 226, 216, 0.045) 0%, rgba(232, 226, 216, 0) 20px)",
-        boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
+        backgroundColor: props.translucent ? "rgba(56, 46, 40, 0.84)" : "#3A302A",
+        backgroundImage: "linear-gradient(180deg, rgba(240, 234, 225, 0.065) 0%, rgba(240, 234, 225, 0) 20px)",
+        boxShadow: "0 6px 18px rgba(24, 18, 14, 0.32)",
       }}
     >
       {props.children}

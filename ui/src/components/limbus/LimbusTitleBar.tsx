@@ -16,12 +16,12 @@ function ResourcePill(props: { label: string; value: string; accent: string; onP
     <Button
       accessibilityLabel={`${props.label} ${props.value}`}
       onPress={props.onPress}
-      class="h-[24px] px-2 rounded-[2px] bg-[#201F24]/80 hover:bg-[#2C2A31] flex-row items-center gap-1.5 transition-colors shrink-0"
+      class="h-[24px] px-2 rounded-[2px] bg-[#4D4038]/86 hover:bg-[#5C4D43] flex-row items-center gap-1.5 transition-colors shrink-0"
     >
       <View class="size-1.5 rounded-full shrink-0" style={{ backgroundColor: props.accent }} />
-      <Text class="text-[10px] leading-[12px] text-[#9E9890]">{props.label}</Text>
+      <Text class="text-[10px] leading-[12px] text-[#CFC4B8]">{props.label}</Text>
       <Text
-        class="text-[11px] leading-[14px] font-semibold text-[#E8E2D8]"
+        class="text-[11px] leading-[14px] font-semibold text-[#F0EAE1]"
         style={{ fontVariant: ["tabular-nums"] }}
       >
         {props.value}
@@ -35,11 +35,11 @@ export function LimbusTitleBar() {
     if (desktopAvailable) {
       return (
         <TitleBar
-          class="h-[40px] items-center shrink-0"
+          class="h-[40px] items-center shrink-0 border-b border-[#E8E2D8]/10"
           style={{
-            backgroundColor: "#0E0E10",
-            backgroundImage: "linear-gradient(180deg, #18181B 0%, #0E0E10 100%)",
-            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.5)",
+            backgroundColor: "#3A2F29",
+            backgroundImage: "linear-gradient(180deg, #453831 0%, #342A25 100%)",
+            boxShadow: "0 2px 10px rgba(24, 18, 14, 0.28)",
           }}
         >
           <View class="flex-1 flex-row items-center justify-between gap-2 pl-2.5 pr-1.5">
@@ -50,11 +50,11 @@ export function LimbusTitleBar() {
     }
     return (
       <View
-        class="h-[40px] pl-2.5 pr-2 flex-row items-center justify-between gap-2 shrink-0"
+        class="h-[40px] pl-2.5 pr-2 flex-row items-center justify-between gap-2 shrink-0 border-b border-[#E8E2D8]/10"
         style={{
-          backgroundColor: "#0E0E10",
-          backgroundImage: "linear-gradient(180deg, #18181B 0%, #0E0E10 100%)",
-          boxShadow: "0 2px 10px rgba(0, 0, 0, 0.5)",
+          backgroundColor: "#3A2F29",
+          backgroundImage: "linear-gradient(180deg, #453831 0%, #342A25 100%)",
+          boxShadow: "0 2px 10px rgba(24, 18, 14, 0.28)",
         }}
       >
         {p.children}
@@ -87,7 +87,7 @@ export function LimbusTitleBar() {
           </Text>
           <If when={dataMode() === "mock"}>
             <Text
-              class="text-[9.5px] leading-[12px] text-[#9E9890]/85"
+              class="text-[9.5px] leading-[12px] text-[#C7BCB0]/92"
               style={{ letterSpacing: 0.8 }}
             >
               MOCK

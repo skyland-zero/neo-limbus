@@ -1,4 +1,4 @@
-import { Image, signal, Text, View, type JSX } from "nsh";
+import { createMotion, Image, signal, Text, View, windowSize, type JSX } from "nsh";
 import {
   Button,
   Dialog,
@@ -6,8 +6,8 @@ import {
   NumberInput,
   Select,
   Switch,
-  Toggle,
-  ToggleGroup,
+  Tab,
+  Tabs,
   type DialogChangeReason,
   type SelectItem,
 } from "nsh/base";
@@ -154,10 +154,10 @@ export function SegmentedPills(props: {
   onChange: (value: string) => void;
 }) {
   return (
-    <ToggleGroup
-      axis="horizontal"
-      disabled={props.disabled}
+    <Tabs
+      orientation="horizontal"
       testID={props.testID}
+      indicatorClass="inset-y-[2px] rounded-[5px] bg-card border border-border shadow-xs"
       class={`flex-row items-center gap-0.5 p-0.5 rounded-[6px] bg-muted border border-border/60 ${
         props.fullWidth ? "w-full" : "shrink-0"
       }`}
@@ -166,22 +166,27 @@ export function SegmentedPills(props: {
         {(it) => {
           const active = () => props.value === it().value;
           return (
-            <Toggle
-              pressed={active()}
+            <Tab
+              selected={active()}
               disabled={props.disabled}
-              onChange={() => props.onChange(it().value)}
-              class={`group h-[24px] px-2.5 rounded-[5px] items-center justify-center bg-transparent hover:bg-card/60 aria-pressed:bg-card aria-pressed:border aria-pressed:border-border transition-all duration-150 ease-out active:scale-[0.98] disabled:opacity-40 ${
+              onPress={() => props.onChange(it().value)}
+              class={`group h-[24px] px-2.5 rounded-[5px] border border-transparent items-center justify-center bg-transparent hover:bg-card/35 transition-colors duration-150 ease-out active:scale-[0.98] disabled:opacity-40 ${
                 props.fullWidth ? "flex-1 min-w-0" : ""
               }`}
             >
-              <Text class="text-[12px] leading-[16px] font-normal text-muted-foreground group-aria-pressed:font-semibold group-aria-pressed:text-foreground shrink-0" style={{ numberOfLines: 1 }}>
+              <Text
+                class={`text-[12px] leading-[16px] font-medium shrink-0 ${
+                  active() ? "text-foreground" : "text-muted-foreground"
+                }`}
+                style={{ numberOfLines: 1 }}
+              >
                 {it().label}
               </Text>
-            </Toggle>
+            </Tab>
           );
         }}
       </Each>
-    </ToggleGroup>
+    </Tabs>
   );
 }
 
@@ -379,8 +384,16 @@ export function CenteredDialog(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
+  style?: Record<string, string | number>;
   children?: JSX.Element;
 }) {
+  const winW = () => windowSize().width || 680;
+  const winH = () => windowSize().height || 476;
+  const maxW = () => Math.max(280, Math.round(winW() * 0.94));
+  const maxH = () => Math.max(260, Math.round(winH() * 0.88));
+  const hasExplicitWidth = () =>
+    Boolean((props.class ?? "").includes("w-[") || (props.style && "width" in props.style));
+
   return (
     <Dialog
       testID={props.testID}
@@ -388,11 +401,18 @@ export function CenteredDialog(props: {
       animation="fade"
       accessibilityLabel={props.accessibilityLabel}
       onOpenChange={props.onOpenChange}
-      backdropClass="bg-black/25 transition-opacity duration-150 ease-out"
-      class={`m-auto max-w-[92%] ${(props.class ?? "").includes("w-[") ? props.class : "w-[460px] " + (props.class ?? "")} bg-card border border-border rounded-[10px] shadow-xl overflow-hidden`}
+      backdropClass="bg-black/35 transition-opacity duration-150 ease-out"
+      class={`m-auto ${hasExplicitWidth() ? props.class ?? "" : "w-[460px] " + (props.class ?? "")} bg-card border border-border rounded-[10px] shadow-xl overflow-hidden`}
+      style={{
+        maxWidth: maxW(),
+        maxHeight: maxH(),
+        ...(props.style ?? {}),
+      }}
     >
       <If when={props.open}>
-        <View>{props.children}</View>
+        <View class="flex-col min-h-0" style={{ maxHeight: maxH() }}>
+          {props.children}
+        </View>
       </If>
     </Dialog>
   );
@@ -445,6 +465,21 @@ export function SafeImage(props: {
   );
 }
 
+function ToastBubble(props: { text: string; tone: "info" | "ok" | "warn" | "error"; onPress: () => void }) {
+  const motion = createMotion({ enter: "fadeInUp", duration: 180, easing: "easeOut" });
+  return (
+    <View style={motion.style}>
+      <Button
+        accessibilityLabel={props.text}
+        onPress={props.onPress}
+        class={`max-w-[320px] px-3 py-2 rounded-[8px] border shadow-md flex-row items-center gap-2 transition-all duration-150 ease-out active:scale-[0.98] ${TOAST_TONE[props.tone]}`}
+      >
+        <Text class="text-[12px] leading-[16px] text-foreground">{props.text}</Text>
+      </Button>
+    </View>
+  );
+}
+
 export function ToastHost(props: { class?: string }) {
   return (
     <If when={toasts().length > 0}>
@@ -454,13 +489,11 @@ export function ToastHost(props: { class?: string }) {
       >
         <Each of={toasts()} key={(item) => item.id}>
           {(item) => (
-            <Button
-              accessibilityLabel={item().text}
+            <ToastBubble
+              text={item().text}
+              tone={item().tone}
               onPress={() => dismissToast(item().id)}
-              class={`max-w-[320px] px-3 py-2 rounded-[8px] border shadow-md flex-row items-center gap-2 ${TOAST_TONE[item().tone]}`}
-            >
-              <Text class="text-[12px] leading-[16px] text-foreground">{item().text}</Text>
-            </Button>
+            />
           )}
         </Each>
       </View>

@@ -1,4 +1,4 @@
-import { Image, Picker, Scroll, signal, Text, View } from "nsh";
+import { Image, Picker, Scroll, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import {
   CATALOG_EGOS,
@@ -147,6 +147,17 @@ export function LimbusShowcasePicker() {
     }
   };
 
+  const winW = () => windowSize().width || 680;
+  const winH = () => windowSize().height || 476;
+  const dlgW = () => Math.min(820, Math.max(460, Math.round(winW() * 0.92)));
+  const dlgH = () => Math.min(580, Math.max(320, Math.round(winH() * 0.88)));
+  const rightW = () => Math.min(290, Math.max(204, Math.round((dlgW() - 24 - 10) * 0.40)));
+  const cols = () => (dlgW() >= 740 ? 4 : 3);
+  const leftInnerW = () => Math.max(180, dlgW() - 24 - 10 - rightW() - 16);
+  const cardW = () => Math.max(76, Math.floor((leftInnerW() - (cols() - 1) * 6) / cols()));
+  const previewImgW = () => Math.max(160, rightW() - 16);
+  const previewImgH = () => Math.round((previewImgW() * 9) / 16);
+
   return (
     <CenteredDialog
       testID="showcase-picker-dialog"
@@ -155,15 +166,18 @@ export function LimbusShowcasePicker() {
       onOpenChange={(e) => {
         if (!e.open) showcasePickerOpen.set(false);
       }}
-      class="w-[680px]"
+      style={{ width: dlgW(), height: dlgH() }}
     >
-      <View class="p-3.5 gap-2.5 bg-[#151518] text-[#E8E2D8]">
+      <View
+        class="p-3 gap-2 bg-[#342B26] text-[#F0EAE1] flex-col min-h-0"
+        style={{ width: dlgW(), height: dlgH() }}
+      >
         {/* Header */}
-        <View class="flex-row items-center justify-between pb-1.5">
-          <View class="flex-row items-center gap-2">
-            <View class="w-[3px] h-[18px] bg-[#C93832]" />
-            <Text class="text-[15px] leading-[20px] font-bold text-[#F0EAE0]">更换首页看板</Text>
-            <Text class="text-[10px] leading-[12px] text-[#D89C98]" style={{ letterSpacing: 1.2 }}>
+        <View class="flex-row items-center justify-between pb-1 shrink-0">
+          <View class="flex-row items-center gap-2 min-w-0">
+            <View class="w-[3px] h-[16px] bg-[#C93832] shrink-0" />
+            <Text class="text-[15px] leading-[20px] font-bold text-[#F0EAE0] shrink-0">更换首页看板</Text>
+            <Text class="text-[10px] leading-[12px] text-[#D89C98]" style={{ letterSpacing: 1.0, numberOfLines: 1 }}>
               SHOWCASE TERMINAL
             </Text>
           </View>
@@ -171,14 +185,14 @@ export function LimbusShowcasePicker() {
             testID="showcase-picker-close-btn"
             accessibilityLabel="关闭看板窗口"
             onPress={() => showcasePickerOpen.set(false)}
-            class="px-2 py-0.5 rounded-[2px] border border-transparent hover:bg-[#242327]"
+            class="px-2 py-0.5 rounded-[2px] border border-transparent hover:bg-[#4B3F37] shrink-0"
           >
-            <Text class="text-[13px] text-[#9E9890]">✕</Text>
+            <Text class="text-[13px] text-[#C7BCB0]">✕</Text>
           </Button>
         </View>
 
         {/* Mode + Kind + Search */}
-        <View class="flex-row flex-wrap items-center justify-between gap-2">
+        <View class="flex-row flex-wrap items-center justify-between gap-2 shrink-0">
           <View class="flex-row items-center gap-2">
             <SegmentedPills
               testID="showcase-mode-pills"
@@ -217,17 +231,17 @@ export function LimbusShowcasePicker() {
         </View>
 
         {/* 12 sinner avatar strip */}
-        <Scroll horizontal scrollbar={false} contentClass="flex-row items-center gap-1 py-0.5">
+        <Scroll horizontal scrollbar={false} class="shrink-0" contentClass="flex-row items-center gap-1 py-0.5">
           <Button
             accessibilityLabel="全部罪人"
             onPress={() => filterSinner.set(0)}
             class={`h-[28px] px-2 rounded-[2px] items-center justify-center shrink-0 ${
               filterSinner() === 0
-                ? "bg-[#321C1C] text-[#F5EFE6]"
-                : "bg-[#1D1D21] hover:bg-[#26252A]"
+                ? "bg-[#5A2D29] text-[#F7F1E8]"
+                : "bg-[#433730] hover:bg-[#52453D]"
             }`}
           >
-            <Text class={`text-[11px] ${filterSinner() === 0 ? "text-[#F5EFE6] font-semibold" : "text-[#BDB6AC]"}`}>
+            <Text class={`text-[11px] font-medium ${filterSinner() === 0 ? "text-[#F7F1E8]" : "text-[#DDD4C8]"}`}>
               全部
             </Text>
           </Button>
@@ -239,13 +253,13 @@ export function LimbusShowcasePicker() {
                   accessibilityLabel={sinner().nameZh}
                   onPress={() => filterSinner.set(sinner().id)}
                   class={`w-[28px] h-[28px] rounded-[2px] overflow-hidden shrink-0 ${
-                    active() ? "border border-[#C93832] bg-[#2A1818]" : "bg-[#1D1D21] opacity-75 hover:opacity-100"
+                    active() ? "border border-[#CF3E37] bg-[#5A2D29]" : "bg-[#433730] opacity-80 hover:opacity-100"
                   }`}
                 >
                   <SafeImage
                     src={sinnerIconUrl(sinner().id)}
                     label={sinner().nameZh}
-                    class="w-full h-full bg-[#1D1D21]"
+                    class="w-full h-full bg-[#433730]"
                     objectFit="contain"
                     hideFallback
                   />
@@ -255,11 +269,11 @@ export function LimbusShowcasePicker() {
           </Each>
         </Scroll>
 
-        {/* Main split: Thumbnail grid + Right live preview */}
-        <View class="flex-row gap-2.5 h-[338px]">
+        {/* Main split: 1:1 thumbnail grid + 16:9 live preview */}
+        <View class="flex-1 min-h-0 flex-row gap-2.5">
           <Scroll
-            class="flex-1 min-w-0 rounded-[2px] bg-[#101013]"
-            contentClass="p-2 flex-row flex-wrap gap-1.5"
+            class="flex-1 min-w-0 min-h-0 rounded-[2px] bg-[#29211D]"
+            contentClass="p-2 flex-row flex-wrap gap-1.5 pb-2"
           >
             <If
               when={pickerKind() === "identity"}
@@ -275,12 +289,15 @@ export function LimbusShowcasePicker() {
                           draftId.set(ego().id);
                           previewFailed.set(false);
                         }}
-                        class={`relative w-[94px] rounded-[2px] overflow-hidden ${
-                          active() ? "border border-[#C93832] bg-[#2B1919]" : "bg-[#1B1B1F] hover:bg-[#242329]"
+                        class={`relative rounded-[2px] overflow-hidden shrink-0 ${
+                          active() ? "border border-[#CF3E37] bg-[#5A2D29]" : "bg-[#3D332D] hover:bg-[#4B3F37]"
                         }`}
+                        style={{ width: cardW() }}
                       >
-                        <SafeImage src={egoImageUrl(ego().id)} label={ego().nameZh} class="w-full h-[64px]" />
-                        <View class="px-1 py-0.5 flex-row items-center gap-1">
+                        <View class="w-full overflow-hidden" style={{ height: cardW() }}>
+                          <SafeImage src={egoImageUrl(ego().id)} label={ego().nameZh} class="w-full h-full" />
+                        </View>
+                        <View class="px-1 py-1 flex-row items-center gap-1 min-h-[20px]">
                           <Image src={egoRankIconUrl(ego().rank)} class="w-[12px] h-[12px] shrink-0" fadeDuration={0} />
                           <Text class="text-[10px] leading-[13px] text-[#E8E2D8] flex-1" style={{ numberOfLines: 1 }}>
                             {formatEgoName(ego())}
@@ -309,16 +326,19 @@ export function LimbusShowcasePicker() {
                         draftId.set(entry().id);
                         previewFailed.set(false);
                       }}
-                      class={`relative w-[94px] rounded-[2px] overflow-hidden ${
-                        active() ? "border border-[#C93832] bg-[#2B1919]" : "bg-[#1B1B1F] hover:bg-[#242329]"
+                      class={`relative rounded-[2px] overflow-hidden shrink-0 ${
+                        active() ? "border border-[#CF3E37] bg-[#5A2D29]" : "bg-[#3D332D] hover:bg-[#4B3F37]"
                       }`}
+                      style={{ width: cardW() }}
                     >
-                      <SafeImage
-                        src={identityImageUrl(entry().id)}
-                        label={entry().nameZh}
-                        class="w-full h-[68px]"
-                      />
-                      <View class="px-1 py-0.5 flex-row items-center gap-1">
+                      <View class="w-full overflow-hidden" style={{ height: cardW() }}>
+                        <SafeImage
+                          src={identityImageUrl(entry().id)}
+                          label={entry().nameZh}
+                          class="w-full h-full"
+                        />
+                      </View>
+                      <View class="px-1 py-1 flex-row items-center gap-1 min-h-[20px]">
                         <Image src={rarityIconUrl(entry().rarity)} class="w-[18px] h-[10px] shrink-0" style={{ objectFit: "contain" }} fadeDuration={0} />
                         <Text class="text-[10px] leading-[13px] text-[#E8E2D8] flex-1" style={{ numberOfLines: 1 }}>
                           {formatIdentityTitle(entry())}
@@ -334,9 +354,15 @@ export function LimbusShowcasePicker() {
             </If>
           </Scroll>
 
-          {/* Right Preview + Display Controls */}
-          <View class="w-[248px] shrink-0 rounded-[2px] bg-[#1B1B1F] p-2.5 gap-2 overflow-hidden">
-            <View class="relative w-full h-[118px] rounded-[2px] overflow-hidden bg-[#0E0E10] shrink-0">
+          {/* Right 16:9 Preview + Scrollable Display Controls */}
+          <View
+            class="shrink-0 rounded-[2px] bg-[#3D332D] p-2 gap-2 overflow-hidden flex-col min-h-0"
+            style={{ width: rightW() }}
+          >
+            <View
+              class="relative w-full rounded-[2px] overflow-hidden bg-[#2B2420] shrink-0"
+              style={{ height: previewImgH() }}
+            >
               <Image
                 src={previewSrc()}
                 class="w-full h-full"
@@ -350,13 +376,13 @@ export function LimbusShowcasePicker() {
               <Button
                 accessibilityLabel="收藏或取消收藏此看板"
                 onPress={() => toggleShowcaseFavorite(pickerKind(), draftId(), effectiveVariant())}
-                class="absolute top-1.5 right-1.5 h-[22px] px-1.5 rounded-[2px] bg-[#101013]/85 items-center justify-center"
+                class="absolute top-1.5 right-1.5 h-[22px] px-1.5 rounded-[2px] bg-[#2B2420]/86 items-center justify-center"
               >
                 <Text
                   class={`text-[11px] leading-[14px] ${
                     isShowcaseFavorite(pickerKind(), draftId(), effectiveVariant())
                       ? "text-[#E8B84B]"
-                      : "text-[#9E9890]"
+                      : "text-[#C7BCB0]"
                   }`}
                 >
                   {isShowcaseFavorite(pickerKind(), draftId(), effectiveVariant()) ? "★ 已收藏" : "☆ 收藏"}
@@ -364,74 +390,76 @@ export function LimbusShowcasePicker() {
               </Button>
             </View>
 
-            <View class="gap-0.5">
-              <Text class="text-[12px] leading-[16px] font-semibold text-[#F0EAE0]" style={{ numberOfLines: 1 }}>
-                {pickerKind() === "ego"
-                  ? formatEgoName(selectedEntry() as ReturnType<typeof getEgo>)
-                  : formatIdentityTitle(selectedEntry() as ReturnType<typeof getIdentity>)}
-              </Text>
-              <Text class="text-[10.5px] leading-[14px] text-[#9E9890]">
-                {pickerKind() === "identity"
-                  ? isSelectedBase()
-                    ? "初始 0 星人格（仅初始卡面）"
-                    : `收藏轮播池：${showcaseFavorites().length} 张 · 实时模式按需缓存`
-                  : "E.G.O 觉醒 CG · 实时模式按需缓存"}
-              </Text>
-            </View>
+            <Scroll class="flex-1 min-h-0" scrollbar={false} contentClass="gap-1.5 pb-1">
+              <View class="gap-0.5">
+                <Text class="text-[12px] leading-[16px] font-semibold text-[#F0EAE0]" style={{ numberOfLines: 1 }}>
+                  {pickerKind() === "ego"
+                    ? formatEgoName(selectedEntry() as ReturnType<typeof getEgo>)
+                    : formatIdentityTitle(selectedEntry() as ReturnType<typeof getIdentity>)}
+                </Text>
+                <Text class="text-[10.5px] leading-[14px] text-[#C7BCB0]">
+                  {pickerKind() === "identity"
+                    ? isSelectedBase()
+                      ? "初始 0 星人格（仅初始卡面）"
+                      : `收藏轮播池：${showcaseFavorites().length} 张 · 实时模式按需缓存`
+                    : "E.G.O 觉醒 CG · 实时模式按需缓存"}
+                </Text>
+              </View>
 
-            <If when={pickerKind() === "identity"}>
+              <If when={pickerKind() === "identity"}>
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text class="text-[11px] text-[#C7BCB0]">卡面阶段</Text>
+                  <SegmentedPills
+                    testID="showcase-variant-pills"
+                    items={[
+                      { value: "normal", label: "同步前" },
+                      { value: "gacksung", label: "同步后" },
+                    ]}
+                    value={effectiveVariant()}
+                    disabled={isSelectedBase()}
+                    onChange={(v) => {
+                      draftVariant.set(v as ShowcaseVariant);
+                      previewFailed.set(false);
+                    }}
+                  />
+                </View>
+              </If>
+
               <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-[11px] text-[#9E9890]">卡面阶段</Text>
+                <Text class="text-[11px] text-[#C7BCB0]">焦距位置</Text>
                 <SegmentedPills
-                  testID="showcase-variant-pills"
-                  items={[
-                    { value: "normal", label: "同步前" },
-                    { value: "gacksung", label: "同步后" },
-                  ]}
-                  value={effectiveVariant()}
-                  disabled={isSelectedBase()}
-                  onChange={(v) => {
-                    draftVariant.set(v as ShowcaseVariant);
-                    previewFailed.set(false);
-                  }}
+                  items={FOCUS_ITEMS}
+                  value={showcaseFocus()}
+                  onChange={(v) => setShowcaseFocus(v as ShowcaseFocus)}
                 />
               </View>
-            </If>
 
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-[11px] text-[#9E9890]">焦距位置</Text>
-              <SegmentedPills
-                items={FOCUS_ITEMS}
-                value={showcaseFocus()}
-                onChange={(v) => setShowcaseFocus(v as ShowcaseFocus)}
-              />
-            </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-[11px] text-[#C7BCB0]">暗角压暗</Text>
+                <SegmentedPills
+                  items={DIM_ITEMS}
+                  value={showcaseDim()}
+                  onChange={(v) => setShowcaseDim(v as ShowcaseDim)}
+                />
+              </View>
 
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-[11px] text-[#9E9890]">暗角压暗</Text>
-              <SegmentedPills
-                items={DIM_ITEMS}
-                value={showcaseDim()}
-                onChange={(v) => setShowcaseDim(v as ShowcaseDim)}
-              />
-            </View>
-
-            <View class="flex-row items-center justify-between gap-2">
-              <Text class="text-[11px] text-[#9E9890]">车厢背景</Text>
-              <SegmentedPills
-                items={LIMBUS_BACKDROP_OPTIONS.map((b) => ({
-                  value: b.id,
-                  label: b.id === "mephi" ? "车厢" : b.id === "backdoor" ? "长廊" : "铁灰",
-                }))}
-                value={limbusBackdrop()}
-                onChange={(v) => setLimbusBackdrop(v as LimbusBackdropId)}
-              />
-            </View>
+              <View class="flex-row items-center justify-between gap-2">
+                <Text class="text-[11px] text-[#C7BCB0]">车厢背景</Text>
+                <SegmentedPills
+                  items={LIMBUS_BACKDROP_OPTIONS.map((b) => ({
+                    value: b.id,
+                    label: b.id === "mephi" ? "车厢" : b.id === "backdoor" ? "长廊" : "铁灰",
+                  }))}
+                  value={limbusBackdrop()}
+                  onChange={(v) => setLimbusBackdrop(v as LimbusBackdropId)}
+                />
+              </View>
+            </Scroll>
           </View>
         </View>
 
         {/* Footer */}
-        <View class="flex-row items-center justify-between gap-2 pt-1.5">
+        <View class="flex-row items-center justify-between gap-2 pt-1 shrink-0">
           <ActionButton
             testID="showcase-import-custom-btn"
             label="导入本地皮肤图片…"

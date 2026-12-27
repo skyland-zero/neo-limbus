@@ -15,6 +15,7 @@ import {
 } from "./src/store";
 import { BUILTIN_STRATEGIES, validateTeamForStrategy } from "./src/strategies";
 import { decodeTeamCode, encodeTeamCode } from "./src/teamCode";
+import { resolveCurrentSeason } from "./src/themes/limbus";
 
 const DESKTOP = { width: 740, height: 615, platform: "windows" as const };
 const WIDE = { width: 1120, height: 720, platform: "windows" as const };
@@ -23,7 +24,7 @@ test("renders the Neo Limbus shell in default Limbus theme", async () => {
   const app = await open("./App.tsx", DESKTOP);
   expect(app.texts()).toContain("NEO LIMBUS");
   expect(app.texts()).toContain("PC");
-  expect(app.texts()).toContain("MEPHISTOPHELES · 05:00 RESET");
+  expect(app.texts().some((t) => t.startsWith("S8 · 刺点"))).toBe(true);
 });
 
 test("switches between task config and monitor tabs in default 740x615 window", async () => {
@@ -147,18 +148,20 @@ test("renders 6x2 sinner formation editor inline, picks identity and ego, and va
   const app = await open("./App.tsx", WIDE);
   await app.press("id:dock-teams-btn");
   await app.waitFor("蜘蛛巢全家桶（普牢）");
-  await app.waitFor("游戏内 6×2 编队面板");
+  await app.waitFor("6×2 罪人编队");
   await app.waitFor("蜘蛛巢之刃");
   await app.waitFor("罪孽供给");
 
-  // Open Identity picker for Ryoshu (#04) and pick base LCB identity
+  // Select Ryoshu (#04) badge card, then open Identity picker from the detail strip
   await app.press("id:sinner-id-btn-4");
+  await app.press("id:selected-open-id-picker-btn");
   await app.waitFor("选择人格 · 04 良秀");
   await app.press("id:pick-identity-10401");
   await app.press("id:picker-confirm-btn");
   await app.waitFor("LCB 罪人");
 
-  // Open E.G.O picker for Yi Sang (#01) WAW slot (index 3)
+  // Select Yi Sang (#01) badge card, then open WAW E.G.O slot (index 3)
+  await app.press("id:sinner-id-btn-1");
   await app.press("id:sinner-1-ego-3");
   await app.waitFor("选择 E.G.O · 01 李箱 (WAW)");
   await app.press("id:pick-ego-20108");
@@ -189,7 +192,7 @@ test("opens real built-in presets dialog and applies spiderweb exp preset", asyn
   await app.press("id:preset-card-spiderweb_exp_lux");
   await app.press("id:preset-apply-btn");
   await app.waitFor("新建编队 #04");
-  await app.waitFor("已出战 8/12");
+  await app.waitFor("出战 8/12 · 首发 7 · 替补 1");
   await app.press("id:decode-team-code-btn");
   await app.waitFor("已解析 8 名出战罪人");
 });
@@ -201,7 +204,7 @@ test("applies full 9-dimension preset, switches route/opening tabs, checks 15F i
   await app.waitFor("从内置预设新建（共 17 套）");
   await app.press("id:preset-card-hos_ryoshu_solo_hard");
   await app.press("id:preset-apply-btn");
-  await app.waitFor("已出战 12/12");
+  await app.waitFor("出战 12/12 · 首发 7 · 替补 5");
 
   // Route & Shop tab: route summary + 15F + dynamic F15 ignoreShop toggles
   await app.press("路线商店");
@@ -377,7 +380,17 @@ test("validates all 17 presets, 14 routes, embedded team codes, strategies, and 
 
 test("defaults to Limbus theme, toggles panel/variant/picker, and switches cleanly to Fluent", async () => {
   const app = await open("./App.tsx", DESKTOP);
-  await app.waitFor("MEPHISTOPHELES · 05:00 RESET");
+  await app.waitFor("id:limbus-season-badge");
+  await app.waitFor("id:limbus-season-detail");
+  expect(
+    app.texts().some((t) => t.startsWith("S8 · PUNCTUM · 第十章 · 2026-09-17")),
+  ).toBe(true);
+  await app.press("id:limbus-season-badge");
+  expect(
+    app.texts().some((t) => t.startsWith("S8 · PUNCTUM · 第十章 · 2026-09-17")),
+  ).toBe(false);
+  await app.press("id:limbus-season-badge");
+  await app.waitFor("id:limbus-season-detail");
   await app.waitFor("更换看板");
   await app.waitFor("车窗");
   await app.waitFor("驾驶");
@@ -420,4 +433,26 @@ test("defaults to Limbus theme, toggles panel/variant/picker, and switches clean
   await app.press("Fluent");
   await app.press("id:nav-home-btn");
   await app.waitFor("今日与本周概览");
+});
+
+test("resolves current season ignoring Walpurgis codes and falls back for future seasons", () => {
+  const s8 = resolveCurrentSeason(
+    [{ season: 7 }, { season: 8 }, { season: 8 }, { season: 9110 }],
+    [{ season: 8 }, { season: 9109 }],
+    new Date(2026, 8, 17),
+  );
+  expect(s8.number).toBe(8);
+  expect(s8.dayCount).toBe(1);
+  expect(s8.identityCount).toBe(2);
+  expect(s8.egoCount).toBe(1);
+  expect(s8.badgeText).toBe("S8 · 刺点 · 第 1 天");
+
+  const s9 = resolveCurrentSeason(
+    [{ season: 8 }, { season: 9 }, { season: 9110 }],
+    [],
+    new Date(2027, 2, 1),
+  );
+  expect(s9.number).toBe(9);
+  expect(s9.dayCount).toBe(null);
+  expect(s9.badgeText).toBe("SEASON 9");
 });

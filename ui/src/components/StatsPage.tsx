@@ -419,13 +419,20 @@ export function StatsPage() {
                   data={chartData()}
                   xScale={{ type: "band", paddingInner: 0.32, paddingOuter: 0.16 }}
                   yScale={{ type: "linear" }}
+                  appearGeneration={1}
+                  motion={{
+                    appear: { duration: 400, easing: "easeOut" },
+                    update: { duration: 240, easing: "easeOut" },
+                    enter: { duration: 120, easing: "easeOut" },
+                    exit: { duration: 120, easing: "easeOut" },
+                  }}
                   class="flex-1"
                 >
                   <Grid />
                   <PlotAxis placement="left" ticks={4} />
                   <PlotAxis placement="bottom" />
                   <Each of={PHASE_SERIES} key={(s) => s.key}>
-                    {(series) => <Bar stack="phase" value={series().key} class={series().fill} />}
+                    {(series) => <Bar stack="phase" value={series().key} stagger={28} class={series().fill} />}
                   </Each>
                 </Plot>
               </If>
