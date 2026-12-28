@@ -17,7 +17,7 @@ local reward_card_model = {
     { "gain_cost", "gain_ego", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
     { "gain_ego", "gain_cost", "gain_cost_and_ego", "gain_ego_resource", "gain_starlight" },
 }
-local _CLAIM_RETRY_DELAY = 2.0
+local _CLAIM_RETRY_DELAY = 3.0
 
 local function save_reward_debug(tag)
     if type(Auto.save_debug_crop) ~= "function" then return end

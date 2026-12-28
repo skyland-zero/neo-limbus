@@ -356,9 +356,9 @@ Neo Limbus v$Version (Windows x64)
       if ($LASTEXITCODE -ne 0) { throw "patch roundtrip verification failed ($prevVer -> $Version)" }
       $rebuilt = @{}
       foreach ($pKey in $prevHashes.Keys) { $rebuilt[$pKey] = $prevHashes[$pKey] }
-      $verifyPrefixLen = $patchVerify.Length + 1
+      $verifyRoot = (Get-Item -LiteralPath $patchVerify).FullName.TrimEnd('\', '/')
       foreach ($vf in @(Get-ChildItem $patchVerify -Recurse -File)) {
-        $vrel = $vf.FullName.Substring($verifyPrefixLen).Replace('\', '/')
+        $vrel = [System.IO.Path]::GetRelativePath($verifyRoot, $vf.FullName).Replace('\', '/')
         if ($vrel -eq 'remove.txt') {
           foreach ($rline in (Get-Content $vf.FullName)) {
             $rt = $rline.Trim()

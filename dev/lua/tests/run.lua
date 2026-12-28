@@ -1864,7 +1864,7 @@ local function run_tests()
         check(prep.resolve_owned_starlight(nil, 65, false) == 65, "resolve_owned_starlight allows avail fallback when observe is disabled")
         do
             local rc = require("shared.mirror.reward_card")
-            check(rc._CLAIM_RETRY_DELAY == 2.0, "reward_card claim retry delay tightened to 2.0s")
+            check(rc._CLAIM_RETRY_DELAY == 3.0, "reward_card claim retry delay set to 3.0s to clear ~2.5s flip animation")
         end
 
         -- Mandatory spiderweb acquisition & hard-gate tests
@@ -2272,8 +2272,8 @@ local function run_tests()
 
             -- Event handling Chinese success level extraction (preserving unavailable slot offsets)
             local eh = require("shared.battle.event_handling")
-            local zh_levels = eh.extract_levels({ "不可选中 极低 极高 股 不可选中不可选中 股" })
-            check(#zh_levels == 5 and zh_levels[1] == "unavailable" and zh_levels[2] == "very low" and zh_levels[3] == "very high" and zh_levels[4] == "unavailable" and zh_levels[5] == "unavailable", "extract_levels parses zh tiers and keeps unavailable offsets")
+            local zh_levels = eh.extract_levels({ "不可选中 极低 极高 股 不可选中不可选中 极街" })
+            check(#zh_levels == 7 and zh_levels[1] == "unavailable" and zh_levels[2] == "very low" and zh_levels[3] == "very high" and zh_levels[4] == "normal" and zh_levels[5] == "unavailable" and zh_levels[6] == "unavailable" and zh_levels[7] == "very high", "extract_levels parses zh tiers, ocr typos, and keeps unavailable offsets")
             local zh_mix = eh.extract_levels({ "极高 普通 高 低 极低" })
             check(#zh_mix == 5 and zh_mix[1] == "very high" and zh_mix[2] == "normal" and zh_mix[3] == "high" and zh_mix[4] == "low" and zh_mix[5] == "very low", "extract_levels handles all 5 zh tiers in order")
 
