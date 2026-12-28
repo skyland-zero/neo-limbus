@@ -270,7 +270,13 @@ function Shop:buy_gifts()
         end
 
         local my_remaining_money = self:_get_cost()
-        if money_start == nil then money_start = my_remaining_money end
+        if my_remaining_money < 0 then
+            Auto.sleep(0.35)
+            if Auto.take_screenshot() ~= nil then
+                my_remaining_money = self:_get_cost()
+            end
+        end
+        if money_start == nil or (money_start < 0 and my_remaining_money >= 0) then money_start = my_remaining_money end
         money_end = my_remaining_money
         log.info(string.format(
             "[shop:buy] 轮次=%d 剩余经费=%s 已购=%d 关键词刷新=%d/%d 普通刷新=%d/%d",

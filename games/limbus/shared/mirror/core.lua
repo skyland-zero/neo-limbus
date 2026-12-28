@@ -241,6 +241,38 @@ function Mirror.new(team_setting, team_num)
     return inst
 end
 
+-- Hot-swap team-dependent fields in place (used when a pseudo-solo run lacks
+-- starlight for observation and falls back to another rotation team before entry).
+function Mirror:apply_team_setting(team_setting, team_num)
+    if type(team_setting) ~= "table" then return false end
+    local fresh = Mirror.new(team_setting, team_num or self.team_order)
+    local fields = {
+        "team_order", "sinner_team", "team_number", "shop", "system",
+        "strategy_id", "route_id", "trial_strategy", "achievement_mode",
+        "allow_coin_power_trial", "use_damage_p", "avoid_skill_3", "prioritize_skill_3",
+        "defense_all_time", "normal_defense_turns", "focused_defense_turns", "defeat_limit",
+        "opening_bonus", "use_starlight", "starlight_auto_tier", "fallback_strategy_id",
+        "reward_cards", "reward_cards_select", "opening_items", "opening_items_select",
+        "opening_items_system", "re_formation_each_floor", "normal_to_hard_floor",
+        "second_system", "second_system_select", "second_system_setting",
+        "second_system_start_floor", "second_system_action",
+        "observe_ego_gift", "observe_ego_gift_selected", "starlight_reserve_floor",
+        "require_spiderweb", "defense_first_round", "defense_for_solo",
+        "defense_for_solo_turns", "defense_for_solo_state", "use_custom_theme_pack_weight",
+    }
+    for _, key in ipairs(fields) do
+        self[key] = fresh[key]
+    end
+    self.spiderweb_confirmed = false
+    self.observe_done = false
+    self.starlight_configured = false
+    self.entered_prepare = true
+    self.solo_formation_attempts = 0
+    self.first_battle = true
+    self.starlight_fallback_used = true
+    return true
+end
+
 local PHASE_ORDER = { "prep", "pack", "form", "load", "gift", "card", "claim", "r2m" }
 
 local function format_phase_breakdown(phase_s, phase_n, total_other_s)

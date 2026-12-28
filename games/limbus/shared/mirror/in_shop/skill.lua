@@ -88,6 +88,7 @@ end
 
 function Shop:_replace_selected_skill()
     -- 按配置或目标配比（如 1/1/4）尝试技能替换；每次重新识别，避免购买后点击旧坐标。
+    self._skill_last_confirmed = false
     local plan = parse_skill_plan(self.skill_replacement_plan)
     local modes
     if plan ~= nil then
@@ -126,6 +127,7 @@ function Shop:_replace_selected_skill()
         local confirmed = Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png")
         confirmed = Auto.click_element("mirror/shop/skill_replacement_confirm_assets.png") or confirmed
         if confirmed then
+            self._skill_last_confirmed = true
             apply_mode_to_deck(self.skill_deck, mode)
             log.info(string.format(
                 "[shop:skill] 执行替换 mode=%d 当前配比=%d/%d/%d",
@@ -235,6 +237,7 @@ function Shop:replacement_skill()
         tostring(self.skill_replacement_select), tostring(self.skill_replacement_mode)
     ))
     self.replacement = 0
+    self._skill_last_confirmed = false
     -- 检查是否在超级商店
     local is_super_shop = Auto.find_element("mirror/shop/super_shop_assets.png")
     if is_super_shop then
@@ -260,8 +263,14 @@ function Shop:replacement_skill()
     -- 普通商店流程
     else
         log.info("[shop:skill] 普通商店")
-        if not Auto.find_element("mirror/shop/ID_skill_replace_0_purchased_assets.png") then
+        if self._skill_replaced_floor == self.current_floor then
+            log.info(string.format("[shop:skill] 本店(F%s)已完成普通技能替换，跳过重复检查", tostring(self.current_floor)))
+            self.replacement = 3
+        elseif not Auto.find_element("mirror/shop/ID_skill_replace_0_purchased_assets.png") then
             self:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+            if self._skill_last_confirmed then
+                self._skill_replaced_floor = self.current_floor
+            end
         else
             self.replacement = 3
         end

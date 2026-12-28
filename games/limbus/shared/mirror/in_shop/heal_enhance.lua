@@ -78,16 +78,24 @@ function Shop:heal_sinner()
             return "break"
         end
 
-        if sinner_be_heal == true
-            and Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
-            if Auto.find_element("mirror/shop/shop_coins_assets.png", { take_screenshot = true }) then
-                -- @debug-begin
-                _dbg_heal_reason = "healed"
-                -- @debug-end
-                return "break"
-            elseif Auto.find_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
-                return "continue"
+        if sinner_be_heal == true then
+            if Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
+                for _ = 1, 8 do
+                    Auto.sleep(0.25)
+                    if Auto.take_screenshot() ~= nil then
+                        local still_heal = Auto.find_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png")
+                            or Auto.find_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png")
+                        if not still_heal and Auto.find_element("mirror/shop/shop_coins_assets.png") then
+                            -- @debug-begin
+                            _dbg_heal_reason = "healed"
+                            -- @debug-end
+                            return "break"
+                        end
+                    end
+                end
             end
+            -- 已执行全体治疗：退出过渡期间不重复点治疗选项，等待下一轮继续点返回
+            return "continue"
         end
 
         if Auto.click_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png") then

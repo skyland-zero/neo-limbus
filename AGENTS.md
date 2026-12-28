@@ -53,3 +53,9 @@
 - 改 `catalog_pack.zig` 后运行：`zig build test-catalog-pack` 和 `zig build build-catalog-pack -- --check`。
 - 改 `build.zig` 或跨模式编译期开关后，使用独立 `--prefix <临时目录>` 分别验证 `ReleaseFast` 与 `Debug`，避免覆盖正在运行的 `zig-out/bin/` 进程文件。
 - 不要修改 `temp/` 参考仓库；不要终止用户预先运行的游戏或后台进程（如 `LimbusCompany`、`neo-limbus-agent`、`neo-limbus-viewer`、开发期 `nsh`）。
+
+## 6. 游戏操作方式（默认 MCP / 界面）
+
+- 启动任务、观察游戏状态、截图/OCR/模板匹配、点按或停止任务时，**默认优先使用 Limbus 自动化 MCP**（`limbus-automation-mcp.exe`，工具见 `framework/protocol/mcp.zig`：`start_task` / `run_status` / `events` / `screenshot` / `ocr` / `match` / `tap` / `stop_task` 等）或**界面操作**（OpenCode 界面工具 / `ok-use` / 应用 UI）。
+- 不要为了省事直接手写 HTTP API + 临时 PowerShell/Python 脚本拼 payload 来操作游戏；只有 MCP 与界面都不可用时才回退到 agent HTTP API，并在回复中说明原因，且必须核对数组字段（如 `observe_ego_gift_selected`、`discard_systems`）确实序列化为 JSON 数组。
+- 游戏任务运行中优先通过 MCP/agent 的日志、状态、截图和统计接口观察，不要抢占输入或干扰用户正在运行的游戏/自动化进程。

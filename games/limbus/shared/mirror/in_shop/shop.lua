@@ -164,10 +164,10 @@ function Shop:in_shop(layer)
                 return true
             end
             loop_count = loop_count - 1
-            if loop_count == 25 then
-                log.warning(string.format("[shop F%s] 离店重试超过10次，切换 normal 识别模式", tostring(layer)))
+            if loop_count == 32 then
+                log.warning(string.format("[shop F%s] 离店重试超过3次，切换 normal 识别模式", tostring(layer)))
                 Auto.set_model("normal")
-            elseif loop_count < 25 then
+            elseif loop_count < 32 then
                 Auto.set_model("normal")
             end
             if loop_count == 12 then

@@ -151,6 +151,247 @@ local function read_current_starlight(coins_pos)
     return ocr_number_in_crop(crop)
 end
 
+local function in_team_selection_screen()
+    return Auto.find_element("mirror/road_to_mir/select_team_stars_assets.png") ~= nil
+        or Auto.find_element("mirror/road_to_mir/select_team_confirm_assets.png") ~= nil
+        or Auto.find_element("teams/team_code_assets.png") ~= nil
+        or Auto.find_element("teams/identify_assets.png") ~= nil
+end
+
+local function team_needs_observe(t)
+    if type(t) ~= "table" then return false end
+    local selected = t.observe_ego_gift_selected
+    return util.is_enabled(t.observe_ego_gift)
+        and type(selected) == "table"
+        and #selected > 0
+end
+
+local function team_is_solo(t)
+    if type(t) ~= "table" then return false end
+    return util.is_enabled(t.defense_for_solo) or t.strategy_id == "ryoshu_pseudo_solo"
+end
+
+local function find_starlight_fallback_team(self)
+    local root = cfg.config or cfg
+    local teams = type(root.teams) == "table" and root.teams or nil
+    if not teams then return nil end
+    local cur_key = tostring(self.team_order or "")
+    local ordered_keys = {}
+    local seen = { [cur_key] = true }
+    local queue = type(root.teams_active_queue) == "table" and root.teams_active_queue or {}
+    for _, slot in ipairs(queue) do
+        local k = tostring(slot)
+        if not seen[k] and type(teams[k]) == "table" then
+            seen[k] = true
+            ordered_keys[#ordered_keys + 1] = k
+        end
+    end
+    for k, t in pairs(teams) do
+        if not seen[k] and type(t) == "table" then
+            seen[k] = true
+            ordered_keys[#ordered_keys + 1] = k
+        end
+    end
+    local non_observe_candidate = nil
+    for _, k in ipairs(ordered_keys) do
+        local t = teams[k]
+        if type(t) == "table" and t.team_system ~= nil then
+            local obs = team_needs_observe(t)
+            local solo = team_is_solo(t)
+            if not obs and not solo then
+                return k, t
+            end
+            if non_observe_candidate == nil and not obs then
+                non_observe_candidate = { k, t }
+            end
+        end
+    end
+    if non_observe_candidate then
+        return non_observe_candidate[1], non_observe_candidate[2]
+    end
+    return nil
+end
+
+local function promote_fallback_queue(self, fallback_key)
+    local root = cfg.config or cfg
+    local current_key = tostring(self.team_order or "")
+    local newq = {}
+    local used = {}
+    local fnum = tonumber(fallback_key) or fallback_key
+    newq[#newq + 1] = fnum
+    used[tostring(fallback_key)] = true
+    local queue = type(root.teams_active_queue) == "table" and root.teams_active_queue or {}
+    for _, slot in ipairs(queue) do
+        local k = tostring(slot)
+        if not used[k] then
+            used[k] = true
+            newq[#newq + 1] = slot
+        end
+    end
+    if current_key ~= "" and not used[current_key] then
+        newq[#newq + 1] = tonumber(current_key) or current_key
+    end
+    rawset(root, "teams_active_queue", newq)
+    if type(root.normalize_and_sync_team_state) == "function" then
+        root.normalize_and_sync_team_state()
+    elseif type(cfg.normalize_and_sync_team_state) == "function" then
+        cfg.normalize_and_sync_team_state()
+    end
+end
+
+local function wait_page(pred, attempts)
+    for _ = 1, attempts do
+        Auto.sleep(0.35)
+        if Auto.take_screenshot() ~= nil and pred() then
+            return true
+        end
+    end
+    return false
+end
+
+local function click_xy(x, y)
+    local s = (tonumber(cfg.set_win_size) or 1080) / 1080
+    Auto.mouse_click({ math.floor(x * s), math.floor(y * s) })
+end
+
+local function terminate_pending_and_enter()
+    -- 大厅“迷宫进度”弹窗（探索中）：终止探索 → 确认 → 放弃奖励（不消耗模块）→ 重新进入
+    click_xy(960, 668)
+    Auto.sleep(1.4)
+    click_xy(1140, 738)
+    Auto.sleep(1.6)
+    click_xy(590, 818)
+    Auto.sleep(1.6)
+    Auto.take_screenshot()
+    click_xy(1670, 745)
+    Auto.sleep(1.5)
+    Auto.take_screenshot()
+end
+
+local function return_to_team_select_screen()
+    for attempt = 1, 3 do
+        if in_team_selection_screen() then return true end
+        Auto.take_screenshot()
+        if Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { model = "normal" }) then
+            -- 星光页左上返回箭头模板在选中态下不命中，按布局坐标点击；它会回到镜牢大厅（探索中）。
+            click_xy(142, 70)
+            Auto.sleep(1.8)
+            if Auto.take_screenshot() ~= nil then
+                click_xy(1670, 745)
+                Auto.sleep(1.5)
+                Auto.take_screenshot()
+            end
+        elseif Auto.find_element("mirror/road_to_mir/enter_assets.png") then
+            click_xy(1670, 745)
+            Auto.sleep(1.5)
+            Auto.take_screenshot()
+        end
+        if Auto.find_element("mirror/road_to_mir/resume_assets.png") then
+            terminate_pending_and_enter()
+        end
+        -- “是否进入西西弗之镜？”确认框：点击进入，等待加载到选队页
+        Auto.click_element("mirror/road_to_mir/enter_mirror_assets.png", { threshold = 0.78 })
+        if wait_page(in_team_selection_screen, 22) then
+            log.info(string.format("[starlight_fallback] 第%d次尝试到达选队页", attempt))
+            return true
+        end
+        log.warning(string.format("[starlight_fallback] 等待选队页超时(第%d次)", attempt))
+    end
+    return in_team_selection_screen()
+end
+
+local function confirm_team_selection_to_star()
+    local loop_count = 30
+    Auto.set_model("clam")
+    while Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png") == nil do
+        if Auto.take_screenshot() ~= nil then
+            loop_count = loop_count - 1
+            if loop_count < 20 then
+                Auto.set_model("normal")
+                Auto.mouse_to_blank({ move_back = false })
+            end
+            if loop_count < 10 then
+                Auto.set_model("aggressive")
+            end
+            if loop_count < 5 then
+                local cur_res = Auto.find_language_text("平均", "current")
+                if cur_res ~= false and cur_res ~= nil then
+                    Auto.click_element("mirror/road_to_mir/enter_mirror_confirm.png")
+                end
+            end
+            if loop_count < 0 then
+                return false
+            end
+            if call_retry() == false then
+                return false
+            end
+            if not Auto.click_element("mirror/road_to_mir/level_confirm_assets.png")
+                and Auto.click_element("mirror/road_to_mir/select_team_confirm_assets.png")
+            then
+                Auto.sleep(0.5)
+                loop_count = loop_count - 1
+            end
+        end
+    end
+    Auto.sleep(1)
+    return true
+end
+
+local function switch_to_fallback_team(self, fallback_key, fallback_ts)
+    log.info(string.format(
+        "[starlight_fallback] 伪单通星光不足，尝试退回选队页切换替补队伍 slot=#%s team=#%s sys=%s route=%s",
+        tostring(fallback_key), tostring(fallback_ts.team_number),
+        tostring(fallback_ts.team_system), tostring(fallback_ts.route_id or "")
+    ))
+    if not return_to_team_select_screen() then
+        log.warning("[starlight_fallback] 未能返回选队页，保留原中止流程")
+        return false
+    end
+    local target_team_number = tonumber(fallback_ts.team_number) or tonumber(self.team_number) or 1
+    local chance = 5
+    while not team_formation_mod.select_battle_team(target_team_number) do
+        chance = chance - 1
+        if chance < 0 then
+            log.warning("[starlight_fallback] 无法选择替补队伍 #" .. tostring(target_team_number))
+            return false
+        end
+    end
+    if fallback_ts.use_team_code and type(fallback_ts.team_code) == "string" and fallback_ts.team_code ~= "" then
+        if not team_formation_mod.load_team_code_in_game(fallback_ts.team_code) then
+            log.warning("[starlight_fallback] 替补队伍编队码加载失败，继续使用当前队伍配置")
+        end
+    end
+    if not confirm_team_selection_to_star() then
+        log.warning("[starlight_fallback] 未回到星光选择界面，放弃切换")
+        return false
+    end
+    if not self:apply_team_setting(fallback_ts, tonumber(fallback_key) or fallback_key) then
+        log.warning("[starlight_fallback] 应用替补队伍配置失败")
+        return false
+    end
+    promote_fallback_queue(self, fallback_key)
+    log.info(string.format(
+        "[starlight_fallback] 已切换替补队伍 slot=#%s sys=%s route=%s solo=%s observe=%s reserve=%s",
+        tostring(fallback_key), tostring(self.system), tostring(self.route_id),
+        tostring(self.defense_for_solo), tostring(self.observe_ego_gift),
+        tostring(self.starlight_reserve_floor)
+    ))
+    return true
+end
+
+local function try_starlight_fallback(self, reason)
+    if self.starlight_fallback_used then
+        return false
+    end
+    local slot, ts = find_starlight_fallback_team(self)
+    if not slot or not ts then
+        log.warning("[starlight_fallback] 星光不足(" .. tostring(reason) .. ")，未找到可替换的非观测队伍")
+        return false
+    end
+    self.starlight_fallback_used = true
+    return switch_to_fallback_team(self, slot, ts)
+end
+
 local function enter_mir_with_star(self)
     local coins = Auto.find_element("mirror/road_to_mir/dreaming_star/coins_assets.png", { model = "normal" })
     local scale = cfg.set_win_size / 1440
@@ -187,6 +428,9 @@ local function enter_mir_with_star(self)
             )
             if tier ~= "unknown" then
                 if tier == "zero" and (downgrade_solo or self.defense_for_solo) then
+                    if try_starlight_fallback(self, string.format("solo owned=%s", tostring(avail))) then
+                        return enter_mir_with_star(self)
+                    end
                     save_full_debug("starlight_insufficient_solo")
                     error(core.cannotOperateGameError(string.format(
                         "星光不足(%s < 70)，无法观测蜘蛛巢并保留伪单通，已中止任务（请先补充星光）",
@@ -245,6 +489,9 @@ local function enter_mir_with_star(self)
                 end
             end
         elseif self.require_spiderweb and owned_start ~= nil and owned_start < 70 then
+            if try_starlight_fallback(self, string.format("spiderweb owned=%s", tostring(owned_start))) then
+                return enter_mir_with_star(self)
+            end
             save_full_debug("starlight_owned_insufficient")
             error(core.cannotOperateGameError(string.format(
                 "拥有星光不足(%d < 70)，无法观测必需饰品「赤红纠缠的蜘蛛巢」，已中止任务",
@@ -677,5 +924,8 @@ local function select_mirror_team(self)
 end
 M.resolve_owned_starlight = resolve_owned_starlight
 M.select_mirror_team = select_mirror_team
+M._find_starlight_fallback_team = find_starlight_fallback_team
+M._in_team_selection_screen = in_team_selection_screen
+M._try_starlight_fallback = try_starlight_fallback
 
 return M

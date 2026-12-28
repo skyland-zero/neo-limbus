@@ -260,6 +260,216 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     set_responder(function() return { ok = true } end)
 end
 
+local function test_starlight_fallback(check, prep, set_responder)
+    local m_core = require("shared.mirror.core")
+    local cfg = cfg_mod.cfg
+    local saved = {
+        teams = rawget(cfg, "teams"),
+        queue = rawget(cfg, "teams_active_queue"),
+        sel = rawget(cfg, "teams_be_select"),
+        ord = rawget(cfg, "teams_order"),
+        num = rawget(cfg, "teams_be_select_num"),
+        by_order = rawget(cfg, "select_team_by_order"),
+    }
+    local team1 = {
+        team_number = 1,
+        team_system = 4,
+        strategy_id = "ryoshu_pseudo_solo",
+        defense_for_solo = true,
+        sinner_order = { 6, 0, 0, 1, 0, 3, 5, 0, 4, 7, 2, 0 },
+        observe_ego_gift = true,
+        observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+        opening_bonus = { 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 },
+        use_starlight = true,
+        starlight_auto_tier = true,
+        starlight_reserve_floor = 70,
+        shop_strategy = 0,
+        ignore_shop = { 1, 1, 1, 1, 1 },
+        do_not_buy = true,
+        do_not_fuse = true,
+        do_not_enhance = true,
+        do_not_sell = true,
+        do_not_heal = true,
+        use_team_code = true,
+        team_code = "CODE_1",
+        route_id = "hos_ryoshu_solo_normal_route",
+        reward_cards = true,
+        reward_cards_select = 3,
+    }
+    local team4 = {
+        team_number = 1,
+        team_system = 6,
+        strategy_id = "standard_winrate",
+        defense_for_solo = false,
+        sinner_order = { 4, 0, 1, 2, 0, 3, 0, 6, 5, 0, 0, 0 },
+        observe_ego_gift = false,
+        observe_ego_gift_selected = {},
+        opening_bonus = { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+        use_starlight = true,
+        starlight_auto_tier = true,
+        starlight_reserve_floor = 70,
+        shop_strategy = 1,
+        ignore_shop = { 0, 0, 0, 0, 0 },
+        do_not_buy = false,
+        do_not_fuse = false,
+        do_not_enhance = false,
+        do_not_sell = true,
+        do_not_heal = false,
+        use_team_code = true,
+        team_code = "CODE_4",
+        route_id = "haute_couture_charge_tremor_route",
+        second_system = true,
+        second_system_select = 2,
+        second_system_setting = 1,
+        second_system_start_floor = 2,
+        second_system_action = { 0, 1, 1, 0 },
+        reward_cards = true,
+        reward_cards_select = 3,
+        skill_replacement = true,
+        skill_replacement_select = 2,
+        skill_replacement_mode = 3,
+    }
+    rawset(cfg, "teams", { ["1"] = team1, ["4"] = team4 })
+    rawset(cfg, "teams_active_queue", { 1, 4 })
+    rawset(cfg, "select_team_by_order", true)
+    local ok, err = pcall(function()
+        local screen = "star"
+        local loaded_code = nil
+        local back_clicks = 0
+        local enter_clicked = false
+        set_responder(function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "find_element" then
+                local t = type(a.target) == "string" and a.target or ""
+                if t:find("coins_assets.png", 1, true) then
+                    if screen == "star" then return { found = true, x = 1700, y = 74 } end
+                    return { found = false }
+                end
+                if t:find("select_team_confirm_assets.png", 1, true) then
+                    if screen == "team" then return { found = true, x = 900, y = 900 } end
+                    return { found = false }
+                end
+                if t:find("resume_assets.png", 1, true) then
+                    if screen == "progress_dialog" then return { found = true, x = 960, y = 597 } end
+                    return { found = false }
+                end
+                if t:find("teams/team_code_assets.png", 1, true) or t:find("teams/identify_assets.png", 1, true) then
+                    if screen == "team" then return { found = true, x = 800, y = 500 } end
+                    return { found = false }
+                end
+                if t:find("teams/team_code_cancel_button_assets.png", 1, true) then
+                    if screen == "team" then return { found = true, x = 600, y = 500 } end
+                    return { found = false }
+                end
+                if t:find("dreaming_star_enter_assets.png", 1, true) then
+                    return { found = true, x = 1700, y = 980 }
+                end
+                if t:find("mirror/road_to_mir/enter_assets.png", 1, true) then
+                    if screen == "lobby" then return { found = true, x = 1640, y = 742 } end
+                    return { found = false }
+                end
+                if t:find("bleed_gift_assets.png", 1, true) and enter_clicked then
+                    return { found = true, x = 300, y = 300 }
+                end
+                return { found = false }
+            end
+            if op == "click_element" then
+                local t = type(a.target) == "string" and a.target or ""
+                if t:find("home/back_assets.png", 1, true) or t:find("home/back2_assets.png", 1, true) then
+                    if screen == "star" then
+                        screen = "team"
+                        back_clicks = back_clicks + 1
+                        return { clicked = true }
+                    end
+                    return { clicked = false }
+                end
+                if t:find("teams/team_code_assets.png", 1, true)
+                    or t:find("teams/load_team_code_button_assets.png", 1, true)
+                    or t:find("teams/team_code_confirm_button_assets.png", 1, true)
+                then
+                    return { clicked = true }
+                end
+                if t:find("select_team_confirm_assets.png", 1, true) then
+                    if screen == "team" then
+                        screen = "star"
+                        return { clicked = true }
+                    end
+                    return { clicked = false }
+                end
+                if t:find("level_confirm_assets.png", 1, true) then return { clicked = false } end
+                if t:find("enter_mirror_assets.png", 1, true) then
+                    if screen == "enter_dialog" then
+                        screen = "team"
+                        return { clicked = true }
+                    end
+                    return { clicked = false }
+                end
+                if t:find("mirror/road_to_mir/enter_assets.png", 1, true) then
+                    if screen == "lobby" then
+                        screen = "team"
+                        return { clicked = true }
+                    end
+                    return { clicked = false }
+                end
+                if t:find("dreaming_star_enter_assets.png", 1, true) then
+                    enter_clicked = true
+                    return { clicked = true }
+                end
+                return { clicked = false }
+            end
+            if op == "input_text" or op == "paste_text" then
+                loaded_code = a.text
+                return { ok = true }
+            end
+            if op == "mouse_click" then
+                local x = tonumber(a.x) or 0
+                local y = tonumber(a.y) or 0
+                if screen == "star" then
+                    screen = "lobby_inprog"
+                    back_clicks = back_clicks + 1
+                elseif screen == "lobby_inprog" and y >= 700 then
+                    screen = "progress_dialog"
+                elseif screen == "progress_dialog" and y >= 640 and y <= 700 then
+                    screen = "forfeit_confirm"
+                elseif screen == "forfeit_confirm" and y >= 700 and y <= 780 then
+                    screen = "reward_dialog"
+                elseif screen == "reward_dialog" and y >= 780 and x < 800 then
+                    screen = "lobby_clean"
+                elseif screen == "lobby_clean" and y >= 700 then
+                    screen = "enter_dialog"
+                end
+                return { ok = true }
+            end
+            if op == "ocr_canvas" then
+                if a.crop and a.crop[1] < 1300 then return { ok = true, txts = { "54" } } end
+                return { ok = true, txts = { "65" } }
+            end
+            return { ok = true }
+        end)
+        local m_auto = m_core.Mirror.new(team1, 1)
+        local ok_run, err_run = pcall(function() prep.enter_mir_with_star(m_auto) end)
+        check(ok_run, "starlight fallback run completes: " .. tostring(err_run))
+        check(m_auto.system == "charge" and m_auto.route_id == "haute_couture_charge_tremor_route", "fallback switches to team4 system/route")
+        check(m_auto.observe_ego_gift == false and m_auto.require_spiderweb == false, "fallback disables observation/spiderweb gate")
+        check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil, "fallback disables pseudo-solo defense")
+        check(m_auto.second_system == true and m_auto.second_system_select == 2 and m_auto.second_system_start_floor == 2, "fallback carries second-system config")
+        check(m_auto.shop.skill_replacement == true and m_auto.shop.skill_replacement_select == 2 and m_auto.shop.skill_replacement_mode == 3, "fallback carries skill replacement config")
+        check(m_auto.team_order == 4 and m_auto.starlight_fallback_used == true, "fallback updates team_order and marks used")
+        check(loaded_code == "CODE_4", "fallback loads team4 code in game")
+        check(back_clicks >= 1 and enter_clicked, "fallback returns to team select and re-enters starlight flow")
+        check(cfg.teams_active_queue[1] == 4 and cfg.teams_active_queue[2] == 1, "fallback promotes fallback slot before original team")
+        check(m_auto.opening_bonus[1] == 0 and m_auto.opening_bonus[2] == 0, "fallback reserve_hold zeroes opening bonus at 54 starlight")
+    end)
+    rawset(cfg, "teams", saved.teams)
+    rawset(cfg, "teams_active_queue", saved.queue)
+    rawset(cfg, "teams_be_select", saved.sel)
+    rawset(cfg, "teams_order", saved.ord)
+    rawset(cfg, "teams_be_select_num", saved.num)
+    rawset(cfg, "select_team_by_order", saved.by_order)
+    if not ok then error(err, 0) end
+    set_responder(function() return { ok = true } end)
+end
+
 local function test_run12_log_optimizations(check, set_responder)
     -- 1) MirrorMap peek/consume preserves queue on failed enter_next_node
     local sr = require("shared.mirror.search_road")
@@ -1989,6 +2199,7 @@ local function run_tests()
 
         -- Mandatory spiderweb acquisition & hard-gate tests
         test_spiderweb_gate(check, prep, obs_mod, function(fn) rpc_responder = fn end)
+        test_starlight_fallback(check, prep, function(fn) rpc_responder = fn end)
         test_run12_log_optimizations(check, function(fn) rpc_responder = fn end)
         test_mirror_trials(check, function(fn) rpc_responder = fn end)
 
@@ -2428,6 +2639,86 @@ local function run_tests()
             sh._replace_selected_skill = function() replaced = replaced + 1 end
             sh:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
             check(clicked == 1 and replaced == 1, "shop skill replacement matches whitespace-split OCR name")
+
+            -- Shop skill replacement: successful normal-shop replacement is not re-checked after refreshes on same floor
+            local rp_calls = 0
+            Auto_r.find_element = function() return nil end
+            sh.current_floor = 1
+            sh._skill_replaced_floor = nil
+            sh._skill_last_confirmed = nil
+            sh.id_skill_replacement = function()
+                rp_calls = rp_calls + 1
+                sh._skill_last_confirmed = true
+            end
+            sh:replacement_skill()
+            check(rp_calls == 1 and sh._skill_replaced_floor == 1, "shop skill replacement records successful replacement floor")
+            sh:replacement_skill()
+            check(rp_calls == 1 and sh.replacement == 3, "shop skill replacement skips repeated checks on same floor")
+            sh.current_floor = 2
+            sh:replacement_skill()
+            check(rp_calls == 2 and sh._skill_replaced_floor == 2, "shop skill replacement resumes on next floor")
+            sh.current_floor = 3
+            sh.id_skill_replacement = function() end
+            sh:replacement_skill()
+            check(rp_calls == 2 and sh._skill_replaced_floor == 2, "shop skill replacement does not reuse stale confirm flag when no replacement performed")
+
+            -- Shop heal exit: heal screen also shows shop coin icon; must wait until heal markers disappear after clicking return
+            require("shared.mirror.in_shop.heal_enhance")
+            local heal_state = "home"
+            local heal_all_clicks = 0
+            local heal_return_clicks = 0
+            local saved_set_model = Auto_r.set_model
+            local saved_wall = Auto_r.wall_s
+            local saved_click_heal = Auto_r.click_element
+            Auto_r.set_model = function() end
+            Auto_r.wall_s = function() return 0 end
+            Auto_r.sleep = function() end
+            Auto_r.take_screenshot = function()
+                if heal_state == "leaving" then heal_state = "home" end
+                return {}
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/heal_sinner/heal_sinner_assets.png" and heal_state == "home" then
+                    heal_state = "heal"
+                    return true
+                end
+                if path == "mirror/shop/heal_sinner/heal_all_sinner_assets.png" and heal_state == "heal" then
+                    heal_all_clicks = heal_all_clicks + 1
+                    heal_state = "heal_done"
+                    return true
+                end
+                if path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png"
+                    and (heal_state == "heal" or heal_state == "heal_done") then
+                    heal_return_clicks = heal_return_clicks + 1
+                    heal_state = "leaving"
+                    return true
+                end
+                return false
+            end
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/shop_coins_assets.png" then
+                    return { 100, 100 }
+                end
+                if path == "mirror/shop/heal_sinner/heal_all_sinner_assets.png"
+                    or path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png" then
+                    if heal_state == "heal" or heal_state == "heal_done" or heal_state == "leaving" then
+                        return { 200, 200 }
+                    end
+                    return nil
+                end
+                return nil
+            end
+            local sh_heal = shop_core.Shop.new({
+                team_system = 4,
+                shop_strategy = 2,
+                sinner_order = { 2, 8, 4, 1, 0, 5, 7, 9, 3, 10, 6, 0 },
+            })
+            sh_heal:heal_sinner()
+            check(heal_state == "home" and heal_all_clicks == 1 and heal_return_clicks == 1,
+                "shop heal waits for heal screen to close before returning to shop home")
+            Auto_r.set_model = saved_set_model
+            Auto_r.wall_s = saved_wall
+            Auto_r.click_element = saved_click_heal
 
             -- Reward gift_pick post-select wait clicks confirm popup then exits cleanly
             local rw = require("shared.mirror.reward")
