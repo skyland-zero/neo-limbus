@@ -186,6 +186,13 @@ pub fn encode(alloc: std.mem.Allocator, loadouts: *const [sinner_count]SinnerLoa
     comp.writer.writeAll(inner_b64) catch return error.InvalidGzip;
     comp.finish() catch return error.InvalidGzip;
     const gz = w.buffered();
+    // Match Limbus/Unity gzip header metadata (XFL=0x00, OS=0x0a); the game's
+    // formation-code importer rejects codes with other OS bytes.
+    if (gz.len >= 10) {
+        const gz_mut = @constCast(gz);
+        gz_mut[8] = 0x00;
+        gz_mut[9] = 0x0a;
+    }
 
     const outer_len = enc.calcSize(gz.len);
     const outer_buf = alloc.alloc(u8, outer_len) catch return error.OutOfMemory;

@@ -1904,6 +1904,47 @@ pub const Engine = struct {
         return res;
     }
 
+    /// host:port 形式的 ADB endpoint 若尚未出现在 `adb devices`，先自动 connect。
+    /// USB serial / emulator-* 不执行 connect。
+    fn ensureAdbEndpoint(self: *Engine, serial: []const u8) device.CallError!void {
+        if (std.mem.indexOfScalar(u8, serial, ':') == null) return;
+        if (std.mem.startsWith(u8, serial, "mumu:") or std.mem.eql(u8, serial, "win:session")) return;
+
+        const list = device_adb.listDevices(self.allocator, self.io, self.adb_path) catch |err| {
+            var buf: [128]u8 = undefined;
+            if (std.fmt.bufPrint(&buf, "adb devices 失败: {s}", .{@errorName(err)})) |msg| {
+                self.setLastErrorCopy(msg);
+            } else |_| {}
+            return err;
+        };
+        defer device_adb.freeRawDevices(self.allocator, list);
+        for (list) |d| {
+            if (std.mem.eql(u8, d.serial, serial) and std.mem.eql(u8, d.state, "device")) return;
+        }
+
+        const out = device_adb.connectEndpoint(self.allocator, self.io, self.adb_path, serial) catch |err| {
+            var buf: [160]u8 = undefined;
+            if (std.fmt.bufPrint(&buf, "adb connect {s} 失败: {s}", .{ serial, @errorName(err) })) |msg| {
+                self.setLastErrorCopy(msg);
+            } else |_| {}
+            return err;
+        };
+        defer self.allocator.free(out);
+        const trimmed = std.mem.trim(u8, out, " \t\r\n");
+        const connected_ok = std.ascii.findIgnoreCasePos(trimmed, 0, "connected to") != null or
+            std.ascii.findIgnoreCasePos(trimmed, 0, "already connected to") != null;
+        if (std.ascii.findIgnoreCasePos(trimmed, 0, "failed") != null or
+            std.ascii.findIgnoreCasePos(trimmed, 0, "cannot") != null or
+            !connected_ok)
+        {
+            var buf: [256]u8 = undefined;
+            if (std.fmt.bufPrint(&buf, "adb connect {s} 失败: {s}", .{ serial, trimmed })) |msg| {
+                self.setLastErrorCopy(msg);
+            } else |_| {}
+            return error.DeviceUnavailable;
+        }
+    }
+
     /// 把底层设备错误翻译成给用户看的原因（友好化 unauthorized/offline 等）。
     fn translateFailure(self: *Engine, serial: []const u8, adb_dev: ?*device_adb.AdbDevice, mumu_dev: ?*device_mumu.MuMuDevice, call_err: device.CallError) ![]u8 {
         if (!std.mem.startsWith(u8, serial, "mumu:")) {
@@ -2176,6 +2217,7 @@ pub const Engine = struct {
             mumu_dev_opt = mdev;
             dev_obj = mdev.asDevice();
         } else {
+            try self.ensureAdbEndpoint(serial);
             const adb_dev = device_adb.AdbDevice.init(self.allocator, self.io, self.adb_path, serial) catch return error.OutOfMemory;
             adb_dev_opt = adb_dev;
             dev_obj = adb_dev.asDevice();

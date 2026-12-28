@@ -1,7 +1,6 @@
 package com.neo_automation.adbhelper
 
 import com.neo_automation.adbhelper.third.Workarounds
-import java.util.concurrent.TimeUnit
 
 /** 游戏启停与前台包查询：全部在设备端以 shell UID 执行。 */
 class AppController(private val displayIdProvider: () -> Int) {
@@ -77,32 +76,67 @@ class AppController(private val displayIdProvider: () -> Int) {
         var pkg = parseForegroundPackage(output, display)
         if (pkg.isEmpty()) {
             output = runCapture(arrayListOf("dumpsys", "window"), 15)
-            pkg = parseForegroundPackage(output, -1)
+            pkg = parseForegroundPackage(output, display)
         }
         return pkg
     }
 
-    private fun run(args: List<String>, timeoutSecs: Long): String {
+    /** 真机息屏/锁屏时先唤醒；安全锁屏无法绕过，由系统保持锁定。 */
+    fun wake() {
+        runCapture(arrayListOf("input", "keyevent", "224"), 8)
         try {
-            val process = ProcessBuilder(args)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
-            if (!process.waitFor(timeoutSecs, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw IllegalStateException("command timeout: ${args.joinToString(" ")}")
-            }
-            if (process.exitValue() != 0) {
-                throw IllegalStateException(
-                    "command failed (${process.exitValue()}): ${args.joinToString(" ")}: ${output.trim().take(300)}",
-                )
-            }
-            return output
-        } catch (t: IllegalStateException) {
-            throw t
-        } catch (t: Throwable) {
-            throw IllegalStateException("command failed: ${args.joinToString(" ")}: ${t.message}", t)
+            runCapture(arrayListOf("wm", "dismiss-keyguard"), 8)
+        } catch (_: Throwable) {
+            // 没有 keyguard 的 ROM 会直接返回失败，忽略即可。
         }
+        Workarounds.logInfo("wake display")
+    }
+
+    private var previousStayOn: String? = null
+
+    fun keepAwake(enable: Boolean) {
+        if (enable) {
+            val current = readStayOn()
+            if (previousStayOn == null) previousStayOn = current
+            if (current != "7") {
+                run(arrayListOf("settings", "put", "global", "stay_on_while_plugged_in", "7"), 8)
+            }
+        } else {
+            val previous = previousStayOn
+            if (previous != null) {
+                restoreStayOn(previous)
+                previousStayOn = null
+            }
+        }
+        Workarounds.logInfo("keep_awake=$enable")
+    }
+
+    private fun readStayOn(): String {
+        return runCapture(arrayListOf("settings", "get", "global", "stay_on_while_plugged_in"), 8).trim()
+    }
+
+    private fun restoreStayOn(previous: String) {
+        if (previous.isEmpty() || previous == "null") {
+            run(arrayListOf("settings", "delete", "global", "stay_on_while_plugged_in"), 8)
+        } else {
+            run(arrayListOf("settings", "put", "global", "stay_on_while_plugged_in", previous), 8)
+        }
+    }
+
+    /** helper 退出/断线兜底恢复 stay-on，避免把用户设置永久改成 7。 */
+    fun restoreKeepAwake() {
+        val previous = previousStayOn ?: return
+        try {
+            restoreStayOn(previous)
+        } catch (t: Throwable) {
+            Workarounds.logWarn("restore stay_on failed: ${t.message}")
+        } finally {
+            previousStayOn = null
+        }
+    }
+
+    private fun run(args: List<String>, timeoutSecs: Long): String {
+        return ProcessRunner.run(args, timeoutSecs)
     }
 
     private fun runCapture(args: List<String>, timeoutSecs: Long): String = run(args, timeoutSecs)
@@ -113,6 +147,9 @@ class AppController(private val displayIdProvider: () -> Int) {
         )
         private val pkgRegex = Regex(
             """(?:ResumedActivity|topResumedActivity|mResumedActivity|mCurrentFocus|mFocusedApp)[^\n]*?([A-Za-z0-9_.]+)\/([A-Za-z0-9_.$]+)""",
+        )
+        private val displaySectionRegex = Regex(
+            """(?m)^\s*(?:Display #|Display: mDisplayId=)(\d+).*$""",
         )
 
         fun parseForegroundPackage(text: String, displayId: Int = -1): String {
@@ -127,11 +164,14 @@ class AppController(private val displayIdProvider: () -> Int) {
         }
 
         private fun displaySection(text: String, displayId: Int): String {
-            val marker = "Display #$displayId "
-            val start = text.indexOf("\n$marker").let { if (it >= 0) it + 1 else text.indexOf(marker) }
-            if (start < 0) return text
-            val next = text.indexOf("\nDisplay #", start + marker.length)
-            return if (next < 0) text.substring(start) else text.substring(start, next)
+            val matches = displaySectionRegex.findAll(text).toList()
+            val index = matches.indexOfFirst {
+                it.groupValues[1].toIntOrNull() == displayId
+            }
+            if (index < 0) return text
+            val start = matches[index].range.first
+            val end = if (index + 1 < matches.size) matches[index + 1].range.first else text.length
+            return text.substring(start, end)
         }
 
         private fun looksLikeError(output: String): Boolean {

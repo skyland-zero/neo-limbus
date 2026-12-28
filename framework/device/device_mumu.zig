@@ -675,6 +675,8 @@ pub const MuMuDevice = struct {
         .text = textFn,
         .launch_app = launchAppFn,
         .stop_app = stopAppFn,
+        .wake = wakeFn,
+        .keep_awake = keepAwakeFn,
     };
 
     fn selfOf(ptr: *anyopaque) *MuMuDevice {
@@ -691,6 +693,20 @@ pub const MuMuDevice = struct {
         const self = selfOf(ptr);
         const adb = self.adb orelse return error.NotImplemented;
         try adb.stopAppPkg(pkg);
+    }
+
+    fn wakeFn(ptr: *anyopaque) device.CallError!void {
+        const self = selfOf(ptr);
+        const adb = self.adb orelse return error.NotImplemented;
+        const d = adb.asDevice();
+        _ = try d.wake();
+    }
+
+    fn keepAwakeFn(ptr: *anyopaque, enable: bool) device.CallError!void {
+        const self = selfOf(ptr);
+        const adb = self.adb orelse return error.NotImplemented;
+        const d = adb.asDevice();
+        _ = try d.keepAwake(enable);
     }
 
     pub fn setAdb(self: *MuMuDevice, adb: ?*device_adb.AdbDevice) void {

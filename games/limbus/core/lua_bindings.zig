@@ -1673,9 +1673,16 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "keep_awake")) {
+        const enable = getBool(obj, "enable", true);
+        if (eng.sim.active) {
+            const applied = eng.simulatorKeepAwake(enable);
+            try out.print("{{\"ok\":true,\"applied\":{s},\"device\":true}}", .{
+                if (applied) "true" else "false",
+            });
+            return;
+        }
         var prev: c_int = 0;
         var cur: c_int = 0;
-        const enable = getBool(obj, "enable", true);
         const rc = win32.wni_keep_awake(@intFromBool(enable), &prev, &cur);
         try out.print("{{\"ok\":true,\"applied\":{s},\"prev\":{},\"cur\":{}}}", .{
             if (rc != 0) "true" else "false", prev, cur,

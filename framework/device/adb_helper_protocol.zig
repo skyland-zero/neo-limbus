@@ -1,4 +1,4 @@
-//! Neo Automation ADB helper wire protocol (NEOA v1).
+//! Neo Automation ADB helper wire protocol (NEOA v3).
 //!
 //! All integers are little-endian. The helper is launched as an app_process
 //! service and reached through `adb forward tcp:<port> localabstract:<socket>`.
@@ -14,7 +14,7 @@
 const std = @import("std");
 
 pub const magic = "NEOA";
-pub const version: u16 = 2;
+pub const version: u16 = 3;
 pub const hello_len: usize = 52;
 pub const dex_hash_len: usize = 32;
 pub const response_header_len: usize = 4;
@@ -35,6 +35,8 @@ pub const op_stop: u8 = 10;
 pub const op_foreground: u8 = 11;
 pub const op_ping: u8 = 12;
 pub const op_shutdown: u8 = 13;
+pub const op_wake: u8 = 14;
+pub const op_keep_awake: u8 = 15;
 
 pub const status_ok: u8 = 0;
 pub const status_error: u8 = 1;

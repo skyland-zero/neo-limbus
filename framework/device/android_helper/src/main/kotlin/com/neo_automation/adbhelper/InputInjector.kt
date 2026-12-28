@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import com.neo_automation.adbhelper.third.InputManagerWrapper
 import com.neo_automation.adbhelper.third.Workarounds
-import java.util.concurrent.TimeUnit
 
 class InputInjector(private val displayIdProvider: () -> Int) {
     private val lock = Any()
@@ -225,20 +224,9 @@ class InputInjector(private val displayIdProvider: () -> Int) {
         }
         command.addAll(args)
         try {
-            val process = ProcessBuilder(command)
-                .redirectErrorStream(true)
-                .start()
-            val output = process.inputStream.readBytes().toString(Charsets.UTF_8)
-            if (!process.waitFor(8, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                fail("input command timeout: ${command.joinToString(" ")}")
-            }
-            if (process.exitValue() != 0) {
-                val detail = output.trim()
-                fail("input command failed (${process.exitValue()}): $detail")
-            }
+            ProcessRunner.run(command, 8)
         } catch (t: IllegalStateException) {
-            throw t
+            fail(t.message ?: "input command failed: ${command.joinToString(" ")}")
         } catch (t: Throwable) {
             fail("input command failed: ${t.javaClass.simpleName}: ${t.message}")
         }

@@ -1,5 +1,5 @@
 //! ADB helper client: pushes/launches the Kotlin app_process helper, forwards a
-//! host TCP port to its LocalServerSocket, and speaks NEOA v1 over the socket.
+//! host TCP port to its LocalServerSocket, and speaks NEOA v3 over the socket.
 //!
 //! Sessions are shared per device serial because the framework engine and the
 //! Limbus engine each create their own AdbDevice for the same serial.
@@ -99,7 +99,11 @@ pub const HelperSession = struct {
 
     conn: ?Conn = null,
     forward_port: ?u16 = null,
+    /// 只有协议失步/IO 失败才置位；helper 返回业务错误时连接仍可继续使用。
+    conn_poisoned: bool = false,
     mode: u8 = protocol.mode_foreground,
+    /// 设备画像查询成本较高（一次 getprop），每个 session 只判定一次。
+    mode_cached: ?u8 = null,
     display_id: i32 = 0,
     width: u32 = 0,
     height: u32 = 0,
@@ -158,6 +162,7 @@ pub const HelperSession = struct {
             conn.close();
             self.conn = null;
         }
+        self.conn_poisoned = false;
         self.removeForwardLocked();
         // 连接已断（例如命令失败时主动 drop）也要确保旧 app_process 退出，
         // 否则下一次会连到旧 dex 进程而不是刚推送的新版本。
@@ -284,22 +289,18 @@ pub const HelperSession = struct {
             if (std.ascii.eqlIgnoreCase(v, "foreground")) return protocol.mode_foreground;
             if (std.ascii.eqlIgnoreCase(v, "offscreen")) return protocol.mode_offscreen;
         }
+        if (self.mode_cached) |mode| return mode;
 
-        const qemu = self.runAdb(&.{ "shell", "getprop", "ro.kernel.qemu" }, 5) catch null;
-        if (qemu) |out| {
+        // 一次 getprop 拉全量属性：MuMu 等模拟器不一定设置 ro.kernel.qemu，
+        // 需要 ro.boot.qemu / ro.hardware / ro.product.board 共同判断；同时
+        // 避免每次 helper 启动都跑 2~5 条 adb 命令。
+        const props = self.runAdb(&.{ "shell", "getprop" }, 5) catch null;
+        const mode = if (props) |out| blk: {
             defer self.allocator.free(out);
-            if (std.mem.eql(u8, std.mem.trim(u8, out, " \t\r\n"), "1")) return protocol.mode_foreground;
-        }
-
-        const chars = self.runAdb(&.{ "shell", "getprop", "ro.build.characteristics" }, 5) catch null;
-        if (chars) |out| {
-            defer self.allocator.free(out);
-            if (containsIgnoreCase(out, "emulator")) return protocol.mode_foreground;
-        }
-
-        // 仅作为属性缺失时的兜底；正常设备画像以 ro.kernel.qemu 为准。
-        if (looksLikeEmulatorSerial(self.serial)) return protocol.mode_foreground;
-        return protocol.mode_offscreen;
+            break :blk classifyModeFromProps(out, self.serial);
+        } else classifyModeFromProps("", self.serial);
+        self.mode_cached = mode;
+        return mode;
     }
 
     fn writeDexLocked(self: *HelperSession) device.CallError![]u8 {
@@ -368,7 +369,7 @@ pub const HelperSession = struct {
     }
 
     fn readHelloLocked(self: *HelperSession, conn: *Conn) device.CallError!protocol.Hello {
-        // 先读 v1/v2 共有的 20 字节头，避免旧 helper（v1 只有 20 字节）
+        // 先读 v1/v2/v3 共有的 20 字节头，避免旧 helper（v1 只有 20 字节）
         // 让新 host 阻塞在等待 32 字节 dex hash 上。
         var raw: [protocol.hello_len]u8 = undefined;
         try conn.readExact(raw[0..20], timeoutFromSeconds(3));
@@ -425,6 +426,7 @@ pub const HelperSession = struct {
     }
 
     fn ensureStartedLocked(self: *HelperSession) device.CallError!void {
+        if (self.conn != null and self.conn_poisoned) self.dropConnectionLocked();
         if (self.conn != null) return;
 
         const desired_mode = self.detectModeLocked();
@@ -464,11 +466,69 @@ pub const HelperSession = struct {
         if (self.last_error.len == 0) {
             self.setError("helper 启动超时（socket {s} 无响应）", .{socket_name});
         }
+        if (self.helperFailureLogLocked()) |line| {
+            defer self.allocator.free(line);
+            self.setError("helper 启动失败: {s}", .{line});
+        }
         self.removeForwardLocked();
         return error.DeviceUnavailable;
     }
 
+    /// 超时/启动失败时抓取设备端最后一条 fatal 日志，避免只报 socket 无响应。
+    /// 失败时返回 null，不影响主错误。
+    fn helperFailureLogLocked(self: *HelperSession) ?[]u8 {
+        const argv = [_][]const u8{
+            self.adb_path,
+            "-s",
+            self.serial,
+            "logcat",
+            "-d",
+            "-t",
+            "200",
+            "-v",
+            "brief",
+            "-s",
+            "neo_automation_helper:V",
+        };
+        const result = std.process.run(self.allocator, self.io, .{
+            .argv = &argv,
+            .timeout = timeoutFromSeconds(3),
+            .stdout_limit = .limited(2 << 20),
+            .stderr_limit = .limited(256 << 10),
+        }) catch return null;
+        defer self.allocator.free(result.stderr);
+        const ok_exit = switch (result.term) {
+            .exited => |code| code == 0,
+            else => false,
+        };
+        if (!ok_exit) {
+            self.allocator.free(result.stdout);
+            return null;
+        }
+        defer self.allocator.free(result.stdout);
+
+        var candidate: ?[]const u8 = null;
+        var last_line: ?[]const u8 = null;
+        var lines = std.mem.splitScalar(u8, result.stdout, '\n');
+        while (lines.next()) |raw| {
+            const line = std.mem.trim(u8, raw, " \t\r");
+            if (line.len == 0) continue;
+            last_line = line;
+            if (std.mem.startsWith(u8, line, "E/") or
+                std.mem.startsWith(u8, line, "F/") or
+                std.mem.indexOf(u8, line, "helper fatal") != null or
+                std.mem.indexOf(u8, line, "helper server failed") != null)
+            {
+                candidate = line;
+            }
+        }
+        const chosen = candidate orelse last_line orelse return null;
+        const limit = @min(chosen.len, 300);
+        return self.allocator.dupe(u8, chosen[0..limit]) catch null;
+    }
+
     fn dropConnectionLocked(self: *HelperSession) void {
+        self.conn_poisoned = false;
         if (self.conn) |*conn| {
             conn.close();
             self.conn = null;
@@ -479,6 +539,13 @@ pub const HelperSession = struct {
         }
     }
 
+    /// helper 正常返回 STATUS_ERROR 时协议流仍然对齐，不能因为业务失败就杀掉
+    /// 整个 session（offscreen 模式重启会丢虚拟屏）。只有 transport/protocol
+    /// 失步才断开。
+    fn dropIfPoisonedLocked(self: *HelperSession) void {
+        if (self.conn_poisoned) self.dropConnectionLocked();
+    }
+
     fn sendOp(self: *HelperSession, conn: *Conn, op: u8, timeout_secs: u64) device.CallError!void {
         _ = self;
         try conn.writeAll(&.{op}, timeoutFromSeconds(timeout_secs));
@@ -486,8 +553,12 @@ pub const HelperSession = struct {
 
     fn readHeader(self: *HelperSession, conn: *Conn, timeout_secs: u64) device.CallError!protocol.ResponseHeader {
         var raw: [protocol.response_header_len]u8 = undefined;
-        try conn.readExact(&raw, timeoutFromSeconds(timeout_secs));
+        conn.readExact(&raw, timeoutFromSeconds(timeout_secs)) catch |err| {
+            self.conn_poisoned = true;
+            return err;
+        };
         const header = protocol.parseResponseHeader(&raw) catch {
+            self.conn_poisoned = true;
             self.setError("helper 响应头损坏", .{});
             return error.AdbFailed;
         };
@@ -496,23 +567,36 @@ pub const HelperSession = struct {
 
     fn readErrorLocked(self: *HelperSession, conn: *Conn, timeout_secs: u64) device.CallError {
         var lenbuf: [4]u8 = undefined;
-        conn.readExact(&lenbuf, timeoutFromSeconds(timeout_secs)) catch |err| return err;
+        conn.readExact(&lenbuf, timeoutFromSeconds(timeout_secs)) catch |err| {
+            self.conn_poisoned = true;
+            return err;
+        };
         const len = protocol.getU32(&lenbuf);
         if (len > 4096) {
+            self.conn_poisoned = true;
             self.setError("helper 错误消息过长", .{});
             return error.AdbFailed;
         }
-        const msg = self.allocator.alloc(u8, len) catch return error.OutOfMemory;
-        errdefer self.allocator.free(msg);
-        conn.readExact(msg, timeoutFromSeconds(timeout_secs)) catch |err| return err;
+        const msg = self.allocator.alloc(u8, len) catch {
+            self.conn_poisoned = true;
+            return error.OutOfMemory;
+        };
+        conn.readExact(msg, timeoutFromSeconds(timeout_secs)) catch |err| {
+            self.allocator.free(msg);
+            self.conn_poisoned = true;
+            return err;
+        };
         self.replaceErrorOwned(msg);
         return error.AdbFailed;
     }
 
     fn expectOk(self: *HelperSession, conn: *Conn, op: u8, timeout_secs: u64) device.CallError!void {
         const header = try self.readHeader(conn, timeout_secs);
+        // 业务错误是完整的一帧，读完 error payload 后连接仍然可用；不要在这里
+        // 置 poisoned，交给 caller 的 dropIfPoisonedLocked 决定是否重连。
         if (header.status != protocol.status_ok) return self.readErrorLocked(conn, timeout_secs);
         if (header.opcode != op) {
+            self.conn_poisoned = true;
             self.setError("helper 响应 opcode 不匹配（want {d}, got {d}）", .{ op, header.opcode });
             return error.AdbFailed;
         }
@@ -523,11 +607,20 @@ pub const HelperSession = struct {
             self.setError("helper 参数过长（{d} > {d}）", .{ value.len, max });
             return error.AdbFailed;
         }
-        try self.sendOp(conn, op, timeout_secs);
+        self.sendOp(conn, op, timeout_secs) catch |err| {
+            self.conn_poisoned = true;
+            return err;
+        };
         var lenbuf: [4]u8 = undefined;
         std.mem.writeInt(u32, &lenbuf, @intCast(value.len), .little);
-        try conn.writeAll(&lenbuf, timeoutFromSeconds(timeout_secs));
-        try conn.writeAll(value, timeoutFromSeconds(timeout_secs));
+        conn.writeAll(&lenbuf, timeoutFromSeconds(timeout_secs)) catch |err| {
+            self.conn_poisoned = true;
+            return err;
+        };
+        conn.writeAll(value, timeoutFromSeconds(timeout_secs)) catch |err| {
+            self.conn_poisoned = true;
+            return err;
+        };
     }
 
     pub fn capture(self: *HelperSession, alloc: std.mem.Allocator, timeout_secs: u64) device.CallError!Capture {
@@ -550,8 +643,13 @@ pub const HelperSession = struct {
                 self.io.sleep(std.Io.Duration.fromMilliseconds(250), .awake) catch {};
                 continue;
             }
-            if (header.status != protocol.status_ok) return self.readErrorLocked(conn, timeout_secs);
+            if (header.status != protocol.status_ok) {
+                const err = self.readErrorLocked(conn, timeout_secs);
+                self.dropIfPoisonedLocked();
+                return err;
+            }
             if (header.opcode != protocol.op_capture) {
+                self.conn_poisoned = true;
                 self.dropConnectionLocked();
                 self.setError("helper capture 响应 opcode 不匹配", .{});
                 return error.AdbFailed;
@@ -571,7 +669,10 @@ pub const HelperSession = struct {
                 self.setError("helper 帧元数据非法（{d}x{d}, jpeg {d}）", .{ width, height, jpeg_len });
                 return error.BadFrame;
             }
-            const jpeg = alloc.alloc(u8, jpeg_len) catch return error.OutOfMemory;
+            const jpeg = alloc.alloc(u8, jpeg_len) catch {
+                self.dropConnectionLocked();
+                return error.OutOfMemory;
+            };
             errdefer alloc.free(jpeg);
             conn.readExact(jpeg, timeoutFromSeconds(timeout_secs)) catch |err| {
                 self.dropConnectionLocked();
@@ -601,7 +702,7 @@ pub const HelperSession = struct {
             return err;
         };
         self.expectOk(conn, protocol.op_tap, 5) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -637,7 +738,7 @@ pub const HelperSession = struct {
             return err;
         };
         self.expectOk(conn, protocol.op_swipe, 10) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -660,7 +761,7 @@ pub const HelperSession = struct {
             return err;
         };
         self.expectOk(conn, protocol.op_touch_up, 5) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -682,7 +783,7 @@ pub const HelperSession = struct {
             return err;
         };
         self.expectOk(conn, op, 5) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -703,7 +804,7 @@ pub const HelperSession = struct {
             return err;
         };
         self.expectOk(conn, protocol.op_key, 5) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -714,11 +815,11 @@ pub const HelperSession = struct {
         try self.ensureStartedLocked();
         const conn = &self.conn.?;
         self.writeStringLocked(conn, protocol.op_text, value, protocol.max_text_bytes, 10) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
         self.expectOk(conn, protocol.op_text, 10) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -729,11 +830,11 @@ pub const HelperSession = struct {
         try self.ensureStartedLocked();
         const conn = &self.conn.?;
         self.writeStringLocked(conn, protocol.op_launch, pkg, protocol.max_package_bytes, 20) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
         self.expectOk(conn, protocol.op_launch, 20) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -744,11 +845,11 @@ pub const HelperSession = struct {
         try self.ensureStartedLocked();
         const conn = &self.conn.?;
         self.writeStringLocked(conn, protocol.op_stop, pkg, protocol.max_package_bytes, 20) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
         self.expectOk(conn, protocol.op_stop, 20) catch |err| {
-            self.dropConnectionLocked();
+            self.dropIfPoisonedLocked();
             return err;
         };
     }
@@ -766,7 +867,17 @@ pub const HelperSession = struct {
             self.dropConnectionLocked();
             return err;
         };
-        if (header.status != protocol.status_ok) return self.readErrorLocked(conn, timeout_secs);
+        if (header.status != protocol.status_ok) {
+            const err = self.readErrorLocked(conn, timeout_secs);
+            self.dropIfPoisonedLocked();
+            return err;
+        }
+        if (header.opcode != protocol.op_foreground) {
+            self.conn_poisoned = true;
+            self.dropConnectionLocked();
+            self.setError("helper 前台包响应 opcode 不匹配", .{});
+            return error.AdbFailed;
+        }
         var lenbuf: [4]u8 = undefined;
         conn.readExact(&lenbuf, timeoutFromSeconds(timeout_secs)) catch |err| {
             self.dropConnectionLocked();
@@ -774,16 +885,57 @@ pub const HelperSession = struct {
         };
         const len = protocol.getU32(&lenbuf);
         if (len > 4096) {
+            self.conn_poisoned = true;
+            self.dropConnectionLocked();
             self.setError("helper 前台包名过长", .{});
             return error.AdbFailed;
         }
-        const out = alloc.alloc(u8, len) catch return error.OutOfMemory;
+        const out = alloc.alloc(u8, len) catch {
+            self.dropConnectionLocked();
+            return error.OutOfMemory;
+        };
         errdefer alloc.free(out);
         conn.readExact(out, timeoutFromSeconds(timeout_secs)) catch |err| {
             self.dropConnectionLocked();
             return err;
         };
         return out;
+    }
+
+    pub fn wake(self: *HelperSession) device.CallError!void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        try self.ensureStartedLocked();
+        const conn = &self.conn.?;
+        self.sendOp(conn, protocol.op_wake, 10) catch |err| {
+            self.dropConnectionLocked();
+            return err;
+        };
+        self.expectOk(conn, protocol.op_wake, 10) catch |err| {
+            self.dropIfPoisonedLocked();
+            return err;
+        };
+    }
+
+    pub fn keepAwake(self: *HelperSession, enable: bool) device.CallError!void {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        try self.ensureStartedLocked();
+        const conn = &self.conn.?;
+        self.sendOp(conn, protocol.op_keep_awake, 10) catch |err| {
+            self.dropConnectionLocked();
+            return err;
+        };
+        var buf: [4]u8 = undefined;
+        std.mem.writeInt(i32, &buf, @intFromBool(enable), .little);
+        conn.writeAll(&buf, timeoutFromSeconds(10)) catch |err| {
+            self.dropConnectionLocked();
+            return err;
+        };
+        self.expectOk(conn, protocol.op_keep_awake, 10) catch |err| {
+            self.dropIfPoisonedLocked();
+            return err;
+        };
     }
 };
 
@@ -795,6 +947,50 @@ fn containsIgnoreCase(haystack: []const u8, needle: []const u8) bool {
         if (std.ascii.eqlIgnoreCase(haystack[i..][0..needle.len], needle)) return true;
     }
     return false;
+}
+
+fn propValue(props: []const u8, key: []const u8) ?[]const u8 {
+    var search: usize = 0;
+    while (std.mem.indexOfPos(u8, props, search, key)) |idx| {
+        search = idx + key.len;
+        if (idx == 0 or props[idx - 1] != '[') continue;
+        const after = idx + key.len;
+        if (after >= props.len or props[after] != ']') continue;
+        const colon = std.mem.indexOfScalarPos(u8, props, after, ':') orelse return null;
+        const open = std.mem.indexOfScalarPos(u8, props, colon, '[') orelse return null;
+        const close = std.mem.indexOfScalarPos(u8, props, open + 1, ']') orelse return null;
+        return std.mem.trim(u8, props[open + 1 .. close], " \t\r\n");
+    }
+    return null;
+}
+
+fn classifyModeFromProps(props: []const u8, serial: []const u8) u8 {
+    const keys = [_][]const u8{ "ro.kernel.qemu", "ro.boot.qemu" };
+    for (keys) |key| {
+        if (propValue(props, key)) |value| {
+            if (std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true")) {
+                return protocol.mode_foreground;
+            }
+        }
+    }
+
+    const emulator_markers = [_][]const u8{ "ranchu", "goldfish", "qemu" };
+    const hardware_keys = [_][]const u8{ "ro.hardware", "ro.product.board", "ro.board.platform" };
+    for (hardware_keys) |key| {
+        const value = propValue(props, key) orelse continue;
+        for (emulator_markers) |marker| {
+            if (containsIgnoreCase(value, marker)) return protocol.mode_foreground;
+        }
+    }
+
+    if (propValue(props, "ro.build.characteristics")) |chars| {
+        if (containsIgnoreCase(chars, "emulator")) return protocol.mode_foreground;
+    }
+
+    // 属性缺失（或云真机）时才用 serial 兜底：127.0.0.1/emulator-* 都是
+    // 本机 ADB 暴露出来的模拟器 endpoint。
+    if (looksLikeEmulatorSerial(serial)) return protocol.mode_foreground;
+    return protocol.mode_offscreen;
 }
 
 fn looksLikeEmulatorSerial(serial: []const u8) bool {
@@ -819,4 +1015,100 @@ test "模拟器序列号兜底" {
     try std.testing.expect(looksLikeEmulatorSerial("127.0.0.1:16384"));
     try std.testing.expect(!looksLikeEmulatorSerial("192.168.1.5:5555"));
     try std.testing.expect(!looksLikeEmulatorSerial("R5CT1234567"));
+}
+
+test "设备画像判定 helper 模式" {
+    const mumu_props =
+        \\[ro.kernel.qemu]: []
+        \\[ro.boot.qemu]: []
+        \\[ro.hardware]: []
+        \\[ro.product.board]: []
+        \\[ro.build.characteristics]: [default]
+    ;
+    try std.testing.expectEqual(protocol.mode_foreground, classifyModeFromProps(mumu_props, "127.0.0.1:16384"));
+    try std.testing.expectEqual(protocol.mode_offscreen, classifyModeFromProps(mumu_props, "R5CT1234567"));
+
+    const lan_emulator_props =
+        \\[ro.kernel.qemu]: []
+        \\[ro.boot.qemu]: []
+        \\[ro.hardware]: [ranchu]
+        \\[ro.product.board]: [goldfish]
+        \\[ro.build.characteristics]: [default]
+    ;
+    try std.testing.expectEqual(protocol.mode_foreground, classifyModeFromProps(lan_emulator_props, "192.168.1.5:5555"));
+
+    const qemu_props =
+        \\[ro.kernel.qemu]: [1]
+        \\[ro.boot.qemu]: [0]
+    ;
+    try std.testing.expectEqual(protocol.mode_foreground, classifyModeFromProps(qemu_props, "R5CT1234567"));
+}
+
+test "getprop 值解析" {
+    const props =
+        \\[ro.hardware]: [ranchu]
+        \\[ro.build.characteristics]: [emulator, nosdcard]
+    ;
+    try std.testing.expectEqualStrings("ranchu", propValue(props, "ro.hardware").?);
+    try std.testing.expectEqualStrings("emulator, nosdcard", propValue(props, "ro.build.characteristics").?);
+    try std.testing.expect(propValue(props, "ro.missing") == null);
+}
+
+fn fakeBusinessErrorReply(io: std.Io, server: *std.Io.net.Server) void {
+    const stream = server.accept(io) catch return;
+    var conn = Conn{ .io = io, .stream = stream };
+    defer conn.close();
+
+    var buf: [16]u8 = @splat(0);
+    buf[0] = protocol.status_error;
+    buf[1] = protocol.op_tap;
+    std.mem.writeInt(u32, buf[4..8], 4, .little);
+    @memcpy(buf[8..12], "boom");
+    // 同一个连接上的下一帧必须是 OK：证明业务错误没有被 host 当成断线。
+    buf[12] = protocol.status_ok;
+    buf[13] = protocol.op_tap;
+    conn.writeAll(buf[0..16], timeoutFromSeconds(2)) catch {};
+}
+
+test "helper 业务错误保持连接" {
+    const testing = std.testing;
+    var server: ?std.Io.net.Server = null;
+    var chosen: u16 = 0;
+    for (0..10) |i| {
+        const port: u16 = @intCast(45791 + i);
+        const addr = std.Io.net.IpAddress{ .ip4 = .{ .bytes = .{ 127, 0, 0, 1 }, .port = port } };
+        if (addr.listen(testing.io, .{ .reuse_address = true })) |s| {
+            server = s;
+            chosen = port;
+            break;
+        } else |_| {}
+    }
+    var srv = server orelse return error.SkipZigTest;
+    const th = try std.Thread.spawn(.{ .stack_size = 256 * 1024 }, fakeBusinessErrorReply, .{ testing.io, &srv });
+    defer {
+        srv.deinit(testing.io);
+        th.join();
+    }
+
+    const addr = std.Io.net.IpAddress.parse("127.0.0.1", chosen) catch unreachable;
+    const stream = try addr.connect(testing.io, .{ .mode = .stream, .timeout = .none });
+    var conn = Conn{ .io = testing.io, .stream = stream };
+    defer conn.close();
+
+    var session = HelperSession{
+        .allocator = testing.allocator,
+        .io = testing.io,
+        .adb_path = try testing.allocator.dupe(u8, "adb"),
+        .serial = try testing.allocator.dupe(u8, "test"),
+    };
+    defer {
+        if (session.last_error.len > 0) testing.allocator.free(session.last_error);
+        testing.allocator.free(session.adb_path);
+        testing.allocator.free(session.serial);
+    }
+
+    try testing.expectError(error.AdbFailed, session.expectOk(&conn, protocol.op_tap, 2));
+    try testing.expect(!session.conn_poisoned);
+    try session.expectOk(&conn, protocol.op_tap, 2);
+    try testing.expect(!session.conn_poisoned);
 }

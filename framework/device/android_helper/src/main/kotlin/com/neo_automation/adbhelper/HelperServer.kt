@@ -161,6 +161,14 @@ class HelperServer(
                 io.writeString(pkg)
             }
             HelperProtocol.OP_PING -> ok(io, op)
+            HelperProtocol.OP_WAKE -> {
+                app.wake()
+                ok(io, op)
+            }
+            HelperProtocol.OP_KEEP_AWAKE -> {
+                app.keepAwake(io.readI32() != 0)
+                ok(io, op)
+            }
             HelperProtocol.OP_SHUTDOWN -> {
                 ok(io, op)
                 io.flush()
@@ -219,6 +227,10 @@ class HelperServer(
         Workarounds.logInfo("helper shutting down")
         try {
             injector.cancel()
+        } catch (_: Throwable) {
+        }
+        try {
+            app.restoreKeepAwake()
         } catch (_: Throwable) {
         }
         try {

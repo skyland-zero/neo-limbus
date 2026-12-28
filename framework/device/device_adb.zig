@@ -46,9 +46,11 @@ pub const AdbDevice = struct {
     adb_path: []const u8,
     serial: []const u8,
 
-    /// 显式 AUTOMATION_ADB_MODE=legacy 时才走旧的 screencap/input 路径。
+    /// 显式 AUTOMATION_ADB_MODE=legacy，或 initNoHelper 的伴生 shell 设备。
     use_legacy: bool = false,
     helper: ?*adb_helper.HelperSession = null,
+    /// legacy 路径下 keep_awake 前的 stay_on_while_plugged_in，用于恢复。
+    legacy_stay_on: ?[]u8 = null,
 
     width: std.atomic.Value(i32) = .init(0),
     height: std.atomic.Value(i32) = .init(0),
@@ -59,6 +61,22 @@ pub const AdbDevice = struct {
     decomp_buf: std.ArrayList(u8) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8, serial: []const u8) !*AdbDevice {
+        return initInternal(allocator, io, adb_path, serial, true);
+    }
+
+    /// 只使用 adb shell 的伴生设备（例如 MuMu Nemu 的启停/前台包查询）。
+    /// 这条连接不属于用户选择的 ADB 入口，不需要启动截图/输入 helper。
+    pub fn initNoHelper(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8, serial: []const u8) !*AdbDevice {
+        return initInternal(allocator, io, adb_path, serial, false);
+    }
+
+    fn initInternal(
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        adb_path: []const u8,
+        serial: []const u8,
+        helper_enabled: bool,
+    ) !*AdbDevice {
         const adb_copy = try allocator.dupe(u8, adb_path);
         errdefer allocator.free(adb_copy);
         const serial_copy = try allocator.dupe(u8, serial);
@@ -77,6 +95,7 @@ pub const AdbDevice = struct {
             const trimmed = std.mem.trim(u8, mode, " \t\r\n");
             self.use_legacy = std.ascii.eqlIgnoreCase(trimmed, "legacy");
         }
+        if (!helper_enabled) self.use_legacy = true;
         if (!self.use_legacy) {
             self.helper = try adb_helper.HelperSession.acquire(io, adb_path, serial);
         }
@@ -91,6 +110,7 @@ pub const AdbDevice = struct {
         }
         a.free(self.adb_path);
         a.free(self.serial);
+        if (self.legacy_stay_on) |v| a.free(v);
         if (self.last_error.len > 0) a.free(self.last_error);
         self.decomp_buf.deinit(a);
         a.destroy(self);
@@ -128,6 +148,8 @@ pub const AdbDevice = struct {
         .text = textFn,
         .launch_app = launchAppFn,
         .stop_app = stopAppFn,
+        .wake = wakeFn,
+        .keep_awake = keepAwakeFn,
         .trim_buffers = trimBuffersFn,
     };
 
@@ -522,6 +544,49 @@ pub const AdbDevice = struct {
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "am", "force-stop", pkg }, timeout_app);
     }
 
+    fn wakeFn(ptr: *anyopaque) device.CallError!void {
+        const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.wake() catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
+        try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "input", "keyevent", "224" }, timeout_key);
+        self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "wm", "dismiss-keyguard" }, timeout_key) catch {};
+    }
+
+    fn keepAwakeFn(ptr: *anyopaque, enable: bool) device.CallError!void {
+        const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.keepAwake(enable) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
+        if (enable) {
+            if (self.legacy_stay_on == null) {
+                if (self.shellCapture(&.{ "settings", "get", "global", "stay_on_while_plugged_in" }, timeout_key)) |raw| {
+                    defer self.allocator.free(raw);
+                    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+                    self.legacy_stay_on = self.allocator.dupe(u8, trimmed) catch null;
+                } else |_| {}
+            }
+            try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "settings", "put", "global", "stay_on_while_plugged_in", "7" }, timeout_key);
+            return;
+        }
+        const previous = self.legacy_stay_on orelse return;
+        if (previous.len == 0 or std.mem.eql(u8, previous, "null")) {
+            try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "settings", "delete", "global", "stay_on_while_plugged_in" }, timeout_key);
+        } else {
+            try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "settings", "put", "global", "stay_on_while_plugged_in", previous }, timeout_key);
+        }
+        self.legacy_stay_on = null;
+        self.allocator.free(previous);
+    }
+
     /// Public app control helpers (also used by MuMuDevice fallback).
     pub fn startAppPkg(self: *AdbDevice, pkg: []const u8) device.CallError!void {
         try launchAppFn(self, pkg);
@@ -834,6 +899,14 @@ test "模拟器序列号判定" {
     try std.testing.expect(!isEmulator("192.168.1.5:5555"));
 }
 
+test "initNoHelper 不创建 helper session" {
+    const testing = std.testing;
+    const dev = try AdbDevice.initNoHelper(testing.allocator, testing.io, "adb", "R5CT1234567");
+    defer dev.deinit();
+    try testing.expect(dev.helper == null);
+    try testing.expect(dev.use_legacy);
+}
+
 test "解析 wm size 输出" {
     try std.testing.expectEqual([2]i32{ 720, 1280 }, parseWmSize("Physical size: 720x1280\r\n").?);
     try std.testing.expectEqual([2]i32{ 1080, 1920 }, parseWmSize("Physical size: 1440x2560\nOverride size: 1080x1920\n").?);
@@ -990,6 +1063,9 @@ test "ADB 真机冒烟（AUTOMATION_ADB_TEST 门控）" {
     try api_dev.swipe(0.5, 0.5, 0.55, 0.5, 300);
     try api_dev.key(device.key_back);
     try api_dev.text("hi");
+    try testing.expect(try api_dev.wake());
+    try testing.expect(try api_dev.keepAwake(true));
+    try testing.expect(try api_dev.keepAwake(false));
 
     if (env.getAlloc(testing.allocator, "AUTOMATION_ADB_TEST_PKG")) |pkg| {
         defer testing.allocator.free(pkg);

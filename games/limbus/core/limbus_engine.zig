@@ -780,7 +780,7 @@ pub const Engine = struct {
                 if (device_adb.connectEndpoint(alloc, io, adb_buf, serial)) |out| {
                     defer alloc.free(out);
                     if (adbConnectOk(out)) {
-                        adb_dev = device_adb.AdbDevice.init(alloc, io, adb_buf, serial) catch null;
+                        adb_dev = device_adb.AdbDevice.initNoHelper(alloc, io, adb_buf, serial) catch null;
                         break;
                     }
                 } else |_| {}
@@ -942,9 +942,20 @@ pub const Engine = struct {
         return std.mem.eql(u8, pkg, game_package_name);
     }
 
+    pub fn simulatorWake(self: *Engine) bool {
+        const dev = self.simDevice() orelse return false;
+        return dev.wake() catch false;
+    }
+
+    pub fn simulatorKeepAwake(self: *Engine, enable: bool) bool {
+        const dev = self.simDevice() orelse return false;
+        return dev.keepAwake(enable) catch false;
+    }
+
     pub fn simulatorStartGame(self: *Engine) bool {
         const adb = self.sim.adb orelse return false;
         if (self.simulatorGameAlive()) return true;
+        _ = self.simulatorWake();
         adb.startAppPkg(game_package_name) catch return false;
         return true;
     }

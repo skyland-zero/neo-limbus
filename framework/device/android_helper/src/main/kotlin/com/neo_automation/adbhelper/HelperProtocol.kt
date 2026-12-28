@@ -4,10 +4,10 @@ import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** NEOA wire protocol（小端）。魔数 NEOA，版本 2。 */
+/** NEOA wire protocol（小端）。魔数 NEOA，版本 3。 */
 object HelperProtocol {
     const val MAGIC = "NEOA"
-    const val VERSION = 2
+    const val VERSION = 3
     const val DEX_HASH_BYTES = 32
 
     const val OP_CAPTURE = 1
@@ -23,6 +23,8 @@ object HelperProtocol {
     const val OP_FOREGROUND = 11
     const val OP_PING = 12
     const val OP_SHUTDOWN = 13
+    const val OP_WAKE = 14
+    const val OP_KEEP_AWAKE = 15
 
     const val STATUS_OK = 0
     const val STATUS_ERROR = 1

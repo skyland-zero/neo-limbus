@@ -44,6 +44,10 @@ pub const VTable = struct {
     text: *const fn (*anyopaque, []const u8) CallError!void,
     launch_app: *const fn (*anyopaque, []const u8) CallError!void,
     stop_app: *const fn (*anyopaque, []const u8) CallError!void,
+    /// 可选：真机/模拟器唤醒屏幕（KEYCODE_WAKEUP + dismiss keyguard）。
+    wake: ?*const fn (*anyopaque) CallError!void = null,
+    /// 可选：任务期间保持亮屏（设备端 stay-on，结束时传 false）。
+    keep_awake: ?*const fn (*anyopaque, bool) CallError!void = null,
     /// 可选：任务结束/空闲时释放设备内部可重建大缓冲（如 ADB 解压暂存缓冲）。
     trim_buffers: ?*const fn (*anyopaque) void = null,
 };
@@ -151,6 +155,24 @@ pub const Device = struct {
 
     pub fn stopApp(self: Device, pkg: []const u8) CallError!void {
         return self.vtable.stop_app(self.ptr, pkg);
+    }
+
+    /// 唤醒屏幕；设备不支持时返回 false。
+    pub fn wake(self: Device) CallError!bool {
+        if (self.vtable.wake) |f| {
+            try f(self.ptr);
+            return true;
+        }
+        return false;
+    }
+
+    /// 任务期间保持亮屏；设备不支持时返回 false。
+    pub fn keepAwake(self: Device, enable: bool) CallError!bool {
+        if (self.vtable.keep_awake) |f| {
+            try f(self.ptr, enable);
+            return true;
+        }
+        return false;
     }
 };
 
