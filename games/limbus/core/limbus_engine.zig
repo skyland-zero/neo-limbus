@@ -126,7 +126,7 @@ pub const TargetMode = enum { pc, mumu, adb };
 const SimState = struct {
     active: bool = false,
     connected: bool = false,
-    kind: i32 = 0, // 0 = MuMu, 1 = generic/BlueStacks ADB
+    kind: i32 = 0, // 0 = MuMu, 1 = host:port ADB, 2 = USB serial ADB
     adb_path: []u8 = &.{},
     host: []u8 = &.{},
     port: i32 = 0,
@@ -156,6 +156,8 @@ pub const Engine = struct {
     target_mumu_index: i32 = 0,
     target_host_buf: [128]u8 = @splat(0),
     target_host_len: usize = 0,
+    target_serial_buf: [160]u8 = @splat(0),
+    target_serial_len: usize = 0,
     target_port: i32 = 0,
     sim: SimState = .{},
     bgra: []u8 = &.{}, // tightly packed top-down BGRA8
@@ -315,10 +317,15 @@ pub const Engine = struct {
         return self.target_host_buf[0..self.target_host_len];
     }
 
+    pub fn targetSerial(self: *const Engine) []const u8 {
+        return self.target_serial_buf[0..self.target_serial_len];
+    }
+
     pub fn setTargetPc(self: *Engine) void {
         self.target_mode = .pc;
         self.target_mumu_index = 0;
         self.target_host_len = 0;
+        self.target_serial_len = 0;
         self.target_port = 0;
         self.simDisconnect();
     }
@@ -327,6 +334,7 @@ pub const Engine = struct {
         self.target_mode = .mumu;
         self.target_mumu_index = idx;
         self.target_host_len = 0;
+        self.target_serial_len = 0;
         self.target_port = 0;
         _ = self.simulatorConnect(0, "127.0.0.1", 0, idx, 120, "");
     }
@@ -337,8 +345,21 @@ pub const Engine = struct {
         const n = @min(host.len, self.target_host_buf.len);
         @memcpy(self.target_host_buf[0..n], host[0..n]);
         self.target_host_len = n;
+        self.target_serial_len = 0;
         self.target_port = port;
         _ = self.simulatorConnect(1, host, port, -1, 120, "");
+    }
+
+    /// 真机 USB serial（以及按 serial 直接指定的 ADB 设备）；不走 adb connect。
+    pub fn setTargetAdbSerial(self: *Engine, serial: []const u8) void {
+        self.target_mode = .adb;
+        self.target_mumu_index = -1;
+        self.target_host_len = 0;
+        self.target_port = 0;
+        const n = @min(serial.len, self.target_serial_buf.len);
+        @memcpy(self.target_serial_buf[0..n], serial[0..n]);
+        self.target_serial_len = n;
+        _ = self.simulatorConnectSerial(serial, "");
     }
 
     fn freeCachedTmpl(self: *Engine, t: *CachedTmpl) void {
@@ -581,7 +602,7 @@ pub const Engine = struct {
             a.deinit();
             s.adb = null;
         }
-        if (s.adb_path.len > 0 and s.adb_serial.len > 0) {
+        if (s.adb_path.len > 0 and s.adb_serial.len > 0 and s.kind != 2) {
             device_adb.disconnectEndpoint(self.allocator, self.io, s.adb_path, s.adb_serial);
         }
         if (s.adb_path.len > 0) {
@@ -628,6 +649,7 @@ pub const Engine = struct {
     }
 
     pub fn simulatorConnect(self: *Engine, kind: i32, host_in: []const u8, port_in: i32, mumu_instance: i32, start_timeout: i32, adb_path_in: []const u8) bool {
+        if (kind != 2) self.target_serial_len = 0;
         // Already connected with the same settings: avoid relaunching/waiting again.
         if (self.sim.active and self.sim.connected and self.sim.kind == kind) {
             var same = false;
@@ -833,6 +855,82 @@ pub const Engine = struct {
         return true;
     }
 
+    /// 按 USB serial 直接连接 ADB 设备（不执行 adb connect）。
+    pub fn simulatorConnectSerial(self: *Engine, serial: []const u8, adb_path_in: []const u8) bool {
+        if (self.sim.active and self.sim.connected and self.sim.kind == 2) {
+            const same = std.mem.eql(u8, self.sim.adb_serial, serial) and
+                (adb_path_in.len == 0 or std.mem.eql(u8, self.sim.adb_path, adb_path_in));
+            if (same) return true;
+        }
+        if (serial.len == 0) {
+            self.setSimError("ADB 设备 serial 为空", .{});
+            return false;
+        }
+        self.simDisconnect();
+        self.sim_err_len = 0;
+        const alloc = self.allocator;
+        const io = self.io;
+
+        var adb_buf: []u8 = &.{};
+        if (adb_path_in.len > 0) {
+            adb_buf = alloc.dupe(u8, adb_path_in) catch {
+                self.setSimError("内存不足", .{});
+                return false;
+            };
+        } else if (automation.env.getAlloc(alloc, "AUTOMATION_ADB_PATH")) |env_v| {
+            if (env_v.len > 0) {
+                adb_buf = alloc.dupe(u8, env_v) catch {
+                    alloc.free(env_v);
+                    self.setSimError("内存不足", .{});
+                    return false;
+                };
+            } else {
+                adb_buf = alloc.dupe(u8, "adb") catch {
+                    alloc.free(env_v);
+                    self.setSimError("内存不足", .{});
+                    return false;
+                };
+            }
+            alloc.free(env_v);
+        } else {
+            adb_buf = alloc.dupe(u8, "adb") catch {
+                self.setSimError("内存不足", .{});
+                return false;
+            };
+        }
+
+        const adb_dev = device_adb.AdbDevice.init(alloc, io, adb_buf, serial) catch {
+            alloc.free(adb_buf);
+            self.setSimError("无法初始化 ADB 设备 {s}", .{serial});
+            return false;
+        };
+        const host_copy: []u8 = alloc.dupe(u8, "") catch {
+            adb_dev.deinit();
+            alloc.free(adb_buf);
+            self.setSimError("内存不足", .{});
+            return false;
+        };
+        const serial_copy: []u8 = alloc.dupe(u8, serial) catch {
+            adb_dev.deinit();
+            alloc.free(adb_buf);
+            alloc.free(host_copy);
+            self.setSimError("内存不足", .{});
+            return false;
+        };
+        self.sim = .{
+            .active = true,
+            .connected = true,
+            .kind = 2,
+            .adb_path = adb_buf,
+            .host = host_copy,
+            .port = 0,
+            .mumu_index = -1,
+            .adb_serial = serial_copy,
+            .adb = adb_dev,
+        };
+        return true;
+    }
+
     pub fn simulatorConnected(self: *const Engine) bool {
         return self.sim.active and self.sim.connected;
     }
@@ -859,6 +957,7 @@ pub const Engine = struct {
 
     pub fn simulatorShutdown(self: *Engine) bool {
         const s = &self.sim;
+        if (s.kind == 2) return false;
         if (s.kind == 0) {
             if (s.paths) |*p| {
                 device_mumu.shutdownInstance(self.allocator, self.io, p.manager_exe, s.mumu_index) catch return false;
@@ -2917,7 +3016,13 @@ pub const Engine = struct {
         const dev = self.simDevice() orelse return false;
         const a = self.simNorm(x0, y0);
         const b = self.simNorm(x1, y1);
-        dev.swipe(a.x, a.y, b.x, b.y, @max(1, dur_ms)) catch return false;
+        const duration: i32 = @max(1, dur_ms);
+        if (hold_ms > 0) {
+            // end_hold 交给设备端 helper 本地执行，避免主机先抬手再等待。
+            const handled = dev.swipeHold(a.x, a.y, b.x, b.y, duration, hold_ms) catch return false;
+            if (handled) return true;
+        }
+        dev.swipe(a.x, a.y, b.x, b.y, duration) catch return false;
         if (hold_ms > 0) self.sleepMs(hold_ms);
         return true;
     }

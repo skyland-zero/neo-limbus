@@ -171,7 +171,8 @@ fn onDeviceSelected(ptr: *anyopaque, serial: []const u8) void {
             }
         } else |_| {}
     }
-    rt.limbus_engine.setTargetPc();
+    // USB serial（例如 R5CT...）不能按 host:port 解析，必须单独分流到真机 ADB。
+    rt.limbus_engine.setTargetAdbSerial(serial);
 }
 
 /// Registers custom device, scans Lua tasks from `<game_dir>/*/dist/*.json`.

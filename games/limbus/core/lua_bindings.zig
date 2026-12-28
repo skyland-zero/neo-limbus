@@ -1469,7 +1469,11 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         const mumu_instance = getI32(obj, "mumu_instance", -1);
         const start_timeout = getI32(obj, "start_timeout", 120);
         const adb_path = getStr(obj, "adb_path", "");
-        const ok = eng.simulatorConnect(kind, host, port, mumu_instance, start_timeout, adb_path);
+        const serial = getStr(obj, "serial", "");
+        const ok = if (serial.len > 0)
+            eng.simulatorConnectSerial(serial, adb_path)
+        else
+            eng.simulatorConnect(kind, host, port, mumu_instance, start_timeout, adb_path);
         if (ok) {
             try out.writeAll("{\"ok\":true}");
         } else {

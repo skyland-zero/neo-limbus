@@ -11,6 +11,8 @@ const std = @import("std");
 const device = @import("device.zig");
 const vision = @import("../vision/vision.zig");
 const env = @import("../env.zig");
+const adb_helper = @import("adb_helper.zig");
+const stb = @import("../vision/stb.zig");
 
 const flate = std.compress.flate;
 
@@ -44,6 +46,10 @@ pub const AdbDevice = struct {
     adb_path: []const u8,
     serial: []const u8,
 
+    /// 显式 AUTOMATION_ADB_MODE=legacy 时才走旧的 screencap/input 路径。
+    use_legacy: bool = false,
+    helper: ?*adb_helper.HelperSession = null,
+
     width: std.atomic.Value(i32) = .init(0),
     height: std.atomic.Value(i32) = .init(0),
 
@@ -53,19 +59,36 @@ pub const AdbDevice = struct {
     decomp_buf: std.ArrayList(u8) = .empty,
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io, adb_path: []const u8, serial: []const u8) !*AdbDevice {
+        const adb_copy = try allocator.dupe(u8, adb_path);
+        errdefer allocator.free(adb_copy);
+        const serial_copy = try allocator.dupe(u8, serial);
+        errdefer allocator.free(serial_copy);
         const self = try allocator.create(AdbDevice);
         errdefer allocator.destroy(self);
         self.* = .{
             .allocator = allocator,
             .io = io,
-            .adb_path = try allocator.dupe(u8, adb_path),
-            .serial = try allocator.dupe(u8, serial),
+            .adb_path = adb_copy,
+            .serial = serial_copy,
         };
+
+        if (env.getAlloc(allocator, "AUTOMATION_ADB_MODE")) |mode| {
+            defer allocator.free(mode);
+            const trimmed = std.mem.trim(u8, mode, " \t\r\n");
+            self.use_legacy = std.ascii.eqlIgnoreCase(trimmed, "legacy");
+        }
+        if (!self.use_legacy) {
+            self.helper = try adb_helper.HelperSession.acquire(io, adb_path, serial);
+        }
         return self;
     }
 
     pub fn deinit(self: *AdbDevice) void {
         const a = self.allocator;
+        if (self.helper) |h| {
+            h.release();
+            self.helper = null;
+        }
         a.free(self.adb_path);
         a.free(self.serial);
         if (self.last_error.len > 0) a.free(self.last_error);
@@ -96,6 +119,11 @@ pub const AdbDevice = struct {
         .screenshot_into = screenshotIntoFn,
         .tap = tapFn,
         .swipe = swipeFn,
+        .swipe_hold = swipeHoldFn,
+        .drag_hold = dragHoldFn,
+        .touch_down = touchDownFn,
+        .touch_move = touchMoveFn,
+        .touch_up = touchUpFn,
         .key = keyFn,
         .text = textFn,
         .launch_app = launchAppFn,
@@ -112,6 +140,52 @@ pub const AdbDevice = struct {
 
     fn selfOf(ptr: *anyopaque) *AdbDevice {
         return @ptrCast(@alignCast(ptr));
+    }
+
+    fn copyHelperError(self: *AdbDevice) void {
+        const h = self.helper orelse return;
+        const msg = h.lastErrorDup(self.allocator) catch return;
+        defer self.allocator.free(msg);
+        if (msg.len > 0) {
+            self.setLastError(msg);
+        } else {
+            self.setLastError("ADB helper 操作失败");
+        }
+    }
+
+    fn decodeJpegInto(self: *AdbDevice, allocator: std.mem.Allocator, jpeg: []const u8, dst: *vision.RgbaImage) device.CallError!void {
+        const api = stb.get(self.allocator) orelse {
+            self.setLastError("无法加载 automation_stb.dll（JPEG 解码不可用）");
+            return error.JpegFailed;
+        };
+        var w: c_int = 0;
+        var h: c_int = 0;
+        var comp: c_int = 0;
+        const ptr = api.load_from_memory(jpeg.ptr, @intCast(jpeg.len), &w, &h, &comp, 4) orelse {
+            self.setLastError("helper JPEG 解码失败");
+            return error.BadFrame;
+        };
+        defer api.image_free(@ptrCast(ptr));
+        if (w <= 0 or h <= 0 or w > 8192 or h > 8192) {
+            self.setLastError("helper JPEG 尺寸非法");
+            return error.BadFrame;
+        }
+        const wu: usize = @intCast(w);
+        const hu: usize = @intCast(h);
+        const need = wu * hu * 4;
+        if (dst.pix.len != need) {
+            if (dst.pix.len > 0) allocator.free(dst.pix);
+            dst.pix = &.{};
+            dst.width = 0;
+            dst.height = 0;
+            dst.pix = allocator.alloc(u8, need) catch {
+                self.setLastError("解码截图内存不足");
+                return error.OutOfMemory;
+            };
+        }
+        @memcpy(dst.pix, ptr[0..need]);
+        dst.width = @intCast(w);
+        dst.height = @intCast(h);
     }
 
     /// 跑一条 adb 命令并捕获 stdout/stderr；非零退出把 stderr 记进 last_error。
@@ -209,18 +283,18 @@ pub const AdbDevice = struct {
         var reader = std.Io.Reader.fixed(gz);
         var window: [flate.max_window_len]u8 = undefined;
         var decomp = flate.Decompress.init(&reader, .gzip, &window);
-        // 限制解压上限，防止损坏/恶意 gzip 流耗尽内存。
+        // 注意：带 window 的 Decompress 必须走 stream/streamRemaining；
+        // 直接 readVec 会返回 0（数据缓存在 Decompress 内部）。
         var total: usize = 0;
-        var chunk: [16 * 1024]u8 = undefined;
         while (true) {
-            var vecs = [_][]u8{&chunk};
-            const n = decomp.reader.readVec(&vecs) catch |err| switch (err) {
+            if (total > max_screencap_bytes) return error.BadFrame;
+            const remaining = max_screencap_bytes - total;
+            if (remaining == 0) return error.BadFrame;
+            const n = decomp.reader.stream(&aw.writer, .limited(remaining)) catch |err| switch (err) {
                 error.EndOfStream => break,
+                error.WriteFailed => return error.OutOfMemory,
                 else => return error.BadFrame,
             };
-            if (n == 0) break;
-            if (n > max_screencap_bytes -| total) return error.BadFrame;
-            aw.writer.writeAll(chunk[0..n]) catch return error.OutOfMemory;
             total += n;
         }
         return parseScreencapSlice(aw.written());
@@ -237,6 +311,21 @@ pub const AdbDevice = struct {
 
     fn screenshotFn(ptr: *anyopaque, allocator: std.mem.Allocator) device.CallError!vision.RgbaImage {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            const cap = h.capture(allocator, @intCast(timeout_screenshot)) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            defer allocator.free(cap.jpeg);
+            var img = vision.RgbaImage{ .width = 0, .height = 0, .pix = &.{} };
+            self.decodeJpegInto(allocator, cap.jpeg, &img) catch |err| {
+                if (img.pix.len > 0) allocator.free(img.pix);
+                return err;
+            };
+            self.storeSize(img.width, img.height);
+            return img;
+        }
+
         const argv = [_][]const u8{ self.adb_path, "-s", self.serial, "exec-out", "screencap | gzip -1" };
         const gz = try self.runCapture(&argv, timeout_screenshot);
         defer self.allocator.free(gz);
@@ -253,6 +342,17 @@ pub const AdbDevice = struct {
 
     fn screenshotIntoFn(ptr: *anyopaque, allocator: std.mem.Allocator, dst: *vision.RgbaImage) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            const cap = h.capture(allocator, @intCast(timeout_screenshot)) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            defer allocator.free(cap.jpeg);
+            try self.decodeJpegInto(allocator, cap.jpeg, dst);
+            self.storeSize(dst.width, dst.height);
+            return;
+        }
+
         const argv = [_][]const u8{ self.adb_path, "-s", self.serial, "exec-out", "screencap | gzip -1" };
         const gz = try self.runCapture(&argv, timeout_screenshot);
         defer self.allocator.free(gz);
@@ -275,6 +375,13 @@ pub const AdbDevice = struct {
 
     fn tapFn(ptr: *anyopaque, x: f64, y: f64) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.tap(@floatCast(x), @floatCast(y)) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         const size = try self.sizePx();
         var px_buf: [24]u8 = undefined;
         var y_buf: [24]u8 = undefined;
@@ -285,6 +392,13 @@ pub const AdbDevice = struct {
 
     fn swipeFn(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, ms: i32) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.swipe(@floatCast(x1), @floatCast(y1), @floatCast(x2), @floatCast(y2), ms, 0, 0) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         const size = try self.sizePx();
         const dur: i32 = if (ms <= 0) 300 else ms;
         var b1: [24]u8 = undefined;
@@ -299,8 +413,72 @@ pub const AdbDevice = struct {
         try self.runCheck(&argv, timeout_swipe);
     }
 
+    fn swipeHoldFn(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, ms: i32, hold_ms: i32) device.CallError!void {
+        const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.swipe(@floatCast(x1), @floatCast(y1), @floatCast(x2), @floatCast(y2), ms, 0, hold_ms) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
+        try swipeFn(ptr, x1, y1, x2, y2, ms);
+        if (hold_ms > 0) {
+            self.io.sleep(std.Io.Duration.fromMilliseconds(@intCast(hold_ms)), .awake) catch return error.Timeout;
+        }
+    }
+
+    fn dragHoldFn(ptr: *anyopaque, x1: f64, y1: f64, x2: f64, y2: f64, hold_ms: i32, ms: i32) device.CallError!void {
+        const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.swipe(@floatCast(x1), @floatCast(y1), @floatCast(x2), @floatCast(y2), ms, hold_ms, 0) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
+        if (hold_ms > 0) {
+            self.io.sleep(std.Io.Duration.fromMilliseconds(@intCast(hold_ms)), .awake) catch return error.Timeout;
+        }
+        try swipeFn(ptr, x1, y1, x2, y2, ms);
+    }
+
+    fn touchDownFn(ptr: *anyopaque, x: f64, y: f64) device.CallError!void {
+        const self = selfOf(ptr);
+        const h = self.helper orelse return error.NotImplemented;
+        h.touchDown(@floatCast(x), @floatCast(y)) catch |err| {
+            self.copyHelperError();
+            return err;
+        };
+    }
+
+    fn touchMoveFn(ptr: *anyopaque, x: f64, y: f64) device.CallError!void {
+        const self = selfOf(ptr);
+        const h = self.helper orelse return error.NotImplemented;
+        h.touchMove(@floatCast(x), @floatCast(y)) catch |err| {
+            self.copyHelperError();
+            return err;
+        };
+    }
+
+    fn touchUpFn(ptr: *anyopaque) device.CallError!void {
+        const self = selfOf(ptr);
+        const h = self.helper orelse return error.NotImplemented;
+        h.touchUp() catch |err| {
+            self.copyHelperError();
+            return err;
+        };
+    }
+
     fn keyFn(ptr: *anyopaque, android_key: i32) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.key(android_key) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         var kb: [24]u8 = undefined;
         const ks = std.fmt.bufPrint(&kb, "{d}", .{android_key}) catch unreachable;
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "input", "keyevent", ks }, timeout_key);
@@ -308,6 +486,13 @@ pub const AdbDevice = struct {
 
     fn textFn(ptr: *anyopaque, s: []const u8) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.text(s) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         const escaped = escapeInputText(self.allocator, s) catch return error.OutOfMemory;
         defer self.allocator.free(escaped);
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "input", "text", escaped }, timeout_text);
@@ -315,11 +500,25 @@ pub const AdbDevice = struct {
 
     fn launchAppFn(ptr: *anyopaque, pkg: []const u8) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.launch(pkg) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "monkey", "-p", pkg, "-c", "android.intent.category.LAUNCHER", "1" }, timeout_app);
     }
 
     fn stopAppFn(ptr: *anyopaque, pkg: []const u8) device.CallError!void {
         const self = selfOf(ptr);
+        if (self.helper) |h| {
+            h.stopApp(pkg) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+            return;
+        }
         try self.runCheck(&.{ self.adb_path, "-s", self.serial, "shell", "am", "force-stop", pkg }, timeout_app);
     }
 
@@ -346,6 +545,12 @@ pub const AdbDevice = struct {
 
     /// Foreground package from `dumpsys activity activities` (falls back to dumpsys window).
     pub fn foregroundPackage(self: *AdbDevice) device.CallError![]u8 {
+        if (self.helper) |h| {
+            return h.foregroundPackage(self.allocator, @intCast(timeout_app)) catch |err| {
+                self.copyHelperError();
+                return err;
+            };
+        }
         const out = try self.shellCapture(&.{ "dumpsys", "activity", "activities" }, timeout_app);
         defer self.allocator.free(out);
         if (parseForegroundPackage(out)) |pkg| return self.allocator.dupe(u8, pkg) catch error.OutOfMemory;
@@ -770,7 +975,13 @@ test "ADB 真机冒烟（AUTOMATION_ADB_TEST 门控）" {
     defer dev.deinit();
     const api_dev = dev.asDevice();
 
-    var img = try api_dev.screenshot(testing.allocator);
+    var img = api_dev.screenshot(testing.allocator) catch |err| {
+        if (dev.lastErrorDup(testing.allocator)) |le| {
+            defer testing.allocator.free(le);
+            if (le.len > 0) std.debug.print("ADB 冒烟失败: {s}\n", .{le});
+        } else |_| {}
+        return err;
+    };
     defer img.deinit(testing.allocator);
     try testing.expect(img.width > 0 and img.height > 0);
     try testing.expectEqual(@as(usize, @intCast(@as(u64, img.width) * img.height * 4)), img.pix.len);
@@ -779,4 +990,27 @@ test "ADB 真机冒烟（AUTOMATION_ADB_TEST 门控）" {
     try api_dev.swipe(0.5, 0.5, 0.55, 0.5, 300);
     try api_dev.key(device.key_back);
     try api_dev.text("hi");
+
+    if (env.getAlloc(testing.allocator, "AUTOMATION_ADB_TEST_PKG")) |pkg| {
+        defer testing.allocator.free(pkg);
+        if (pkg.len > 0) {
+            try api_dev.launchApp(pkg);
+            var ready = false;
+            var attempt: usize = 0;
+            while (attempt < 12 and !ready) : (attempt += 1) {
+                testing.io.sleep(std.Io.Duration.fromMilliseconds(1000), .awake) catch {};
+                const fg = try dev.foregroundPackage();
+                defer testing.allocator.free(fg);
+                ready = std.mem.eql(u8, fg, pkg);
+            }
+            try testing.expect(ready);
+            // 虚拟屏在游戏窗口出现前没有可注入焦点的窗口；按住/拖动只在
+            // 游戏已启动后验证，空白屏由 tap/swipe 的 input 兜底覆盖。
+            try testing.expect(try api_dev.touchDown(0.5, 0.5));
+            testing.io.sleep(std.Io.Duration.fromMilliseconds(60), .awake) catch {};
+            try testing.expect(try api_dev.touchMove(0.5, 0.52));
+            try testing.expect(try api_dev.touchUp());
+            try api_dev.stopApp(pkg);
+        }
+    }
 }

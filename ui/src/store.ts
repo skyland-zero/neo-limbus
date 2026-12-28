@@ -900,8 +900,11 @@ export function setDataMode(next: DataMode, silent = false): void {
   if (next === "mock") {
     clearRealElapsedTimer();
     clearKeepaliveSyncTimer();
+    stopAgentStatusPolling();
     sendReal("setAgentLogs", { active: false });
     lastAgentLogId = 0;
+    lastAgentStatusMs = 0;
+    lastAgentStatusRev = 0;
     setCatalogHttpBase(null);
     availableDevices.set(MOCK_DEVICES);
     deviceStatusNote.set("");
@@ -914,6 +917,8 @@ export function setDataMode(next: DataMode, silent = false): void {
     if (!silent) pushToast("已切换为 Mock 演示模式", "info");
   } else {
     lastAgentLogId = 0;
+    lastAgentStatusMs = 0;
+    lastAgentStatusRev = 0;
     logs.set([]);
     setCatalogHttpBase(`${DEFAULT_BASE_URL}/api/catalog/image?path=`);
     previewSynced.set(false);
@@ -924,7 +929,7 @@ export function setDataMode(next: DataMode, silent = false): void {
       previewRef.command("sync", {});
     }
     void refreshDevices();
-    void syncAgentStatus();
+    startAgentStatusPolling();
     void loadRemoteSystemSettings();
     void loadRemoteTeams();
     void loadRemoteCollection();
@@ -1258,6 +1263,9 @@ export function logoffChild(): void {
 
 export function restoreMainWindow(): void {
   suppressViewFocus.set(false);
+  if (dataMode() === "real") {
+    void syncAgentStatus();
+  }
   if (!desktopAvailable) return;
   const win = Window.get("main");
   if (!win) return;
@@ -2348,6 +2356,9 @@ export const logAutoScroll = signal(true);
 export const logEnabled = signal(true);
 
 let lastAgentLogId = 0;
+let lastAgentEpoch = 0;
+let lastAgentStatusMs = 0;
+let lastAgentStatusRev = 0;
 
 function formatIsoTimeLocal(iso: string | undefined): string {
   if (!iso) return nowTime();
@@ -2470,13 +2481,42 @@ function syncRunMetricsFromLive(
 
 export function onAgentStatus(payload: AgentStatusPayload): void {
   if (dataMode() !== "real") return;
+  const epoch =
+    typeof payload.instance_id === "number" && Number.isFinite(payload.instance_id)
+      ? payload.instance_id
+      : 0;
+  let epochChanged = false;
+  if (epoch > 0 && epoch !== lastAgentEpoch) {
+    // 后端/agent 重启：事件 id 与日志去重游标都从 0 重新开始。
+    epochChanged = true;
+    lastAgentEpoch = epoch;
+    lastAgentLogId = 0;
+    lastAgentStatusMs = 0;
+    lastAgentStatusRev = 0;
+    lastKeepaliveTaskId = "";
+  }
+  const rev =
+    typeof payload.status_rev === "number" && Number.isFinite(payload.status_rev)
+      ? payload.status_rev
+      : 0;
+  const updatedRaw = payload.updated_at ? new Date(payload.updated_at).getTime() : 0;
+  const updatedMs = Number.isFinite(updatedRaw) && updatedRaw > 0 ? updatedRaw : 0;
+  // 忽略旧状态（SSE 补发历史/缓存回放/乱序返回），避免把刚同步到的运行中翻回空闲。
+  if (rev > 0) {
+    if (rev < lastAgentStatusRev) return;
+    lastAgentStatusRev = rev;
+  } else if (updatedMs > 0 && updatedMs < lastAgentStatusMs) {
+    return;
+  }
+  if (updatedMs > 0) lastAgentStatusMs = updatedMs;
+
   const taskId = typeof payload.task_id === "string" ? payload.task_id : "";
   const running = taskId.length > 0;
   const prev = taskStatus();
   if (!running) {
     lastKeepaliveTaskId = "";
     clearRealElapsedTimer();
-    if (prev.running) {
+    if (prev.running || epochChanged) {
       taskStatus.set({
         running: false,
         taskId: "",
@@ -2489,7 +2529,7 @@ export function onAgentStatus(payload: AgentStatusPayload): void {
     scheduleKeepaliveSync();
     return;
   }
-  const sameTask = prev.running && prev.taskId === taskId;
+  const sameTask = !epochChanged && prev.running && prev.taskId === taskId;
   taskStatus.set({
     running: true,
     taskId,
@@ -2500,20 +2540,50 @@ export function onAgentStatus(payload: AgentStatusPayload): void {
     queueIndex: prev.queueIndex,
     queueTotal: prev.queueTotal,
   });
-  syncRunMetricsFromLive(statsSummary(), taskId, !sameTask);
+  syncRunMetricsFromLive(epochChanged ? null : statsSummary(), taskId, !sameTask);
   ensureRealElapsedTimer();
   scheduleKeepaliveSync();
 }
 
+const AGENT_STATUS_POLL_MS = 3000;
+let agentStatusPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopAgentStatusPolling(): void {
+  if (agentStatusPollTimer !== null) {
+    clearInterval(agentStatusPollTimer);
+    agentStatusPollTimer = null;
+  }
+}
+
+function startAgentStatusPolling(): void {
+  if (agentStatusPollTimer !== null) return;
+  void syncAgentStatus();
+  // 低频兜底轮询：SSE 断流/后端重启后，UI 仍能在数秒内收敛到真实任务状态。
+  agentStatusPollTimer = setInterval(() => {
+    if (dataMode() !== "real") {
+      stopAgentStatusPolling();
+      return;
+    }
+    void syncAgentStatus();
+  }, AGENT_STATUS_POLL_MS);
+}
+
 export async function syncAgentStatus(): Promise<void> {
   if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return;
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
   try {
-    const res = await globalThis.fetch(`${DEFAULT_BASE_URL}/api/status`);
+    const res = await globalThis.fetch(
+      `${DEFAULT_BASE_URL}/api/status`,
+      controller ? { signal: controller.signal } : undefined,
+    );
     if (!res.ok) return;
     const data = (await res.json()) as AgentStatusPayload;
     onAgentStatus(data);
   } catch {
     // Ignore transient offline backend
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 }
 

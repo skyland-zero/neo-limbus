@@ -551,6 +551,10 @@ export interface AgentStatusPayload {
   turn?: number;
   progress?: string;
   updated_at?: string;
+  /** 后端 Engine 实例 id：变化表示后端/agent 重启，事件 id 与日志去重游标需重置。 */
+  instance_id?: number;
+  /** 状态版本号：每次生成 status 递增；用于丢弃补发/乱序的旧状态。 */
+  status_rev?: number;
 }
 
 export type DeviceTargetMode = "pc" | "mumu" | "adb";

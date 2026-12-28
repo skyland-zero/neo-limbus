@@ -417,6 +417,19 @@ pub fn build(b: *std.Build) void {
     const hum_test_step = b.step("test-humanizer", "Run unit tests for framework/input/humanizer.zig");
     hum_test_step.dependOn(&run_hum_tests.step);
 
+    // NEOA ADB helper protocol/client unit tests
+    const adb_helper_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .target = target,
+            .optimize = optimize,
+            .root_source_file = b.path("framework/adb_helper_test.zig"),
+        }),
+    });
+    const run_adb_helper_tests = b.addRunArtifact(adb_helper_tests);
+    run_adb_helper_tests.has_side_effects = true;
+    const adb_helper_test_step = b.step("test-adb-helper", "Run NEOA ADB helper protocol/client unit tests");
+    adb_helper_test_step.dependOn(&run_adb_helper_tests.step);
+
     // Offline trajectory visualization report generator
     const viz_mod = b.createModule(.{
         .target = target,

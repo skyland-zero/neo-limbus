@@ -180,6 +180,10 @@ pub const Engine = struct {
     task_run_id: u64 = 0,
     /// 最近任务批次 id → 任务名（环形保留，供日志卡片标题）。
     task_runs: std.ArrayList(TaskRunInfo) = .empty,
+    /// 引擎实例标识（Unix 毫秒时间戳）：后端/agent 重启后变化，供 SSE/UI 重置游标与去重。
+    instance_id: u64 = 0,
+    /// 状态版本号：每次生成 status JSON 递增；客户端据此丢弃补发/乱序的旧状态。
+    status_rev: u64 = 0,
     next_event_id: u64 = 1,
     /// 事件到达唤醒（SSE/WebSocket 等待新事件，避免固定轮询延迟）。
     event_cond: std.Io.Condition = .init,
@@ -271,10 +275,15 @@ pub const Engine = struct {
         }
         const hum = allocator.create(humanizer_mod.SharedHumanizer) catch @panic("Engine: humanizer alloc failed");
         hum.* = humanizer_mod.SharedHumanizer.initRandom(io, hum_cfg);
+        const instance_ms: u64 = blk: {
+            const ns = std.Io.Timestamp.now(io, .real).toNanoseconds();
+            break :blk @intCast(@divTrunc(@max(@as(i96, 0), ns), 1_000_000));
+        };
         var eng: Engine = .{
             .allocator = allocator,
             .io = io,
             .adb_path = adb_path,
+            .instance_id = instance_ms,
             .templates = templates,
             .perf_monitor = perf_monitor_mod.Monitor.init(allocator, io),
             .perf_store = perf_store,
@@ -1336,9 +1345,12 @@ pub const Engine = struct {
         {
             self.mutex.lockUncancelable(self.io);
             defer self.mutex.unlock(self.io);
-            try w.writeAll("{\"connected\":");
-            try w.writeAll(if (self.connected) "true" else "false");
-            try w.writeAll(",\"device\":\"");
+            const rev = self.status_rev + 1;
+            self.status_rev = rev;
+            try w.print("{{\"connected\":{s},\"status_rev\":{d},\"device\":\"", .{
+                if (self.connected) "true" else "false",
+                rev,
+            });
             try api.writeJsonStringContent(w, self.device);
             try w.writeAll("\",\"task_id\":\"");
             try api.writeJsonStringContent(w, self.task_id);
@@ -1350,7 +1362,7 @@ pub const Engine = struct {
             try api.writeJsonStringContent(w, self.progress);
             try w.writeAll("\",\"updated_at\":\"");
             try w.writeAll(now);
-            try w.writeAll("\",\"game\":{\"id\":\"");
+            try w.print("\",\"instance_id\":{d},\"game\":{{\"id\":\"", .{self.instance_id});
             try api.writeJsonStringContent(w, self.game_id);
             try w.writeAll("\",\"state\":");
             sp_opt = self.status_provider;
@@ -3043,6 +3055,10 @@ test "statusJson 调用扩展回调时不持有 Engine.mutex" {
     defer testing.allocator.free(json);
     try testing.expect(probe.saw_unlocked);
     try testing.expect(std.mem.indexOf(u8, json, "\"state\":{\"ok\":true}") != null);
+    try testing.expect(eng.instance_id > 0);
+    try testing.expect(std.mem.indexOf(u8, json, "\"instance_id\":") != null);
+    try testing.expect(eng.status_rev > 0);
+    try testing.expect(std.mem.indexOf(u8, json, "\"status_rev\":") != null);
 }
 
 test "removeFrameConsumer 防下溢且 commitPreviewFrame 不覆盖已停止状态" {

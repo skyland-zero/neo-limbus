@@ -34,3 +34,5 @@
 | websocket.zig | MIT（Karl Seguin） | `third_party/websocket/` |
 | LuaJIT 2.1 / ziglua 0.1.0 | MIT（Mike Pall / LuaJIT；ziglua © Nathan Craddock） | `build.zig.zon` 的 `zlua` 固定 commit `89b445c`，运行时编译为 `flow_lua.dll` |
 | PaddleOCR PP-OCRv4 模型 | Apache-2.0 | `assets/ocr/` |
+| Kotlin standard library（R8 裁剪后嵌入 helper dex） | Apache-2.0（JetBrains） | `framework/device/android_helper/prebuilt/neo_automation_adb_helper.dex` |
+| scrcpy 的 app_process / 隐藏 API 处理思路 | Apache-2.0（Genymobile） | `framework/device/android_helper/src/main/kotlin/.../third/`（独立 Kotlin 实现，未打包 scrcpy server） |

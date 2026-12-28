@@ -343,13 +343,17 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8, l
         try bw.print("rawset(cfg, 'mouse_down_duration', {d:.3})\n", .{@as(f64, @floatFromInt(ms)) / 1000.0});
     }
     switch (limbus_engine.target_mode) {
-        .pc => try bw.writeAll("rawset(cfg, 'simulator', false)\n"),
+        .pc => try bw.writeAll(
+            "rawset(cfg, 'simulator', false)\n" ++
+                "rawset(cfg, 'simulator_serial', '')\n",
+        ),
         .mumu => try bw.print(
             "rawset(cfg, 'simulator', true)\n" ++
                 "rawset(cfg, 'simulator_type', 0)\n" ++
                 "rawset(cfg, 'mumu_instance_number', {d})\n" ++
                 "rawset(cfg, 'simulator_host', '127.0.0.1')\n" ++
-                "rawset(cfg, 'simulator_port', 0)\n",
+                "rawset(cfg, 'simulator_port', 0)\n" ++
+                "rawset(cfg, 'simulator_serial', '')\n",
             .{limbus_engine.target_mumu_index},
         ),
         .adb => {
@@ -360,6 +364,9 @@ fn writeRpcPrelude(alloc: std.mem.Allocator, io: std.Io, game_dir: []const u8, l
             );
             try writeLuaStringLit(bw, limbus_engine.targetHost());
             try bw.print(")\nrawset(cfg, 'simulator_port', {d})\n", .{limbus_engine.target_port});
+            try bw.writeAll("rawset(cfg, 'simulator_serial', ");
+            try writeLuaStringLit(bw, limbus_engine.targetSerial());
+            try bw.writeAll(")\n");
         },
     }
     return aw.toOwnedSlice();

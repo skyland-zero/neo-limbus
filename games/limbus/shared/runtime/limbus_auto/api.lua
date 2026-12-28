@@ -1065,6 +1065,7 @@ function Auto.init_input()
             mumu_instance = math.floor(tonumber(cfg_get("mumu_instance_number", -1)) or -1),
             start_timeout = math.floor(tonumber(cfg_get("start_emulator_timeout", 120)) or 120),
             adb_path = tostring(cfg_get("adb_path", "") or ""),
+            serial = tostring(cfg_get("simulator_serial", "") or ""),
         })
         if v == nil or v.ok ~= true then
             rpc.log("error", "模拟器连接失败: " .. tostring(v and (v.error or v.message) or "unknown"))

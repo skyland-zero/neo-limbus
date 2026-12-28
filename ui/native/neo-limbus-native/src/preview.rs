@@ -429,8 +429,9 @@ struct ViewerRuntime {
     sse_enabled: Arc<AtomicBool>,
     sse_started: AtomicBool,
     sse_last_id: Arc<AtomicU64>,
+    /// 后端 Engine 实例 id（status.instance_id）；变化说明后端重启，事件 id 重新从 1 开始。
+    sse_epoch: AtomicU64,
     sse_recent: Arc<Mutex<VecDeque<JsonValue>>>,
-    sse_last_status: Arc<Mutex<Option<JsonValue>>>,
 }
 
 impl ViewerRuntime {
@@ -455,8 +456,8 @@ impl ViewerRuntime {
             sse_enabled: Arc::new(AtomicBool::new(false)),
             sse_started: AtomicBool::new(false),
             sse_last_id: Arc::new(AtomicU64::new(0)),
+            sse_epoch: AtomicU64::new(0),
             sse_recent: Arc::new(Mutex::new(VecDeque::with_capacity(SSE_RECENT_CAP))),
-            sse_last_status: Arc::new(Mutex::new(None)),
         }
     }
 }
@@ -513,7 +514,24 @@ fn push_sse_status(rt: &ViewerRuntime, raw_data: &str) -> Option<JsonValue> {
     if !payload.is_object() {
         return None;
     }
-    *rt.sse_last_status.lock().unwrap_or_else(|e| e.into_inner()) = Some(payload.clone());
+    let epoch = payload
+        .get("instance_id")
+        .and_then(JsonValue::as_u64)
+        .unwrap_or(0);
+    if epoch != 0 {
+        let prev = rt.sse_epoch.swap(epoch, Ordering::AcqRel);
+        if prev != epoch {
+            // 后端进程/Engine 重启后事件 id 从 1 重新开始：旧游标与旧日志缓存全部失效。
+            rt.sse_last_id.store(0, Ordering::Relaxed);
+            rt.sse_recent
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+            if prev != 0 {
+                log(&format!("SSE backend epoch {prev} -> {epoch}; cursor/log cache reset"));
+            }
+        }
+    }
     Some(payload)
 }
 
@@ -524,9 +542,6 @@ fn flush_recent_logs(rt: &ViewerRuntime) {
     };
     if !items.is_empty() {
         emit_agent_event(rt, "agentLog", json!({ "items": items }));
-    }
-    if let Some(status) = rt.sse_last_status.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        emit_agent_event(rt, "agentStatus", status);
     }
 }
 
@@ -541,7 +556,7 @@ fn feed_sse_bytes(
     pending.extend_from_slice(chunk);
     // Coalesce status events within the same read chunk so SSE backlog replay
     // does not churn running=true/false/true across historical snapshots.
-    let mut latest_status: Option<JsonValue> = None;
+    let mut pending_status: Option<JsonValue> = None;
     while let Some(pos) = pending.iter().position(|b| *b == b'\n') {
         let line_bytes: Vec<u8> = pending.drain(..=pos).collect();
         let line = String::from_utf8_lossy(&line_bytes);
@@ -550,18 +565,22 @@ fn feed_sse_bytes(
             if !ev_data.is_empty() {
                 let data = ev_data.join("\n");
                 let id = *ev_id;
+                if ev_name == "status" {
+                    if let Some(payload) = push_sse_status(rt, &data) {
+                        pending_status = Some(payload);
+                    }
+                } else if ev_name.is_empty() || ev_name == "log" {
+                    // 同 chunk 内状态必须先于日志送达：后端重启的快照可能触发 UI 重置日志去重游标。
+                    if let Some(payload) = pending_status.take() {
+                        emit_agent_event(rt, "agentStatus", payload);
+                    }
+                    push_sse_log(rt, id, &data);
+                }
                 if id > 0 {
                     let prev = rt.sse_last_id.load(Ordering::Relaxed);
                     if id > prev {
                         rt.sse_last_id.store(id, Ordering::Relaxed);
                     }
-                }
-                if ev_name == "status" {
-                    if let Some(payload) = push_sse_status(rt, &data) {
-                        latest_status = Some(payload);
-                    }
-                } else if ev_name.is_empty() || ev_name == "log" {
-                    push_sse_log(rt, id, &data);
                 }
                 ev_data.clear();
             }
@@ -580,7 +599,7 @@ fn feed_sse_bytes(
             ev_data.push(trimmed.to_owned());
         }
     }
-    if let Some(payload) = latest_status {
+    if let Some(payload) = pending_status {
         emit_agent_event(rt, "agentStatus", payload);
     }
 }
@@ -595,7 +614,7 @@ fn read_sse_stream(rt: &Arc<ViewerRuntime>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(12)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
-    let last_id = rt.sse_last_id.load(Ordering::Relaxed).max(1);
+    let last_id = rt.sse_last_id.load(Ordering::Relaxed);
     let req = format!(
         "GET /api/events HTTP/1.1\r\nHost: {AGENT_SSE_ADDR}\r\nAccept: text/event-stream\r\nLast-Event-ID: {last_id}\r\nConnection: close\r\n\r\n"
     );
@@ -634,6 +653,10 @@ fn read_sse_stream(rt: &Arc<ViewerRuntime>) {
     if !status_ok {
         return;
     }
+    log(&format!(
+        "SSE connected last_id={last_id} epoch={}",
+        rt.sse_epoch.load(Ordering::Relaxed)
+    ));
 
     let mut pending = Vec::new();
     let mut ev_id = 0u64;
@@ -1524,4 +1547,61 @@ pub(crate) fn register(components: &nsh_platform_windows::Components) {
             Box::new(EventsView::make(ctx))
         }),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(
+        rt: &ViewerRuntime,
+        state: &mut (Vec<u8>, u64, String, Vec<String>),
+        text: &[u8],
+    ) {
+        feed_sse_bytes(
+            rt,
+            &mut state.0,
+            &mut state.1,
+            &mut state.2,
+            &mut state.3,
+            text,
+        );
+    }
+
+    #[test]
+    fn sse_epoch_change_resets_cursor_and_recent_logs() {
+        let rt = ViewerRuntime::new();
+        let mut state: (Vec<u8>, u64, String, Vec<String>) =
+            (Vec::new(), 0, String::new(), Vec::new());
+
+        // 旧后端 epoch=1：快照（无 id）后收到 id=42 日志
+        feed(
+            &rt,
+            &mut state,
+            b"event: status\ndata: {\"kind\":\"status\",\"status\":{\"instance_id\":1,\"task_id\":\"a\"}}\n\n",
+        );
+        feed(
+            &rt,
+            &mut state,
+            b"id: 42\nevent: log\ndata: {\"kind\":\"log\",\"message\":\"old\"}\n\n",
+        );
+        assert_eq!(rt.sse_epoch.load(Ordering::Relaxed), 1);
+        assert_eq!(rt.sse_last_id.load(Ordering::Relaxed), 42);
+        assert_eq!(rt.sse_recent.lock().unwrap().len(), 1);
+
+        // 新后端 epoch=2：快照重置游标/缓存，新实例的 id=1 日志可被接受
+        feed(
+            &rt,
+            &mut state,
+            b"event: status\ndata: {\"kind\":\"status\",\"status\":{\"instance_id\":2,\"task_id\":\"\"}}\n\nid: 1\nevent: log\ndata: {\"kind\":\"log\",\"message\":\"new\"}\n\n",
+        );
+        assert_eq!(rt.sse_epoch.load(Ordering::Relaxed), 2);
+        assert_eq!(rt.sse_last_id.load(Ordering::Relaxed), 1);
+        let recent = rt.sse_recent.lock().unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(
+            recent.front().and_then(|v| v.get("message")).and_then(JsonValue::as_str),
+            Some("new")
+        );
+    }
 }

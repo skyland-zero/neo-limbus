@@ -10,6 +10,7 @@
 
 const std = @import("std");
 const api = @import("api.zig");
+const sse = @import("sse.zig");
 const engine_mod = @import("../engine/engine.zig");
 const notify_mod = @import("../notify/notify.zig");
 
@@ -490,7 +491,7 @@ pub fn run(
     defer {
         if (session.frames_enabled.swap(false, .monotonic)) engine.removeFrameConsumer();
     }
-    const start_seq = last_seq orelse engine.lastEventId();
+    const start_seq = sse.resolveCursor(last_seq, engine.oldestEventId(), engine.lastEventId());
     sendHello(&session, start_seq);
     sendSnapshot(&session, start_seq);
 
