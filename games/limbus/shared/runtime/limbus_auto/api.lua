@@ -773,7 +773,7 @@ function Auto.classify_battle_slots(centers, center_y, opts)
         take_screenshot = req.take_screenshot == true,
     })
     if type(v) ~= "table" then
-        return { ok = false, live_count = nil, slot_count = #xs, extra_count = 0, unknown_count = #xs, reason = "rpc_failed", slots = {} }
+        return { ok = false, live_count = nil, unique_alive = nil, slot_count = #xs, extra_count = 0, unknown_count = #xs, reason = "rpc_failed", slots = {} }
     end
     return v
 end

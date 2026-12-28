@@ -3089,15 +3089,29 @@ async function launchRealMirrorTask(): Promise<void> {
     pushToast("当前环境不支持发起后端请求", "error");
     return;
   }
-  const rot = orderedRotationTeams();
-  const fallback = rot[0] ?? teams().find((t) => t.purpose === "mirror") ?? teams()[0] ?? null;
+  const hardMirror = getTaskOpt("mirror_dungeon", "difficulty") === "hard";
+  const allTeams = teams();
+  let rot = orderedRotationTeams().filter((t) =>
+    hardMirror ? t.difficultyLimit !== "normal" : t.difficultyLimit !== "hard",
+  );
+  if (hardMirror) {
+    const fixedId = hardMirrorTeamId();
+    if (fixedId && fixedId !== "most_rested") {
+      const fixed = allTeams.find((t) => t.id === fixedId && t.purpose === "mirror" && t.difficultyLimit !== "normal");
+      if (fixed) rot = [fixed];
+    }
+  }
+  const compatibleMirror = allTeams.find(
+    (t) => t.purpose === "mirror" && (hardMirror ? t.difficultyLimit !== "normal" : t.difficultyLimit !== "hard"),
+  );
+  const fallback = rot[0] ?? compatibleMirror ?? allTeams.find((t) => t.purpose === "mirror") ?? allTeams[0] ?? null;
   const optOn = (key: string) => getTaskOpt("mirror_dungeon", key) === "on";
   const settings = appSettings();
   const payload = buildMirrorStartPayload({
     rotationTeams: rot,
     fallbackTeam: fallback,
     mirrorCount: Number(getTaskOpt("mirror_dungeon", "runs")) || 1,
-    hardMirror: getTaskOpt("mirror_dungeon", "difficulty") === "hard",
+    hardMirror,
     infiniteDungeons: optOn("infinite"),
     noWeeklyBonuses: optOn("noWeekly"),
     floor3Exit: optOn("floorThree"),

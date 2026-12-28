@@ -141,6 +141,12 @@ const SKILL_REPLACE_ITEMS = SKILL_REPLACEMENT_MODE_CHOICES.map((c) => ({
   value: c.value,
   title: c.label,
 }));
+const SKILL_REPLACE_TARGET_ITEMS = [
+  { value: "0", title: "第 1 顺位" },
+  { value: "1", title: "前 3 顺位" },
+  { value: "2", title: "前 7 顺位" },
+  { value: "3", title: "全部出战" },
+];
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"] as const;
 const EXP_SLOTS: readonly { key: "slash" | "pierce" | "blunt" | "all"; label: string }[] = [
   { key: "slash", label: "斩击（一/二）" },
@@ -1340,21 +1346,22 @@ function TeamDetailEditor(props: { wide: () => boolean }) {
                 <If when={draft()!.mirror.skillReplacement}>
                   <View class={`flex-row flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${ROW_DIVIDER_CLASS}`}>
                     <View class="flex-row items-center gap-2">
-                      <Text class="text-[12px] text-foreground">目标顺位</Text>
-                      <View class="w-[74px]">
-                        <CompactNumberInput
-                          accessibilityLabel="技能替换目标顺位"
-                          value={String(draft()!.mirror.skillReplacementSelect)}
-                          min={0}
-                          max={12}
-                          onChange={(v) =>
-                            updateDraft((c) => ({
-                              ...c,
-                              mirror: { ...c.mirror, skillReplacementSelect: Math.max(0, Number(v) || 0) },
-                            }))
-                          }
-                        />
-                      </View>
+                      <Text class="text-[12px] text-foreground">目标范围（按出战顺位）</Text>
+                      <SelectBox
+                        items={SKILL_REPLACE_TARGET_ITEMS}
+                        value={String(
+                          draft()!.mirror.skillReplacementSelect >= 3
+                            ? 3
+                            : Math.max(0, Math.floor(draft()!.mirror.skillReplacementSelect)),
+                        )}
+                        triggerClass="w-[120px]"
+                        onChange={(v) =>
+                          updateDraft((c) => ({
+                            ...c,
+                            mirror: { ...c.mirror, skillReplacementSelect: Math.max(0, Number(v) || 0) },
+                          }))
+                        }
+                      />
                     </View>
                     <View class="flex-row items-center gap-2">
                       <Text class="text-[12px] text-foreground">替换模式</Text>

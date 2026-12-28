@@ -146,7 +146,7 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     local ok_star_hi, err_star_hi = pcall(function() prep.enter_mir_with_star(mirror_req) end)
     check(ok_star_hi and entered_clicked, "enter_mir_with_star allows owned=116 even when avail preview=65: " .. tostring(err_star_hi))
 
-    -- starlight_auto_tier=true at owned=57 downgrades to zero: no observe, no defense, direct damage P, keeps use_starlight=true
+    -- starlight_auto_tier=true at owned=57 must abort pseudo-solo instead of running an unsafe 7-man fallback
     local m_auto = m_core.Mirror.new({
         team_number = 1,
         team_system = 4,
@@ -165,22 +165,14 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
         max_normal_refresh = 0,
         shop_allow_starlight_fuse = false,
     }, 1)
-    local auto_entered = false
     set_responder(function(op, a)
         if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
         if op == "find_element" then
             if a.target == "mirror/road_to_mir/dreaming_star/coins_assets.png" then return { found = true, x = 1700, y = 74 } end
             if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then return { found = true, x = 1700, y = 980 } end
-            if a.target == "mirror/road_to_mir/bleed_gift_assets.png" and auto_entered then return { found = true, x = 300, y = 300 } end
             return { found = false }
         end
-        if op == "click_element" then
-            if a.target == "mirror/road_to_mir/dreaming_star/dreaming_star_enter_assets.png" then
-                auto_entered = true
-                return { clicked = true }
-            end
-            return { clicked = false }
-        end
+        if op == "click_element" then return { clicked = false } end
         if op == "ocr_canvas" then
             if a.crop and a.crop[1] < 1300 then return { ok = true, txts = { "57" } } end
             return { ok = true, txts = { "65" } }
@@ -188,27 +180,18 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
         return { ok = true }
     end)
     local ok_auto_low, err_auto_low = pcall(function() prep.enter_mir_with_star(m_auto) end)
-    check(ok_auto_low and auto_entered, "auto_tier at owned=57 proceeds without aborting: " .. tostring(err_auto_low))
-    check(m_auto.observe_ego_gift == false and m_auto.require_spiderweb == false, "auto_tier at owned=57 disables observe and spiderweb gate")
-    check(m_auto.defense_for_solo == false and m_auto.defense_for_solo_state == nil and m_auto.use_damage_p == false, "auto_tier at owned=57 disables defense and defaults to winrate P")
-    check(m_auto.use_starlight == true and m_auto.opening_bonus[3] == 0, "auto_tier at owned=57 zeroes bonuses and keeps use_starlight=true")
-    check(m_auto.shop.ignore_shop[1] == 0 and m_auto.shop.ignore_shop[2] == 0 and m_auto.shop.ignore_shop[3] == 0 and m_auto.shop.ignore_shop[4] == 1 and m_auto.shop.ignore_shop[5] == 1, "auto_tier zero enables 1-3F shops")
-    check(m_auto.shop.do_not_buy == false and m_auto.shop.do_not_fuse == false and m_auto.shop.do_not_enhance == false and m_auto.shop.fuse_switch == true and m_auto.shop.allow_starlight_fuse == false and m_auto.shop.max_normal_refresh == 3, "auto_tier zero enables non-starlight shop actions")
-    check(m_auto:ensure_spiderweb_confirmed("fight") == true, "auto_tier downgraded run passes spiderweb gate")
-    check(m_auto.starlight_configured == true, "auto_tier marks starlight_configured to avoid duplicate OCR")
-    local ocr_reenter = 0
-    set_responder(function(op, a)
-        if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
-        if op == "find_element" then
-            if type(a.target) == "string" and a.target:find("coins_assets.png", 1, true) then return { found = true, x = 1400, y = 80 } end
-            if type(a.target) == "string" and a.target:find("bleed_gift_assets.png", 1, true) then return { found = true, x = 300, y = 300 } end
-            return { found = false }
-        end
-        if op == "ocr_canvas" then ocr_reenter = ocr_reenter + 1; return { ok = true, txts = { "57" } } end
-        return { ok = true }
-    end)
-    prep.enter_mir_with_star(m_auto)
-    check(ocr_reenter == 0, "enter_mir_with_star skips duplicate starlight OCR once configured")
+    check(not ok_auto_low and tostring(err_auto_low):find("星光不足", 1, true) ~= nil, "auto_tier at owned=57 aborts pseudo-solo instead of downgrading: " .. tostring(err_auto_low))
+    check(m_auto.observe_ego_gift == true and m_auto.require_spiderweb == true, "auto_tier abort keeps observe and spiderweb gate")
+    check(m_auto.defense_for_solo == true and m_auto.defense_for_solo_state ~= nil, "auto_tier abort keeps defense state")
+    check(m_auto.use_starlight == true and m_auto.opening_bonus[3] == 1, "auto_tier abort keeps configured bonuses")
+
+    -- non-observing team in rotation must reserve 70 starlight for the pseudo-solo team
+    local t_hold, b_hold, o_hold = prep.resolve_starlight_tier(85, false, { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 }, 70)
+    check(t_hold == "reserve_hold" and b_hold[1] == 0 and b_hold[2] == 0 and o_hold == false, "reserve_hold skips opening bonus at 85 with 70 reserve")
+    local t_keep, b_keep = prep.resolve_starlight_tier(100, false, { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 }, 70)
+    check(t_keep == "sustainable" and b_keep[1] == 1 and b_keep[2] == 1, "reserve 70 still permits 20-cost bonus at 100")
+    local t_boost, b_boost = prep.resolve_starlight_tier(130, false, { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 }, 70)
+    check(t_boost == "boosted" and b_boost[8] == 1, "reserve 70 permits boosted at 130 (60 cost leaves 70)")
 
     local reject_clicked = false
     set_responder(function(op, a)
@@ -672,6 +655,57 @@ local function test_mirror_trials(check, set_responder)
     end)
     reward_mod.acquire_ego_gift(fake_mirror, 1)
     check(#clicked_pts >= 1 and clicked_pts[1][1] == 1400, "acquire_ego_gift picks safe card #3 over Coin/Base Power trials")
+
+    -- 7) second system reward semantics: setting=1 + action[3]=1 from start floor, independent of fuse IV
+    do
+        local clicked_sec = {}
+        local fake_sec = {
+            system = "charge",
+            second_system = true,
+            second_system_select = 2,
+            second_system_setting = 1,
+            second_system_start_floor = 2,
+            second_system_action = { 0, 1, 1, 0 },
+            trial_strategy = "safe",
+            hard_mode = false,
+            floor = 2,
+            allow_coin_power_trial = false,
+            shop = { fuse_IV = false },
+        }
+        set_responder(function(op, a)
+            if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+            if op == "get_bbox" then return { found = true, bbox = { 1400, 900, 1700, 1000 } } end
+            if op == "find_element" then
+                if type(a.target) == "string" and a.target:find("acquire_ego_gift_card.png", 1, true) then
+                    return { found = true, items = { { 300, 400 }, { 850, 400 } } }
+                end
+                if type(a.target) == "string" and a.target:find("charge.png", 1, true) then
+                    return { found = false }
+                end
+                if type(a.target) == "string" and a.target:find("tremor.png", 1, true) then
+                    if a.my_crop and a.my_crop[1] > 400 then return { found = true, x = 850, y = 400 } end
+                    return { found = false }
+                end
+                return { found = false }
+            end
+            if op == "find_language_text" then return { found = false } end
+            if op == "find_text_element" then return { found = true, text = "0/1" } end
+            if op == "ocr_canvas" then return { ok = true, txts = { "体力上限 +20%" } } end
+            if op == "mouse_click" then clicked_sec[#clicked_sec + 1] = { a.x, a.y }; return { ok = true } end
+            return { ok = true }
+        end)
+        reward_mod.acquire_ego_gift(fake_sec, 1)
+        check(#clicked_sec >= 1 and clicked_sec[1][1] == 850, "second system reward prefers tremor card from start floor without fuse IV")
+        clicked_sec = {}
+        fake_sec.floor = 1
+        reward_mod.acquire_ego_gift(fake_sec, 1)
+        check(#clicked_sec >= 1 and clicked_sec[1][1] == 300, "second system reward ignores tremor card before start floor")
+        clicked_sec = {}
+        fake_sec.floor = 2
+        fake_sec.second_system_action = { 0, 1, 0, 0 }
+        reward_mod.acquire_ego_gift(fake_sec, 1)
+        check(#clicked_sec >= 1 and clicked_sec[1][1] == 300, "second system reward disabled when action[3]=0")
+    end
 
     set_responder(function() return { ok = true } end)
 end
@@ -1730,6 +1764,82 @@ local function run_tests()
         dyn3:reset_for_run()
         check(dyn3.team_page_cache_skip_logged == false and obs3:run_live_count() == nil, "reset_for_run clears team page cache skip")
 
+        -- Duplicate action slots of one survivor must count as a single living Sinner.
+        do
+            local base4 = battle_mod.DefenseForSoloState.new(5)
+            local obs4 = ps.BattleRosterObserver.new(7, true)
+            local dyn4 = ps.PseudoSoloDefenseState.new(base4, obs4)
+            local slot_multi = {
+                { live_count = 3, unique_alive = 2, slot_count = 3, extra_count = 0, unknown_count = 0, reason = "ok", slots = {} },
+                { live_count = 3, unique_alive = 2, slot_count = 3, extra_count = 0, unknown_count = 0, reason = "ok", slots = {} },
+            }
+            local slot_multi_idx = 0
+            rpc_responder = function(op, a)
+                if op == "classify_battle_slots" then
+                    slot_multi_idx = slot_multi_idx + 1
+                    return slot_multi[((slot_multi_idx - 1) % #slot_multi) + 1]
+                end
+                return { ok = true }
+            end
+            check(dyn4:should_defend(slot_geo) == true and dyn4.battle_live_count == 2, "duplicate slots: 2 unique alive -> still defend")
+            local slot_solo_dup = {
+                { live_count = 2, unique_alive = 1, slot_count = 3, extra_count = 1, unknown_count = 0, reason = "ok", slots = {} },
+                { live_count = 2, unique_alive = 1, slot_count = 3, extra_count = 1, unknown_count = 0, reason = "ok", slots = {} },
+            }
+            slot_multi_idx = 0
+            rpc_responder = function(op, a)
+                if op == "classify_battle_slots" then
+                    slot_multi_idx = slot_multi_idx + 1
+                    return slot_solo_dup[((slot_multi_idx - 1) % #slot_solo_dup) + 1]
+                end
+                return { ok = true }
+            end
+            check(dyn4:should_defend(slot_geo) == false and dyn4.battle_live_count == 1 and dyn4.stop_confirmed == true, "duplicate slots: 1 unique alive with empty extra -> stop defend")
+            check(obs4:run_live_count() == 1, "duplicate slots: solo locks run cache")
+        end
+
+        -- Lua fallback grouping works when Zig binary lacks unique_alive field.
+        do
+            local base6 = battle_mod.DefenseForSoloState.new(5)
+            local obs6 = ps.BattleRosterObserver.new(7, true)
+            local dyn6 = ps.PseudoSoloDefenseState.new(base6, obs6)
+            local same_slots = {
+                slots = {
+                    { kind = "alive", hp_org = 523, hp_hi = 200, sp_wh = 158, mean_sat = 0.55, luma_std = 60 },
+                    { kind = "alive", hp_org = 525, hp_hi = 198, sp_wh = 160, mean_sat = 0.54, luma_std = 61 },
+                    { kind = "empty_extra", hp_org = 0, hp_hi = 0, sp_wh = 0, mean_sat = 0.2, luma_std = 10 },
+                },
+            }
+            local resp6 = {
+                live_count = 2, slot_count = 3, extra_count = 1, unknown_count = 0, reason = "ok", slots = same_slots.slots,
+            }
+            rpc_responder = function(op, a)
+                if op == "classify_battle_slots" then return resp6 end
+                return { ok = true }
+            end
+            check(dyn6:should_defend(slot_geo) == false and dyn6.last_decision_source == "battle_slots(gear)", "fallback slot grouping treats duplicate action slots as solo")
+        end
+
+        -- Fallback defense cap when slot geometry is unavailable for too many turns.
+        do
+            local base5 = battle_mod.DefenseForSoloState.new(5)
+            local obs5 = ps.BattleRosterObserver.new(7, true)
+            local dyn5 = ps.PseudoSoloDefenseState.new(base5, obs5)
+            dyn5.max_defense_turns = 3
+            obs5:enable_run_cache()
+            obs5:_record_run_count(7, "team_page_ocr")
+            dyn5:begin_battle()
+            local defended_turns = 0
+            for _ = 1, 3 do
+                if dyn5:should_defend(nil) then
+                    dyn5:consume_turn()
+                    defended_turns = defended_turns + 1
+                end
+            end
+            check(defended_turns == 3, "fallback cap allows 3 defense turns, got=" .. tostring(defended_turns))
+            check(dyn5:should_defend(nil) == false and dyn5.last_decision_source == "fallback_cap", "fallback cap stops defending after limit")
+        end
+
         -- Slot summary formatting sanity
         local sum_txt = ps.format_slot_summary({
             live_count = 2, slot_count = 2, extra_count = 0, unknown_count = 0, reason = "ok",
@@ -1774,6 +1884,16 @@ local function run_tests()
         check(#r15_prot >= 1 and r15_prot[1].id == "mid_range_k_corp_ampule", "routes_data 15F protected gift")
         local rburn_rec = rd.get_active_fusion_recipes("burn_glimpse_route", 2)
         check(#rburn_rec >= 1, "routes_data burn_glimpse_route fusion recipe active")
+        do
+            local r4p = rd.get_floor_packs("haute_couture_charge_tremor_route", 2)
+            check(#r4p > 0 and r4p[1] == "chick", "routes_data charge-tremor F2 picks Hell's Chicken")
+            local r4p15 = rd.get_floor_packs("haute_couture_charge_tremor_route", 8)
+            local has_time = false
+            for _, p in ipairs(r4p15) do if p == "时间杀人" then has_time = true end end
+            check(has_time, "routes_data charge-tremor F8 includes Time-killing")
+            local r4gifts = rd.get_protected_gifts("haute_couture_charge_tremor_route", 8)
+            check(#r4gifts >= 1 and r4gifts[1].id == "downpour", "routes_data charge-tremor protects Downpour")
+        end
         local ov_zh_b, ov_en_b = stp._build_route_pack_overrides("burn_glimpse_route", 2)
         check(ov_zh_b ~= nil and (ov_zh_b["地狱鸡"] or 0) >= 2, "route pack overrides work for burn_glimpse_route F2")
         local ov_zh_r, ov_en_r = stp._build_route_pack_overrides("hos_ryoshu_solo_normal_route", 1)
@@ -2124,6 +2244,14 @@ local function run_tests()
                         only_system_fuse = true,
                         skill_replacement = true,
                         skill_replacement_mode = 3,
+                        second_system = true,
+                        second_system_select = 2,
+                        second_system_setting = 1,
+                        second_system_start_floor = 2,
+                        second_system_action = { 0, 1, 1, 0 },
+                        reward_cards = true,
+                        reward_cards_select = 3,
+                        difficulty_limit = "all",
                         team_code = "CODE_B",
                     },
                 },
@@ -2138,6 +2266,13 @@ local function run_tests()
             check(cfg.teams["1"].team_code == "CODE_A" and cfg.teams["2"].team_code == "CODE_B", "rotation team codes isolated")
             check(cfg.teams["1"].ignore_shop[1] == 1 and cfg.teams["2"].ignore_shop[1] == 0, "rotation shop flags isolated")
             check(cfg.teams["2"].shop_strategy == 2 and cfg.teams["2"].skill_replacement == true, "rotation slot2 shop/skill settings")
+            check(cfg.teams["2"].second_system == true and cfg.teams["2"].second_system_select == 2 and cfg.teams["2"].second_system_setting == 1, "rotation slot2 second system fields applied")
+            check(cfg.teams["2"].second_system_action[2] == 1 and cfg.teams["2"].second_system_action[3] == 1, "rotation slot2 second system actions applied")
+            check(cfg.teams["2"].reward_cards == true and cfg.teams["2"].reward_cards_select == 3, "rotation slot2 reward cards applied")
+            check(cfg.teams["1"].starlight_reserve_floor == 70 and cfg.teams["2"].starlight_reserve_floor == 70, "rotation with observing team reserves 70 starlight for all teams")
+            local m_core_rot = require("shared.mirror.core")
+            local mir_rot = m_core_rot.Mirror.new(cfg.teams["2"], 2)
+            check(mir_rot.second_system_start_floor == 2 and mir_rot.second_system_action[3] == 1, "Mirror.new carries second system start floor and action flags")
             cfg.rotate_team_queue()
             check(cfg.teams_active_queue[1] == 2 and cfg.teams_active_queue[2] == 1, "rotation queue advances 1->2")
             cfg.rotate_team_queue()
@@ -2150,6 +2285,67 @@ local function run_tests()
         cfg.teams_order = saved_ord
         cfg.teams_be_select_num = saved_num
         if not ok_rot then error(err_rot, 0) end
+    end
+
+    -- rotation difficulty filtering + skill replacement target order
+    do
+        local team_config = require("shared.mirror.team_config")
+        local saved_teams = cfg.teams
+        local saved_q = cfg.teams_active_queue
+        local saved_sel = cfg.teams_be_select
+        local saved_ord = cfg.teams_order
+        local saved_num = cfg.teams_be_select_num
+        local saved_hard = cfg.hard_mirror
+        local ok_f, err_f = pcall(function()
+            team_config.apply_mirror_opts(cfg, nil, {
+                hard_mirror = true,
+                rotation_teams = {
+                    {
+                        team_number = 1,
+                        team_system = 4,
+                        strategy_id = "ryoshu_pseudo_solo",
+                        defense_for_solo = true,
+                        observe_ego_gift = true,
+                        use_starlight = true,
+                        difficulty_limit = "normal",
+                        team_code = "NORMAL_ONLY",
+                    },
+                    {
+                        team_number = 1,
+                        team_system = 6,
+                        strategy_id = "standard_winrate",
+                        defense_for_solo = false,
+                        observe_ego_gift = false,
+                        use_starlight = true,
+                        difficulty_limit = "all",
+                        team_code = "ALL_TEAM",
+                    },
+                },
+            })
+            check(#cfg.teams_active_queue == 1 and cfg.teams_active_queue[1] == 2, "hard mode filters out normal-only rotation team")
+            check(cfg.teams["2"] ~= nil and cfg.teams["2"].team_code == "ALL_TEAM", "hard mode keeps compatible rotation team")
+            check(cfg.teams["2"].starlight_reserve_floor == nil, "no reserve when observing team was filtered out")
+        end)
+        cfg.teams = saved_teams
+        cfg.teams_active_queue = saved_q
+        cfg.teams_be_select = saved_sel
+        cfg.teams_order = saved_ord
+        cfg.teams_be_select_num = saved_num
+        cfg.hard_mirror = saved_hard
+        if not ok_f then error(err_f, 0) end
+
+        local shop_core = require("shared.mirror.in_shop.core")
+        require("shared.mirror.in_shop.skill")
+        local sinner_order = { 4, 0, 1, 2, 0, 3, 0, 6, 5, 0, 0, 0 } -- order: Don(3), Ryoshu(4), HongLu(6), YiSang(1), Rodion(9), Ishmael(8)
+        local sh0 = shop_core.Shop.new({ team_system = 6, sinner_order = sinner_order, skill_replacement_select = 0 })
+        local sh1 = shop_core.Shop.new({ team_system = 6, sinner_order = sinner_order, skill_replacement_select = 1 })
+        local sh2 = shop_core.Shop.new({ team_system = 6, sinner_order = sinner_order, skill_replacement_select = 2 })
+        local t0 = sh0:_target_sinner_ids()
+        local t1 = sh1:_target_sinner_ids()
+        local t2 = sh2:_target_sinner_ids()
+        check(#t0 == 1 and t0[1] == 3, "skill select 0 targets first deployed Don, not sinner id 1")
+        check(#t1 == 3 and t1[1] == 3 and t1[2] == 4 and t1[3] == 6, "skill select 1 targets first 3 deployed")
+        check(#t2 == 6 and t2[4] == 1 and t2[5] == 9, "skill select 2 targets first 7 deployed (6 present)")
     end
 
     -- Run #41 log fixes: road not_on_map skip/retry & shop skill compact OCR fallback

@@ -10,7 +10,7 @@ local core = require("shared.mirror.in_shop.core")
 local Shop = core.Shop
 local RestartGame = core.RestartGame
 
-local function sinner_nums_for(select)
+local function selection_limit_for(select)
     if select == 0 then
         return 1
     elseif select == 1 then
@@ -20,6 +20,28 @@ local function sinner_nums_for(select)
     end
     return 12
 end
+
+function Shop:_target_sinner_ids()
+    local ordered = {}
+    local team = type(self.sinner_team) == "table" and self.sinner_team or {}
+    for sinner_id = 1, 12 do
+        local order = tonumber(team[sinner_id]) or 0
+        if order > 0 then
+            ordered[#ordered + 1] = { id = sinner_id, order = order }
+        end
+    end
+    table.sort(ordered, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.id < b.id
+    end)
+    local limit = selection_limit_for(tonumber(self.skill_replacement_select) or 0)
+    local out = {}
+    for i = 1, math.min(limit, #ordered) do
+        out[#out + 1] = ordered[i].id
+    end
+    return out
+end
+Shop._selection_limit_for = selection_limit_for
 
 local function parse_skill_plan(plan)
     if type(plan) == "string" and plan ~= "" then
@@ -131,15 +153,11 @@ function Shop:id_skill_replacement(image_path)
             module_position[1] + 150 * my_scale,
             module_position[2] + 100 * my_scale,
         }
-        local sinner_nums = sinner_nums_for(self.skill_replacement_select)
         local sinner_en = {}
         local sinner_zh = {}
-        for sinner_id = 1, sinner_nums do
-            if core.in_list(self.sinner_team, sinner_id) then
-                local idx = core.list_index_of(self.sinner_team, sinner_id)
-                sinner_en[#sinner_en + 1] = K.all_sinners_name[idx]
-                sinner_zh[#sinner_zh + 1] = K.all_sinners_name_zh[idx]
-            end
+        for _, sinner_id in ipairs(self:_target_sinner_ids()) do
+            sinner_en[#sinner_en + 1] = K.all_sinners_name[sinner_id]
+            sinner_zh[#sinner_zh + 1] = K.all_sinners_name_zh[sinner_id]
         end
         local hit = Auto.find_language_text(sinner_zh, sinner_en, bbox)
         local raw_text = ""
@@ -196,13 +214,7 @@ function Shop:selected_id_skill_replacement(image_path)
         sinner_x[i] = base_x[i] * my_scale
     end  -- 人格图像位置硬编码
     local sinner_y = 1299 * my_scale
-    local sinner_nums = sinner_nums_for(self.skill_replacement_select)
-    local sinner_indices = {}
-    for sinner_id = 1, sinner_nums do
-        if core.in_list(self.sinner_team, sinner_id) then
-            sinner_indices[#sinner_indices + 1] = sinner_id
-        end
-    end
+    local sinner_indices = self:_target_sinner_ids()
     for _, sinner_id in ipairs(sinner_indices) do
         if Auto.find_element("mirror/shop/ID_skill_replace_0_purchased_assets.png") then
             return

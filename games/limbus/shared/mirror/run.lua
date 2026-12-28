@@ -281,7 +281,7 @@ local function run(self)
             return "continue"
         end
 
-        if battle:reached_defeat_limit(self.defense_for_solo_state) then
+        if battle:reached_defeat_limit(self.defense_for_solo_state, self.defeat_limit) then
             battle.fail_times = 0
             self:re_start()
             preparing = true

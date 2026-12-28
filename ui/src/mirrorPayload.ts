@@ -21,10 +21,17 @@ export const MIRROR_SHOP_STRATEGY_INDEX: Record<string, number> = {
   aggressive_fuse: 2,
 };
 
+export const MIRROR_REWARD_CARD_INDEX: Record<string, number> = {
+  system_first: 3,
+  cost_first: 2,
+  tier_first: 1,
+};
+
 export interface MirrorTeamStartPayload {
   queue_slot?: number;
   team_number: number;
   team_system: number;
+  difficulty_limit: "all" | "normal" | "hard";
   strategy_id: string;
   route_id: string;
   defense_for_solo: boolean;
@@ -59,6 +66,13 @@ export interface MirrorTeamStartPayload {
   max_keyword_refresh: number;
   max_normal_refresh: number;
   discard_systems: string[];
+  second_system: boolean;
+  second_system_select: number;
+  second_system_setting: number;
+  second_system_start_floor: number;
+  second_system_action: number[];
+  reward_cards: boolean;
+  reward_cards_select: number;
   skill_replacement: boolean;
   skill_replacement_select: number;
   skill_replacement_mode: number;
@@ -124,11 +138,19 @@ export function teamRecordToMirrorPayload(
   const observeGifts = m.observeGifts.filter((g) => g.trim().length > 0);
   const useStarlight = Boolean(m.useStarlight);
   const shopStrategy = MIRROR_SHOP_STRATEGY_INDEX[m.shopStrategy] ?? 1;
+  const rewardCardSelect = MIRROR_REWARD_CARD_INDEX[m.rewardCardPriority] ?? 3;
+  const secondSystemAction = [
+    m.secondSystemFuseIV ? 1 : 0,
+    m.secondSystemBuy ? 1 : 0,
+    m.secondSystemReward ? 1 : 0,
+    m.secondSystemUpgrade ? 1 : 0,
+  ];
 
   return {
     ...(options?.queueSlot !== undefined ? { queue_slot: Math.max(1, Math.floor(options.queueSlot)) } : {}),
     team_number: shareSlot ? 1 : Math.max(1, Math.floor(team.number || 1)),
     team_system: MIRROR_SYSTEM_INDEX[team.system] ?? 4,
+    difficulty_limit: team.difficultyLimit === "normal" || team.difficultyLimit === "hard" ? team.difficultyLimit : "all",
     strategy_id: strategyId,
     route_id: m.routeId || "",
     defense_for_solo: defenseForSolo,
@@ -163,6 +185,13 @@ export function teamRecordToMirrorPayload(
     max_keyword_refresh: Math.max(0, Math.floor(m.maxKeywordRefresh ?? 0)),
     max_normal_refresh: Math.max(0, Math.floor(m.maxNormalRefresh ?? 0)),
     discard_systems: discardSystems,
+    second_system: Boolean(m.secondSystemEnabled),
+    second_system_select: MIRROR_SYSTEM_INDEX[m.secondSystem] ?? 0,
+    second_system_setting: 1,
+    second_system_start_floor: Math.max(1, Math.min(15, Math.floor(m.secondSystemStartFloor ?? 2))),
+    second_system_action: secondSystemAction,
+    reward_cards: true,
+    reward_cards_select: rewardCardSelect,
     skill_replacement: Boolean(m.skillReplacement),
     skill_replacement_select: Math.max(0, Math.floor(m.skillReplacementSelect ?? 0)),
     skill_replacement_mode: Math.max(0, Math.min(4, Math.floor(m.skillReplacementMode ?? 0))),

@@ -216,9 +216,10 @@ local function format_slot_summary(res)
         end
     end
     return string.format(
-        "slots=[%s] live=%s/%s extra=%s unk=%s reason=%s",
+        "slots=[%s] live=%s uniq=%s/%s extra=%s unk=%s reason=%s",
         table.concat(parts, " "),
         tostring(res.live_count),
+        tostring(res.unique_alive or res.live_count),
         tostring(res.slot_count or #parts),
         tostring(res.extra_count or 0),
         tostring(res.unknown_count or 0),
@@ -411,6 +412,37 @@ function BattleRosterObserver:read_team_page_live_count()
     return nil
 end
 
+local function count_near(a, b)
+    local x, y = tonumber(a) or 0, tonumber(b) or 0
+    local tol = math.max(24, math.max(x, y) / 8)
+    return math.abs(x - y) <= tol
+end
+
+local function unique_alive_from_slots(res)
+    if type(res) ~= "table" or type(res.slots) ~= "table" then return nil end
+    local reps = {}
+    for _, sl in ipairs(res.slots) do
+        if sl.kind == "alive" then
+            local dup = false
+            for _, rep in ipairs(reps) do
+                local sat_a, sat_b = tonumber(rep.mean_sat) or 0, tonumber(sl.mean_sat) or 0
+                local lum_a, lum_b = tonumber(rep.luma_std) or 0, tonumber(sl.luma_std) or 0
+                if count_near(rep.hp_org, sl.hp_org)
+                    and count_near(rep.hp_hi, sl.hp_hi)
+                    and count_near(rep.sp_wh, sl.sp_wh)
+                    and math.abs(sat_a - sat_b) <= 0.08
+                    and math.abs(lum_a - lum_b) <= 12
+                then
+                    dup = true
+                    break
+                end
+            end
+            if not dup then reps[#reps + 1] = sl end
+        end
+    end
+    return #reps > 0 and #reps or nil
+end
+
 function BattleRosterObserver:read_battle_slots(slot_geo)
     if type(slot_geo) ~= "table" or type(slot_geo.centers) ~= "table" or #slot_geo.centers == 0 then
         return nil, nil
@@ -460,12 +492,19 @@ function BattleRosterObserver:read_battle_slots(slot_geo)
     end
 
     local live_count = math.floor(tonumber(locked_res.live_count) or 0)
+    if type(locked_res.unique_alive) ~= "number" then
+        locked_res.unique_alive = unique_alive_from_slots(locked_res) or live_count
+    end
+    local unique_live = math.floor(tonumber(locked_res.unique_alive) or live_count)
     local extra_count = math.floor(tonumber(locked_res.extra_count) or 0)
     local slot_count = math.floor(tonumber(locked_res.slot_count) or 0)
-    log.info(string.format("伪单通槽位识别锁定(%s): %s", tostring(slot_geo.source or "?"), summary))
+    log.info(string.format(
+        "伪单通槽位识别锁定(%s): %s",
+        tostring(slot_geo.source or "?"), summary
+    ))
 
     -- Monotonic lock once solo is definitively confirmed (at least one dark empty extra slot).
-    if self.no_revive and live_count == 1 and slot_count >= 2 and extra_count >= 1 then
+    if self.no_revive and unique_live == 1 and slot_count >= 2 and extra_count >= 1 then
         self:_record_run_count(1, "battle_slots_solo")
     end
     return live_count, locked_res
@@ -577,11 +616,15 @@ PseudoSoloDefenseState.__index = PseudoSoloDefenseState
 
 function PseudoSoloDefenseState.new(base_state, observer)
     local fallback = math.max(0, math.floor(tonumber(base_state.remaining_turns) or 0))
+    local selected = observer and tonumber(observer.selected_count) or 0
+    local max_defense_turns = math.max(fallback, math.max(1, selected))
     return setmetatable({
         base_state = base_state,
         remaining_turns = fallback,
         observer = observer,
         fallback_turn_limit = fallback,
+        max_defense_turns = max_defense_turns,
+        defense_turns_used = 0,
         stop_confirmed = false,
         battle_observed = false,
         battle_observation = OBS_UNKNOWN,
@@ -614,6 +657,7 @@ function PseudoSoloDefenseState:consume_turn()
     if self:get_remaining_turns() > 0 then
         self.base_state:consume_turn()
     end
+    self.defense_turns_used = (tonumber(self.defense_turns_used) or 0) + 1
     self.remaining_turns = self.base_state.remaining_turns
 end
 
@@ -656,6 +700,7 @@ function PseudoSoloDefenseState:begin_battle()
     self.battle_live_count = nil
     self.observation_attempts = 0
     self.last_observation_at = 0
+    self.defense_turns_used = 0
     self.stop_confirmed = false
     self.base_state.remaining_turns = 0
     self.remaining_turns = 0
@@ -695,7 +740,8 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
     if slot_geo ~= nil and self.observer ~= nil and type(self.observer.read_battle_slots) == "function" then
         local slot_live, slot_res = self.observer:read_battle_slots(slot_geo)
         if slot_live ~= nil then
-            if slot_live <= 1 then
+            local slot_unique = math.floor(tonumber(slot_res and slot_res.unique_alive) or slot_live)
+            if slot_unique <= 1 then
                 local slot_cnt = type(slot_res) == "table" and (tonumber(slot_res.slot_count) or 0) or 0
                 local extra_cnt = type(slot_res) == "table" and (tonumber(slot_res.extra_count) or 0) or 0
                 if self.observer.selected_count <= 1 or (slot_cnt >= 2 and extra_cnt >= 1) then
@@ -707,26 +753,32 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
                     self.remaining_turns = 0
                     self.stop_confirmed = true
                     self.last_decision_source = "battle_slots(" .. tostring(slot_geo.source or "?") .. ")"
-                    log.info("伪单通槽位确认仅剩1名存活人格，本回合立即停守备改P+Enter")
+                    log.info(string.format(
+                        "伪单通槽位确认仅剩1名存活人格(slots=%d uniq=%d extra=%d)，本回合立即停守备改P+Enter",
+                        slot_live, slot_unique, extra_cnt
+                    ))
                     return false
                 end
             else
-                if authoritative and cached ~= nil and slot_live > cached then
+                if authoritative and cached ~= nil and slot_unique > cached then
                     log.warn(string.format(
-                        "伪单通槽位人数大于整局不复活缓存，忽略异常读数: slot_live=%d cached=%d",
-                        slot_live, cached
+                        "伪单通槽位人数大于整局不复活缓存，忽略异常读数: slot_unique=%d slots=%d cached=%d",
+                        slot_unique, slot_live, cached
                     ))
                     local h = tonumber(cfg.set_win_size) or 1080
                     self.observer:save_debug_crop("battle_slots_jump", { 0, math.floor(h * 0.80), math.floor(h * 16 / 9), h })
                     self:_apply_run_live_count(cached)
                     self.last_decision_source = "run_cache_guard"
+                    if (tonumber(self.defense_turns_used) or 0) >= (tonumber(self.max_defense_turns) or 0) then
+                        return false
+                    end
                     return self.battle_observation == OBS_MULTIPLE and self:get_remaining_turns() > 0
                 end
                 self.battle_observed = true
                 self.battle_observation = OBS_MULTIPLE
-                self.battle_live_count = slot_live
-                self.last_live_count = slot_live
-                self.base_state.remaining_turns = defense_turns_for_live_count(slot_live)
+                self.battle_live_count = slot_unique
+                self.last_live_count = slot_unique
+                self.base_state.remaining_turns = defense_turns_for_live_count(slot_unique)
                 self.remaining_turns = self.base_state.remaining_turns
                 self.stop_confirmed = false
                 self.last_decision_source = "battle_slots(" .. tostring(slot_geo.source or "?") .. ")"
@@ -736,11 +788,29 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
     end
 
     -- 3. Fallback: cached team-page count / static countdown / legacy HSV badge observer.
+    local used = tonumber(self.defense_turns_used) or 0
+    local cap = tonumber(self.max_defense_turns) or 0
+    local function cap_reached()
+        if cap > 0 and used >= cap then
+            log.warn(string.format(
+                "伪单通槽位识别连续不可用，累计守备已达上限 %d 回合，改为P+Enter推进",
+                cap
+            ))
+            self.stop_confirmed = true
+            self.battle_live_count = nil
+            self.last_decision_source = "fallback_cap"
+            return true
+        end
+        return false
+    end
     if cached ~= nil then
         if not self.battle_observed or self.battle_live_count ~= cached then
             self:_apply_run_live_count(cached)
         end
         self.last_decision_source = "run_cache"
+        if self.battle_observation == OBS_MULTIPLE and self:get_remaining_turns() > 0 and cap_reached() then
+            return false
+        end
     elseif authoritative then
         if not self.battle_observed then
             if self.battle_observation == OBS_UNKNOWN then
@@ -750,6 +820,9 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
             end
         end
         self.last_decision_source = "fallback_budget"
+        if self.battle_observation == OBS_MULTIPLE and self:get_remaining_turns() > 0 and cap_reached() then
+            return false
+        end
     else
         local first_attempt = not self.battle_observed
         local retry_due = self.battle_observed
@@ -783,6 +856,9 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
             self.remaining_turns = self.base_state.remaining_turns
         end
         self.last_decision_source = "legacy_hsv"
+        if self.battle_observation == OBS_MULTIPLE and self:get_remaining_turns() > 0 and cap_reached() then
+            return false
+        end
     end
 
     return self.battle_observation == OBS_MULTIPLE and self:get_remaining_turns() > 0
@@ -874,6 +950,7 @@ function PseudoSoloDefenseState:reset_for_run()
     self.battle_live_count = nil
     self.observation_attempts = 0
     self.last_observation_at = 0
+    self.defense_turns_used = 0
     self.last_team_page_floor = nil
     self.last_team_page_count = nil
     self.last_live_count = nil

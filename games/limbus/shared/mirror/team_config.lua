@@ -223,27 +223,45 @@ function M.apply_mirror_opts(cfg_tbl, auto_tbl, opts)
         local next_teams = {}
         local queue = {}
         local used_slots = {}
+        local want_hard = to_bool(cfg_tbl.hard_mirror)
         for i, entry in ipairs(opts.rotation_teams) do
             if type(entry) == "table" then
-                local slot = tonumber(entry.queue_slot)
-                if slot and slot >= 1 then
-                    slot = math.floor(slot)
-                else
-                    slot = i
+                local diff = tostring(entry.difficulty_limit or "")
+                local eligible = not ((want_hard and diff == "normal") or ((not want_hard) and diff == "hard"))
+                if eligible then
+                    local slot = tonumber(entry.queue_slot)
+                    if slot and slot >= 1 then
+                        slot = math.floor(slot)
+                    else
+                        slot = i
+                    end
+                    while used_slots[slot] do
+                        slot = slot + 1
+                    end
+                    used_slots[slot] = true
+                    local t = util.deep_copy(base_team)
+                    t.fixed_team_use = false
+                    t.team_number = 1
+                    apply_team_opts(t, entry, 1)
+                    next_teams[tostring(slot)] = t
+                    queue[#queue + 1] = slot
                 end
-                while used_slots[slot] do
-                    slot = slot + 1
-                end
-                used_slots[slot] = true
-                local t = util.deep_copy(base_team)
-                t.fixed_team_use = false
-                t.team_number = 1
-                apply_team_opts(t, entry, 1)
-                next_teams[tostring(slot)] = t
-                queue[#queue + 1] = slot
             end
         end
         if #queue > 0 then
+            local needs_observe_reserve = false
+            for _, slot in ipairs(queue) do
+                local t = next_teams[tostring(slot)]
+                if to_bool(t.use_starlight) and to_bool(t.observe_ego_gift) then
+                    needs_observe_reserve = true
+                    break
+                end
+            end
+            if needs_observe_reserve then
+                for _, slot in ipairs(queue) do
+                    next_teams[tostring(slot)].starlight_reserve_floor = 70
+                end
+            end
             rawset(cfg_tbl, "teams", next_teams)
             rawset(cfg_tbl, "teams_active_queue", queue)
             if type(cfg_tbl.normalize_and_sync_team_state) == "function" then

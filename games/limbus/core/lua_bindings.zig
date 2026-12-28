@@ -1303,6 +1303,12 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         } else {
             try out.writeAll("null");
         }
+        try out.writeAll(",\"unique_alive\":");
+        if (r.unique_alive) |uc| {
+            try out.print("{d}", .{uc});
+        } else {
+            try out.writeAll("null");
+        }
         try out.print(",\"slot_count\":{d},\"extra_count\":{d},\"unknown_count\":{d},\"reason\":\"{s}\",\"width\":{d},\"height\":{d},\"slots\":[", .{
             r.slot_count,
             r.extra_count,

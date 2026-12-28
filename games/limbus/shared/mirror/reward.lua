@@ -8,6 +8,7 @@ local cfg_mod = require("shared.runtime.limbus_cfg")
 local cfg = cfg_mod.cfg
 local K = require("shared.mirror.mirror_const")
 local core = require("shared.mirror.core")
+local is_enabled = core.is_enabled
 local trials = require("shared.mirror.trials")
 local retry_mod = require("shared.system.retry")
 
@@ -118,10 +119,13 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
                 { my_crop = bbox, threshold = 0.85 }
             ) ~= nil
             local sec_match = false
-            if (not sys_match) and self.second_system
+            local sec_action = type(self.second_system_action) == "table" and self.second_system_action or {}
+            local sec_reward_enabled = is_enabled(sec_action[3])
+            local sec_floor_ok = (tonumber(self.floor) or 1) >= (tonumber(self.second_system_start_floor) or 0)
+            if (not sys_match) and self.second_system and sec_reward_enabled and sec_floor_ok
                 and (
-                    self.second_system_setting == 0
-                    or (self.second_system_setting == 1 and self.shop and self.shop.fuse_IV)
+                    self.second_system_setting == 1
+                    or (self.second_system_setting == 0 and self.shop and self.shop.fuse_IV)
                 )
             then
                 local second_name = K.all_systems[self.second_system_select + 1]

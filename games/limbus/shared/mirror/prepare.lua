@@ -39,7 +39,21 @@ local function resolve_owned_starlight(owned, avail, observe_enabled)
     return nil
 end
 
-local function resolve_starlight_tier(available, observe_enabled, base_bonus)
+local STARLIGHT_BASE_COSTS = { 10, 10, 20, 20, 30, 30, 40, 40, 50, 60 }
+
+local function bonus_cost(bonus, max_index)
+    local cost = 0
+    if type(bonus) ~= "table" then return 0 end
+    local n = max_index or 10
+    for i = 1, math.min(n, #bonus) do
+        if (tonumber(bonus[i]) or 0) >= 1 then
+            cost = cost + (STARLIGHT_BASE_COSTS[i] or 0)
+        end
+    end
+    return cost
+end
+
+local function resolve_starlight_tier(available, observe_enabled, base_bonus, reserve_floor)
     local avail = tonumber(available)
     if avail == nil or avail < 0 then
         return "unknown", base_bonus, observe_enabled, false
@@ -58,10 +72,23 @@ local function resolve_starlight_tier(available, observe_enabled, base_bonus)
     end
     local bonus = {}
     for i = 1, 10 do bonus[i] = (type(base_bonus) == "table" and tonumber(base_bonus[i])) or 0 end
-    local boosted_threshold = observe_enabled and 200 or 130
+    local boosted = {}
+    for i = 1, 10 do boosted[i] = bonus[i] end
+    if boosted[8] == 0 then boosted[8] = 1 end
+    local reserve = math.max(0, tonumber(reserve_floor) or 0)
+    if not observe_enabled then
+        local boosted_threshold = 130
+        if avail >= boosted_threshold and (avail - bonus_cost(boosted, 10)) >= reserve then
+            return "boosted", boosted, observe_enabled, false
+        end
+        if (avail - bonus_cost(bonus, 3)) >= reserve then
+            return "sustainable", bonus, observe_enabled, false
+        end
+        return "reserve_hold", zero_bonus, observe_enabled, false
+    end
+    local boosted_threshold = 200
     if avail >= boosted_threshold then
-        if bonus[8] == 0 then bonus[8] = 1 end
-        return "boosted", bonus, observe_enabled, false
+        return "boosted", boosted, observe_enabled, false
     end
     return "sustainable", bonus, observe_enabled, false
 end
@@ -156,13 +183,25 @@ local function enter_mir_with_star(self)
                 save_full_debug("starlight_owned_ocr_miss")
             end
             local tier, next_bonus, next_obs, downgrade_solo = resolve_starlight_tier(
-                avail, observe_enabled, self.opening_bonus
+                avail, observe_enabled, self.opening_bonus, self.starlight_reserve_floor
             )
             if tier ~= "unknown" then
+                if tier == "zero" and (downgrade_solo or self.defense_for_solo) then
+                    save_full_debug("starlight_insufficient_solo")
+                    error(core.cannotOperateGameError(string.format(
+                        "星光不足(%s < 70)，无法观测蜘蛛巢并保留伪单通，已中止任务（请先补充星光）",
+                        tostring(avail)
+                    )), 0)
+                end
                 self.opening_bonus = next_bonus
                 self.observe_ego_gift = next_obs
                 self.starlight_configured = true
-                if tier == "zero" then
+                if tier == "reserve_hold" then
+                    log.info(string.format(
+                        "[starlight_auto_tier] 星光=%s，为轮换队保留至少%d星光：本轮不点开局恩惠",
+                        tostring(avail), tonumber(self.starlight_reserve_floor) or 0
+                    ))
+                elseif tier == "zero" then
                     self.observe_ego_gift_selected = {}
                     self.require_spiderweb = false
                     self.use_starlight = true

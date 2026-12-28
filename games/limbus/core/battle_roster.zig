@@ -435,10 +435,15 @@ pub const SlotDiag = struct {
     sp_wh: u32 = 0,
     mean_sat: f32 = 0,
     luma_std: f32 = 0,
+    avatar_sig: [16]u8 = @splat(0),
+    sig_valid: bool = false,
 };
 
 pub const SlotResult = struct {
+    /// Number of living action slots (a sinner with extra slots appears multiple times).
     live_count: ?u8 = null,
+    /// Number of unique living sinners after merging duplicate action slots.
+    unique_alive: ?u8 = null,
     slot_count: u8 = 0,
     extra_count: u8 = 0,
     unknown_count: u8 = 0,
@@ -447,6 +452,26 @@ pub const SlotResult = struct {
     height: i32 = 0,
     slots: [max_badges]SlotDiag = @splat(.{}),
 };
+
+fn countDiff(a: u32, b: u32) u32 {
+    return if (a > b) a - b else b - a;
+}
+
+fn countsNear(a: u32, b: u32) bool {
+    const mx = @max(a, b);
+    const tol = @max(@as(u32, 24), mx / 8);
+    return countDiff(a, b) <= tol;
+}
+
+fn sameSinnerSlot(a: SlotDiag, b: SlotDiag) bool {
+    if (!a.sig_valid or !b.sig_valid) return false;
+    if (!countsNear(a.hp_org, b.hp_org) or !countsNear(a.hp_hi, b.hp_hi) or !countsNear(a.sp_wh, b.sp_wh)) return false;
+    var total_diff: u32 = 0;
+    for (a.avatar_sig, b.avatar_sig) |pa, pb| {
+        total_diff += @as(u32, @intCast(if (pa > pb) pa - pb else pb - pa));
+    }
+    return total_diff <= 16 * 14;
+}
 
 /// Anchor-relative per-slot classifier (sanity-color independent).
 /// Classifies each bottom command-row hexagon at `centers[i]` (`cy = center_y`, or `0.922 * h` if <= 0)
@@ -548,9 +573,14 @@ pub fn classifySlots(bgra: []const u8, w: i32, h: i32, centers: []const f32, cen
         var sum_sat: f64 = 0;
         var sum_l: f64 = 0;
         var sum_l2: f64 = 0;
+        var grid_sum: [16]f64 = @splat(0);
+        var grid_cnt: [16]u32 = @splat(0);
+        const pw: usize = @intCast(@max(1, px2 - px1));
+        const ph: usize = @intCast(@max(1, py2 - py1));
         y = py1;
         while (y < py2) : (y += 1) {
             const row = bgra[@as(usize, @intCast(y)) * fw * 4 ..];
+            const gy: usize = @min(3, @as(usize, @intCast(y - py1)) * 4 / ph);
             var x = px1;
             while (x < px2) : (x += 1) {
                 const o = @as(usize, @intCast(x)) * 4;
@@ -564,6 +594,9 @@ pub fn classifySlots(bgra: []const u8, w: i32, h: i32, centers: []const f32, cen
                 sum_l += luma;
                 sum_l2 += luma * luma;
                 p_cnt += 1;
+                const gx: usize = @min(3, @as(usize, @intCast(x - px1)) * 4 / pw);
+                grid_sum[gy * 4 + gx] += luma;
+                grid_cnt[gy * 4 + gx] += 1;
             }
         }
         if (p_cnt > 0) {
@@ -571,6 +604,14 @@ pub fn classifySlots(bgra: []const u8, w: i32, h: i32, centers: []const f32, cen
             const ml = sum_l / n;
             diag.mean_sat = @floatCast(sum_sat / n);
             diag.luma_std = @floatCast(@sqrt(@max(0.0, (sum_l2 / n) - ml * ml)));
+            for (0..16) |k| {
+                if (grid_cnt[k] > 0) {
+                    const avg = grid_sum[k] / @as(f64, @floatFromInt(grid_cnt[k]));
+                    diag.avatar_sig[k] = @intFromFloat(std.math.clamp(@round(avg), 0.0, 255.0));
+                }
+            }
+            // Uniform frames (e.g. synthetic tests / fade overlays) must not merge different sinners.
+            diag.sig_valid = diag.luma_std >= 10.0;
         }
 
         const alive_hp_strong = (diag.hp_org >= thr_hp_org_alive) or (diag.hp_hi >= thr_hp_hi_alive);
@@ -608,7 +649,24 @@ pub fn classifySlots(bgra: []const u8, w: i32, h: i32, centers: []const f32, cen
         out.reason = "more_than_selected";
         return out;
     }
+    var reps: [max_badges]SlotDiag = undefined;
+    var rep_n: usize = 0;
+    for (out.slots[0..centers.len]) |sl| {
+        if (sl.kind != .alive) continue;
+        var duplicate = false;
+        for (reps[0..rep_n]) |rep| {
+            if (sameSinnerSlot(sl, rep)) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            reps[rep_n] = sl;
+            rep_n += 1;
+        }
+    }
     out.live_count = @intCast(alive_n);
+    out.unique_alive = @intCast(@max(@as(usize, 1), rep_n));
     out.reason = "ok";
     return out;
 }
@@ -752,6 +810,49 @@ test "classifySlots counts alive Sinners independent of SP orb color" {
     try testing.expectEqual(SlotKind.empty_extra, res.slots[2].kind);
     try testing.expectEqual(SlotKind.alive, res.slots[3].kind);
     try testing.expectEqual(SlotKind.empty_extra, res.slots[4].kind);
+}
+
+test "classifySlots merges duplicate action slots for one living Sinner" {
+    const testing = std.testing;
+    const w: i32 = 1920;
+    const h: i32 = 1080;
+    const fw: usize = @intCast(w);
+    const bgra = try testing.allocator.alloc(u8, fw * @as(usize, @intCast(h)) * 4);
+    defer testing.allocator.free(bgra);
+    @memset(bgra, 25);
+
+    const centers = [_]f32{ 668, 790, 911 };
+    // Slots 0 and 1 are duplicate action slots of the same portrait; slot 2 is another sinner.
+    const seeds = [_]i32{ 11, 11, 47 };
+    for (centers, seeds) |cx_f, seed| {
+        const cx: i32 = @intFromFloat(cx_f);
+        // Textured portrait box (cy≈995.5 -> y 971..1031).
+        var y: i32 = 971;
+        while (y < 1031) : (y += 1) {
+            var x: i32 = cx - 28;
+            while (x < cx + 28) : (x += 1) {
+                const dx: i32 = x - cx + 28;
+                const dy: i32 = y - 971;
+                const v: u8 = if (seed == 11)
+                    @intCast(20 + @mod(dx * 6 + dy * 2, 210))
+                else
+                    @intCast(235 - @mod(dx * 2 + dy * 5, 190));
+                const o = (@as(usize, @intCast(y)) * fw + @as(usize, @intCast(x))) * 4;
+                bgra[o] = v;
+                bgra[o + 1] = v;
+                bgra[o + 2] = v;
+                bgra[o + 3] = 255;
+            }
+        }
+        // Same HP digits + SP digits on all slots.
+        fillRectBgra(bgra, fw, @intCast(cx - 40), 1020, @intCast(cx - 10), 1040, 240, 110, 20);
+        fillRectBgra(bgra, fw, @intCast(cx + 16), 1022, @intCast(cx + 30), 1036, 240, 240, 240);
+    }
+
+    const res = classifySlots(bgra, w, h, &centers, 995.5, 7);
+    try testing.expectEqual(@as(?u8, 3), res.live_count);
+    try testing.expectEqual(@as(?u8, 2), res.unique_alive);
+    try testing.expectEqualStrings("ok", res.reason);
 }
 
 test "classifySlots detects low-HP alive Sinner and rejects ambiguous slot" {

@@ -41,6 +41,7 @@ local function fight(self, opts)
     local normal_defense_turns = tonumber(req.normal_defense_turns) or 0
     local focused_defense_turns = tonumber(req.focused_defense_turns) or 0
     local defeat_limit = tonumber(req.defeat_limit)
+    local pseudo_solo = req.pseudo_solo == true
 
     local chance = self.INIT_CHANCE
     local waiting = self:_update_wait_time()
@@ -255,7 +256,7 @@ local function fight(self, opts)
             return "continue"
         end
 
-        if in_mirror and not is_enabled(cfg.fight_to_last_man) and not infinite_battle then
+        if in_mirror and not is_enabled(cfg.fight_to_last_man) and not pseudo_solo and not infinite_battle then
             local dead_position = Auto.find_element("battle/dead.png")
             if dead_position then
                 local my_scale = common.scale()

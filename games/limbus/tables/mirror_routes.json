@@ -25,6 +25,48 @@
       }
     },
     {
+      "routeId": "haute_couture_charge_tremor_route",
+      "nameZh": "黑派充震 · 双系震充路线",
+      "nameEn": "Haute Couture Le Noir Charge-Tremor Route",
+      "summaryZh": "主充能副震颤：1F 自动工厂/泛用 → 2F 地狱鸡 → 3F 句点 → 4F 憎恶与绝望 → 5F 2号线/20区奇迹；困牢中后期补时杀、LCB体检、快车复刻与教材。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["automated", "自动", "unloving", "无慈悲"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "certain", "某个世界"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["Hatred", "憎恶与绝望", "bullet", "句点"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "miracle", "第20区的奇迹"] },
+        { "startFloor": 6, "endFloor": 10, "packs": ["time", "时间杀人", "体检", "line2", "2号线", "miracle", "第20区的奇迹", "Text", "教材"] },
+        { "startFloor": 11, "endFloor": 15, "packs": ["WARP", "warp", "快车", "mowe", "time", "时间杀人", "line3", "3号线", "line1", "1号线", "Text", "教材"] }
+      ],
+      "targetGifts": [
+        { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 15, "priority": 1, "protected": true, "required": false },
+        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 15, "priority": 5, "protected": true, "required": false },
+        { "id": "coupled_oscillation", "nameZh": "震颤耦合", "nameEn": "Coupled Oscillation", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": false },
+        { "id": "perpetual_motion_i", "nameZh": "第一类永动机", "nameEn": "Perpetual Motion Machine I", "startFloor": 1, "endFloor": 15, "priority": 15, "protected": true, "required": false },
+        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine V", "startFloor": 1, "endFloor": 15, "priority": 20, "protected": true, "required": false },
+        { "id": "charge_type_gloves", "nameZh": "充能用手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 25, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 15, "priority": 30, "protected": true, "required": false },
+        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 15, "priority": 35, "protected": true, "required": false },
+        { "id": "chicken_sauce", "nameZh": "鸡酱", "nameEn": "Chicken Sauce", "startFloor": 2, "endFloor": 15, "priority": 40, "protected": true, "required": false },
+        { "id": "camellia_branch", "nameZh": "山茶花枝", "nameEn": "Camellia Branch", "startFloor": 1, "endFloor": 15, "priority": 45, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [],
+      "skillReplacement": { "enabled": true, "targetOrder": 2, "mode": 3 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 0, 0],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": false,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
       "routeId": "hos_ryoshu_solo_normal_route",
       "nameZh": "小指良零商店 7 人极速路线",
       "nameEn": "Ryoshu Zero-Shop 7-Sinner Route",

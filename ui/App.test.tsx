@@ -310,9 +310,9 @@ test("switches stats views (runs/days/teams), opens run detail dialog, and confi
   await app.press("取消");
 });
 
-test("validates all 17 presets, 14 routes, embedded team codes, strategies, and JSON codec", () => {
+test("validates all 17 presets, 15 routes, embedded team codes, strategies, and JSON codec", () => {
   expect(TEAM_PRESETS.length).toBe(17);
-  expect(MIRROR_ROUTES.length).toBe(14);
+  expect(MIRROR_ROUTES.length).toBe(15);
   expect(OBSERVE_GIFTS.length).toBe(12);
   expect(OBSERVE_GIFTS.find((g) => g.key === "spiderweb_entangled_in_red")?.verified).toBe(true);
   expect(BUILTIN_STRATEGIES.length).toBe(8);
@@ -348,6 +348,13 @@ test("validates all 17 presets, 14 routes, embedded team codes, strategies, and 
   const burnPreset = TEAM_PRESETS.find((p) => p.id === "burn_glimpse_speed")!;
   const burnDraft = applyPresetToDraft(burnPreset, 12);
   expect(burnDraft.mirror.routeId).toBe("burn_glimpse_route");
+  const hcPreset = TEAM_PRESETS.find((p) => p.id === "haute_couture_dual_template")!;
+  const hcDraft = applyPresetToDraft(hcPreset, 4);
+  expect(hcDraft.mirror.routeId).toBe("haute_couture_charge_tremor_route");
+  expect(hcDraft.mirror.skillReplacement).toBe(true);
+  expect(hcDraft.mirror.skillReplacementSelect).toBe(2);
+  expect(hcDraft.mirror.secondSystemEnabled).toBe(true);
+  expect(hcDraft.mirror.secondSystem).toBe("tremor");
   expect(burnDraft.mirror.observeGifts.length).toBeGreaterThan(0);
   expect(burnDraft.mirror.restartRuleHint.length).toBeGreaterThan(0);
 
@@ -498,6 +505,7 @@ test("builds single-team and multi-team rotation mirror_dungeon start payloads",
     name: "小指良伪单通",
     system: "poise" as const,
     code: "CODE_A",
+    difficultyLimit: "normal" as const,
     strategy: { ...baseTeam.strategy, strategyId: "ryoshu_pseudo_solo" as const, soloFallbackTurns: 5, defeatLimit: 1 as const },
     mirror: {
       ...baseTeam.mirror,
@@ -516,6 +524,7 @@ test("builds single-team and multi-team rotation mirror_dungeon start payloads",
     name: "蜘蛛巢全家桶",
     system: "poise" as const,
     code: "CODE_B",
+    difficultyLimit: "all" as const,
     strategy: { ...baseTeam.strategy, strategyId: "standard_winrate" as const, defeatLimit: 5 as const },
     mirror: {
       ...baseTeam.mirror,
@@ -527,7 +536,16 @@ test("builds single-team and multi-team rotation mirror_dungeon start payloads",
       observeGifts: ["spiderweb_entangled_in_red"],
       onlySystemFuse: true,
       skillReplacement: true,
+      skillReplacementSelect: 2,
       skillReplacementMode: 3 as const,
+      secondSystemEnabled: true,
+      secondSystem: "tremor" as const,
+      secondSystemStartFloor: 2,
+      secondSystemFuseIV: false,
+      secondSystemBuy: true,
+      secondSystemReward: true,
+      secondSystemUpgrade: false,
+      rewardCardPriority: "system_first",
       discardSystems: { ...baseTeam.mirror.discardSystems, sinking: true },
     },
   };
@@ -569,6 +587,16 @@ test("builds single-team and multi-team rotation mirror_dungeon start payloads",
   expect(r1.shop_strategy).toBe(2);
   expect(r1.discard_systems).toEqual(["sinking"]);
   expect(r1.skill_replacement_mode).toBe(3);
+  expect(r1.skill_replacement_select).toBe(2);
+  expect(r1.second_system).toBe(true);
+  expect(r1.second_system_select).toBe(2);
+  expect(r1.second_system_setting).toBe(1);
+  expect(r1.second_system_start_floor).toBe(2);
+  expect(r1.second_system_action).toEqual([0, 1, 1, 0]);
+  expect(r1.reward_cards).toBe(true);
+  expect(r1.reward_cards_select).toBe(3);
+  expect(r0.difficulty_limit).toBe("normal");
+  expect(r1.difficulty_limit).toBe("all");
 });
 
 test("manages showcase rotation pool order, interval, random non-repeat cycle, and cleanup", () => {
