@@ -79,22 +79,25 @@ function Shop:heal_sinner()
         end
 
         if sinner_be_heal == true then
-            if Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png") then
-                for _ = 1, 8 do
-                    Auto.sleep(0.25)
-                    if Auto.take_screenshot() ~= nil then
-                        local still_heal = Auto.find_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png")
-                            or Auto.find_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png")
-                        if not still_heal and Auto.find_element("mirror/shop/shop_coins_assets.png") then
-                            -- @debug-begin
-                            _dbg_heal_reason = "healed"
-                            -- @debug-end
-                            return "break"
-                        end
+            local left = Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png")
+            if not left then
+                -- 实际按钮文案为“离开”，返回模板在自定义语言下不命中，按底部右侧按钮坐标点击。
+                local s = (tonumber(cfg.set_win_size) or 1080) / 1080
+                Auto.mouse_click({ math.floor(1675 * s), math.floor(968 * s) })
+            end
+            for _ = 1, 8 do
+                Auto.sleep(0.3)
+                if Auto.take_screenshot() ~= nil then
+                    local still_heal = Auto.find_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png")
+                    if not still_heal and Auto.find_element("mirror/shop/shop_coins_assets.png") then
+                        -- @debug-begin
+                        _dbg_heal_reason = "healed"
+                        -- @debug-end
+                        return "break"
                     end
                 end
             end
-            -- 已执行全体治疗：退出过渡期间不重复点治疗选项，等待下一轮继续点返回
+            -- 已执行全体治疗：等待返回商店主页，不重复点治疗选项
             return "continue"
         end
 

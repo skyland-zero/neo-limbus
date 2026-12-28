@@ -2666,16 +2666,23 @@ local function run_tests()
             require("shared.mirror.in_shop.heal_enhance")
             local heal_state = "home"
             local heal_all_clicks = 0
-            local heal_return_clicks = 0
+            local heal_coord_clicks = 0
             local saved_set_model = Auto_r.set_model
             local saved_wall = Auto_r.wall_s
             local saved_click_heal = Auto_r.click_element
+            local saved_mouse_click_heal = Auto_r.mouse_click
             Auto_r.set_model = function() end
             Auto_r.wall_s = function() return 0 end
             Auto_r.sleep = function() end
             Auto_r.take_screenshot = function()
                 if heal_state == "leaving" then heal_state = "home" end
                 return {}
+            end
+            Auto_r.mouse_click = function(pos)
+                if (heal_state == "heal_done" or heal_state == "leaving") and pos and pos[1] == 1675 and pos[2] == 968 then
+                    heal_coord_clicks = heal_coord_clicks + 1
+                    heal_state = "leaving"
+                end
             end
             Auto_r.click_element = function(path)
                 if path == "mirror/shop/heal_sinner/heal_sinner_assets.png" and heal_state == "home" then
@@ -2687,11 +2694,9 @@ local function run_tests()
                     heal_state = "heal_done"
                     return true
                 end
-                if path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png"
-                    and (heal_state == "heal" or heal_state == "heal_done") then
-                    heal_return_clicks = heal_return_clicks + 1
-                    heal_state = "leaving"
-                    return true
+                if path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png" then
+                    -- simulate custom-language button text mismatch: template click fails
+                    return false
                 end
                 return false
             end
@@ -2699,8 +2704,7 @@ local function run_tests()
                 if path == "mirror/shop/shop_coins_assets.png" then
                     return { 100, 100 }
                 end
-                if path == "mirror/shop/heal_sinner/heal_all_sinner_assets.png"
-                    or path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png" then
+                if path == "mirror/shop/heal_sinner/heal_all_sinner_assets.png" then
                     if heal_state == "heal" or heal_state == "heal_done" or heal_state == "leaving" then
                         return { 200, 200 }
                     end
@@ -2714,11 +2718,12 @@ local function run_tests()
                 sinner_order = { 2, 8, 4, 1, 0, 5, 7, 9, 3, 10, 6, 0 },
             })
             sh_heal:heal_sinner()
-            check(heal_state == "home" and heal_all_clicks == 1 and heal_return_clicks == 1,
-                "shop heal waits for heal screen to close before returning to shop home")
+            check(heal_state == "home" and heal_all_clicks == 1 and heal_coord_clicks == 1,
+                "shop heal falls back to coordinate leave button and waits for heal screen to close")
             Auto_r.set_model = saved_set_model
             Auto_r.wall_s = saved_wall
             Auto_r.click_element = saved_click_heal
+            Auto_r.mouse_click = saved_mouse_click_heal
 
             -- Reward gift_pick post-select wait clicks confirm popup then exits cleanly
             local rw = require("shared.mirror.reward")
