@@ -33,13 +33,10 @@ function Shop:fuse_system_gifts()
         end
     end
 
-    -- 若已在合成界面（例如刚结束普通合成），直接复用界面，避免退出后重复进出浪费 ~2.5s。
-    local already_in_fuse = Auto.find_element("mirror/shop/fuse_label.png", {
-        threshold = 0.85,
-        take_screenshot = true,
-    }) ~= nil
-    log.info("[shop:fuse_sys] reused_ui=" .. tostring(already_in_fuse))
-    if not already_in_fuse and self:enter_fuse() == false then
+    -- 不能用 fuse_label 模板判断是否已在合成界面：商店主页面也会命中该模板，
+    -- 会让 only_system_fuse 等未经普通合成进入界面的队伍误判并跳过 enter_fuse。
+    -- enter_fuse 自身可从商店主页或合成界面进入关键词选择并确认。
+    if self:enter_fuse() == false then
         log.warning("[shop:fuse_sys] 进入合成界面失败，跳过体系合成")
         return false
     end

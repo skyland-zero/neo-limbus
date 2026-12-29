@@ -2725,6 +2725,115 @@ local function run_tests()
             Auto_r.click_element = saved_click_heal
             Auto_r.mouse_click = saved_mouse_click_heal
 
+            -- Shop system fuse: only_system_fuse must enter fuse UI; fuse_label false positive on shop home must not skip enter_fuse
+            local saved_set_model_f = Auto_r.set_model
+            local saved_wall_f = Auto_r.wall_s
+            local saved_click_f = Auto_r.click_element
+            local saved_find_f = Auto_r.find_element
+            local saved_take_f = Auto_r.take_screenshot
+            local saved_sleep_f = Auto_r.sleep
+            local saved_blank_f = Auto_r.mouse_click_blank
+            local saved_to_blank_f = Auto_r.mouse_to_blank
+            local fuse_screen = "home"
+            local fuse_enters = 0
+            local home_label_probes = 0
+            Auto_r.set_model = function() end
+            Auto_r.wall_s = function() return 0 end
+            Auto_r.sleep = function() end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.mouse_to_blank = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/fuse_gift_assets.png" then
+                    if fuse_screen == "home" then
+                        fuse_screen = "keyword_select"
+                        return true
+                    end
+                    return false
+                end
+                if path == "mirror/shop/keyword/keyword_charge.png" then
+                    if fuse_screen == "keyword_select" or fuse_screen == "fuse" then
+                        fuse_screen = "keyword_chosen"
+                        return true
+                    end
+                    return false
+                end
+                if path == "mirror/shop/fuse_gift_confirm_assets.png" then
+                    if fuse_screen == "keyword_chosen" then
+                        fuse_screen = "fuse"
+                        fuse_enters = fuse_enters + 1
+                        return true
+                    end
+                    return false
+                end
+                if path == "mirror/shop/fuse_to_select_keyword_assets.png" then
+                    if fuse_screen == "fuse" then
+                        fuse_screen = "keyword_select"
+                        return true
+                    end
+                    return false
+                end
+                return false
+            end
+            Auto_r.find_element = function(path, opts)
+                local ft = opts and opts.find_type or "image"
+                if path == "mirror/shop/fuse_label.png" then
+                    if ft == "image_with_multiple_targets" then
+                        if fuse_screen == "fuse" then return { { 100, 100 } } end
+                        home_label_probes = home_label_probes + 1
+                        return { { 100, 100 }, { 100, 200 } }
+                    end
+                    -- simulate false positive: fuse_label matches on shop home
+                    return { 100, 100 }
+                end
+                return nil
+            end
+            local sh_fuse = shop_core.Shop.new({
+                team_system = 6,
+                shop_strategy = 1,
+                only_system_fuse = true,
+                do_not_fuse = false,
+            })
+            sh_fuse:fuse_gift()
+            check(fuse_enters == 1 and fuse_screen == "fuse" and home_label_probes == 0,
+                "only_system_fuse enters fuse UI instead of trusting fuse_label probe")
+
+            -- Normal fuse then system fuse: must still call enter_fuse even if fuse_label is on screen
+            local normal_calls = 0
+            fuse_screen = "home"
+            fuse_enters = 0
+            local sh_fuse2 = shop_core.Shop.new({
+                team_system = 6,
+                shop_strategy = 1,
+                only_system_fuse = false,
+                do_not_fuse = false,
+            })
+            local real_enter_fuse = sh_fuse2.enter_fuse
+            sh_fuse2.enter_fuse = function(self)
+                normal_calls = normal_calls + 1
+                if normal_calls == 1 then
+                    fuse_screen = "fuse"
+                    fuse_enters = fuse_enters + 1
+                    return true
+                end
+                return real_enter_fuse(self)
+            end
+            sh_fuse2.fuse_useless_gifts = function()
+                -- simulate normal fuse leaving the fuse page back at shop home
+                fuse_screen = "home"
+            end
+            sh_fuse2:fuse_gift()
+            check(normal_calls == 2 and fuse_enters == 2 and fuse_screen == "fuse",
+                "normal fuse then system fuse still enters fuse UI instead of trusting fuse_label probe")
+            Auto_r.set_model = saved_set_model_f
+            Auto_r.wall_s = saved_wall_f
+            Auto_r.click_element = saved_click_f
+            Auto_r.find_element = saved_find_f
+            Auto_r.take_screenshot = saved_take_f
+            Auto_r.sleep = saved_sleep_f
+            Auto_r.mouse_click_blank = saved_blank_f
+            Auto_r.mouse_to_blank = saved_to_blank_f
+
             -- Reward gift_pick post-select wait clicks confirm popup then exits cleanly
             local rw = require("shared.mirror.reward")
             local confirm_hits = 0

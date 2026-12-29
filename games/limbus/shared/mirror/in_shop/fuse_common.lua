@@ -69,18 +69,14 @@ function Shop:fuse_gift()
         log.debug("开始执行普通合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts()
-        if not (do_system_fuse and self.fuse_switch) or (self.fuse_aggressive_switch and not self.fuse_IV) then
-            Auto.mouse_click_blank({ times = 1 })
-        end
+        Auto.mouse_click_blank({ times = 1 })
     end
 
     if self.fuse_aggressive_switch and not self.fuse_IV and not is_enabled(self.only_system_fuse) then
         log.debug("开始执行第二次激进合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts_aggressive()
-        if not (do_system_fuse and self.fuse_switch) then
-            Auto.mouse_click_blank({ times = 1 })
-        end
+        Auto.mouse_click_blank({ times = 1 })
     end
     if not self.fuse_switch then
         maybe_final_enhance()
