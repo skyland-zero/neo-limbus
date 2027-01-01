@@ -689,7 +689,7 @@ static void begin_connect(const WCHAR *user, const WCHAR *password) {
     char err[256] = { 0 };
     HRESULT hr = rdp_shim_connect(g_rdp, user, password, err, sizeof err);
     {
-        char info[256] = { 0 };
+        char info[512] = { 0 };
         rdp_shim_describe_display(g_rdp, info, sizeof info);
         log_msg("display before connect: %s", info);
     }
@@ -771,7 +771,7 @@ static void poll_state(void) {
                 if (FAILED(s_hr)) {
                     log_msg("SmartSizing verify on connect failed: %s", s_err);
                 }
-                char info[256] = { 0 };
+                char info[512] = { 0 };
                 rdp_shim_describe_display(g_rdp, info, sizeof info);
                 log_msg("child session %d active (%s)", child, info);
             }
@@ -1070,7 +1070,7 @@ int main(void) {
     g_ax = rdp_shim_hwnd(g_rdp);
     layout_ax_child(g_hwnd);
     {
-        char info[256] = { 0 };
+        char info[512] = { 0 };
         rdp_shim_describe_display(g_rdp, info, sizeof info);
         log_msg("initial display config: %s", info);
     }

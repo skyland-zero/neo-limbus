@@ -334,6 +334,23 @@ int rdp_shim_ready(void) {
 
 /* ------------------------------------------------------------- control */
 
+/*
+ * Latency / throughput tuning for the loopback child session (see
+ * IMsRdpClientAdvancedSettings::PerformanceFlags):
+ *   disable wallpaper, full-window drag, menu animations, theming,
+ *   cursor shadow and cursor settings; keep font smoothing and desktop
+ *   composition (the child session's game renders through DWM).
+ */
+#define RDP_PERF_FLAGS (0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x0020 | 0x0040 | 0x0080 | 0x0100)
+/* Mouse moves are batched to one event per 100 ms by default. */
+#define RDP_MIN_INPUT_SEND_INTERVAL_MS 0
+/* CONNECTION_TYPE_LAN: the loopback has no bandwidth limit, so do not let
+ * the server throttle frames for a WAN/modem link. */
+#define RDP_NETWORK_CONNECTION_TYPE 6
+/* AUDIO_MODE_REDIRECT: bring the child session's audio to this computer so the
+ * game is audible in the parent session (default; keep it on). */
+#define RDP_AUDIO_REDIRECTION_MODE 0
+
 RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_t err_len) {
     if (!g_atl_ready) {
         if (FAILED(rdp_shim_init(err, err_len))) return NULL;
@@ -408,6 +425,11 @@ RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_
         disp_put_bool(adv, L"RedirectClipboard", FALSE);
         disp_put_bool(adv, L"EnableAutoReconnect", FALSE);
         disp_put_i4(adv, L"MaxReconnectAttempts", 0);
+        disp_put_i4(adv, L"minInputSendInterval", RDP_MIN_INPUT_SEND_INTERVAL_MS);
+        disp_put_i4(adv, L"PerformanceFlags", RDP_PERF_FLAGS);
+        disp_put_i4(adv, L"NetworkConnectionType", RDP_NETWORK_CONNECTION_TYPE);
+        disp_put_i4(adv, L"AudioRedirectionMode", RDP_AUDIO_REDIRECTION_MODE);
+        disp_put_bool(adv, L"AudioCaptureRedirectionMode", FALSE);
         adv->lpVtbl->Release(adv);
     }
 
@@ -427,6 +449,12 @@ RdpControl *rdp_shim_create(HWND parent, int width, int height, char *err, size_
         goto fail;
     }
     ext_put_bool(c->ext, L"IgnoreServerGeneratedMouseMoves", TRUE);
+
+    /* Loopback child session: share the frame buffer between the sessions
+     * instead of encoding/decoding it, and ask for hardware-assisted
+     * decoding. Both only take effect when set before Connect(). */
+    ext_put_bool(c->ext, L"EnableFrameBufferRedirection", TRUE);
+    ext_put_bool(c->ext, L"EnableHardwareMode", TRUE);
 
     /* Read back the child-session switch: without it Connect() would dial
      * localhost as a remote server instead of creating a child session. */
@@ -469,19 +497,37 @@ void rdp_shim_describe_display(RdpControl *control, char *out, size_t out_len) {
     IDispatch *adv = get_advanced_settings(control->disp);
     if (adv) {
         s_hr = disp_get_bool(adv, L"SmartSizing", &smart);
-        adv->lpVtbl->Release(adv);
     }
     ULONG zoom = 0, desk_scale = 0, dev_scale = 0;
     HRESULT z_hr = control->ext ? ext_get_u4(control->ext, L"ZoomLevel", &zoom) : E_NOINTERFACE;
     HRESULT ds_hr = control->ext ? ext_get_u4(control->ext, L"DesktopScaleFactor", &desk_scale) : E_NOINTERFACE;
     HRESULT dv_hr = control->ext ? ext_get_u4(control->ext, L"DeviceScaleFactor", &dev_scale) : E_NOINTERFACE;
+
+    /* Tuning readback: shows in the viewer log whether each knob stuck. */
+    LONG min_input = -1, perf_flags = -1, net_type = -1, audio_mode = -1;
+    HRESULT mi_hr = E_NOINTERFACE, pf_hr = E_NOINTERFACE, nt_hr = E_NOINTERFACE, au_hr = E_NOINTERFACE;
+    BOOL fbr = FALSE;
+    HRESULT fbr_hr = control->ext ? ext_get_bool(control->ext, L"EnableFrameBufferRedirection", &fbr) : E_NOINTERFACE;
+    if (adv) {
+        mi_hr = disp_get_i4(adv, L"minInputSendInterval", &min_input);
+        pf_hr = disp_get_i4(adv, L"PerformanceFlags", &perf_flags);
+        nt_hr = disp_get_i4(adv, L"NetworkConnectionType", &net_type);
+        au_hr = disp_get_i4(adv, L"AudioRedirectionMode", &audio_mode);
+        adv->lpVtbl->Release(adv);
+    }
     snprintf(out, out_len,
-             "desktop=%ldx%ld(hr=0x%lX/0x%lX) smartSizing=%d(hr=0x%lX) zoom=%lu(hr=0x%lX) scale=%lu/%lu(hr=0x%lX/0x%lX)",
+             "desktop=%ldx%ld(hr=0x%lX/0x%lX) smartSizing=%d(hr=0x%lX) zoom=%lu(hr=0x%lX) scale=%lu/%lu(hr=0x%lX/0x%lX) "
+             "inputMs=%ld(hr=0x%lX) perf=0x%lX(hr=0x%lX) net=%ld(hr=0x%lX) audio=%ld(hr=0x%lX) fbr=%d(hr=0x%lX)",
              (long)w, (long)h, (unsigned long)w_hr, (unsigned long)h_hr,
              (int)smart, (unsigned long)s_hr,
              (unsigned long)zoom, (unsigned long)z_hr,
              (unsigned long)desk_scale, (unsigned long)dev_scale,
-             (unsigned long)ds_hr, (unsigned long)dv_hr);
+             (unsigned long)ds_hr, (unsigned long)dv_hr,
+             (long)min_input, (unsigned long)mi_hr,
+             (unsigned long)perf_flags, (unsigned long)pf_hr,
+             (long)net_type, (unsigned long)nt_hr,
+             (long)audio_mode, (unsigned long)au_hr,
+             (int)fbr, (unsigned long)fbr_hr);
 }
 
 HRESULT rdp_shim_connect(RdpControl *control, const WCHAR *user, const WCHAR *password,

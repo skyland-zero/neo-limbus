@@ -137,8 +137,9 @@ neo-limbus-agent.exe（Zig，运行在子会话 1920×1080 内）
 
 - 属性：`Server=localhost`、`DesktopWidth=1920`、`DesktopHeight=1080`、`ColorDepth=32`；
   `AdvancedSettings9`：`EnableCredSspSupport=true`、`AuthenticationLevel=0`、`SmartSizing=true`、`RedirectDrives/Printers/Clipboard=false`、`EnableAutoReconnect=false`、`MaxReconnectAttempts=0`；
+  延迟调优：`minInputSendInterval=0`（默认 100ms 批处理鼠标移动）、`PerformanceFlags=0x1EF`（关壁纸/全窗拖动/菜单动画/主题/光标阴影，保留字体平滑与桌面合成）、`NetworkConnectionType=6`（LAN，回环不降级）、`AudioRedirectionMode=0`（带回本机播放，主会话可听）、`AudioCaptureRedirectionMode=false`（麦克风不重定向）；
   `SecuredSettings3.KeyboardHookMode=1`（失败回退 SecuredSettings2）。
-- `IMsRdpExtendedSettings`：`ConnectToChildSession=true`（回读校验）、`IgnoreServerGeneratedMouseMoves=true`。
+- `IMsRdpExtendedSettings`：`ConnectToChildSession=true`（回读校验）、`IgnoreServerGeneratedMouseMoves=true`、`EnableFrameBufferRedirection=true`（回环共享帧缓冲，跳过编解码）、`EnableHardwareMode=true`（硬件解码辅助）。
 - 禁用弹窗：`IMsRdpClientNonScriptable3.PromptForCredentials=false`、`IMsRdpClientNonScriptable5.AllowPromptingForCredentials=false`。
 - localhost 证书信任（CertHash，逻辑从现有 `win.rs` 平移）。
 - 接口：创建/设置/连接（`Domain`、`UserName`、`AdvancedSettings9.ClearTextPassword`、`Connect()`）、`Disconnect()`、`Connected`、`ExtendedDisconnectReason`。
