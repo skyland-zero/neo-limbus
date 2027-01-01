@@ -97,7 +97,7 @@ Release 版启动至待机实测（对比上游 AALC `V1.0.9`，详见 [benchmar
 
 ## 🛠️ 开发构建与运行
 
-需要安装 [Zig 0.17.1](https://ziglang.org/) 与 [NSH](https://nsh.dev/)。
+需要安装 [Zig 0.17.1](https://ziglang.org/) 与 [NSH 0.12.0](https://nsh.dev/)。
 
 ```powershell
 # 构建后端与工具

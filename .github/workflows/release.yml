@@ -140,15 +140,15 @@ jobs:
           path: |
             ~\AppData\Local\nsh
             ui\.nsh\rust\target
-          key: ${{ runner.os }}-nsh-nightly-v1-${{ hashFiles('ui/nsh.json') }}
+          key: ${{ runner.os }}-nsh-v0.12.0-${{ hashFiles('ui/nsh.json') }}
           restore-keys: |
-            ${{ runner.os }}-nsh-nightly-v1-
+            ${{ runner.os }}-nsh-v0.12.0-
 
-      - name: Install nsh (nightly)
+      - name: Install nsh v0.12.0 (stable)
         run: |
           $nshBin = Join-Path $env:LOCALAPPDATA 'nsh\bin'
           if (-not (Test-Path (Join-Path $nshBin 'nsh.exe'))) {
-            $env:NSH_VERSION = 'nightly'
+            $env:NSH_VERSION = 'v0.12.0'
             Invoke-RestMethod 'https://nsh.dev/install.ps1' | Invoke-Expression
           }
           $nshBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
