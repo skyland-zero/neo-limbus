@@ -35,7 +35,7 @@ function Shop:fuse_useless_gifts_aggressive()
 
     if Auto.find_element(
         "mirror/shop/level_IV_gifts/" .. self.system .. "_level_IV.png",
-        { take_screenshot = true, threshold = 0.75 }
+        { threshold = 0.75 }
     ) then
         self:after_fuse_IV()
         if self.fuse_aggressive_switch == false then
@@ -45,8 +45,7 @@ function Shop:fuse_useless_gifts_aggressive()
     end
 
     if Auto.find_element(
-        "mirror/shop/level_IV_gifts/" .. self.second_system_select .. "_level_IV.png",
-        { take_screenshot = true }
+        "mirror/shop/level_IV_gifts/" .. self.second_system_select .. "_level_IV.png"
     ) then
         if self.fuse_IV == true then
             self.fuse_switch = false
@@ -143,7 +142,8 @@ function Shop:fuse_useless_gifts_aggressive()
         end
 
         -- 如果无法合成四级，或可用饰品不足三个，则退出此次合成
-        if not Auto.find_element("mirror/shop/fuse_90%_assets.png", { take_screenshot = true }) then
+        -- (reuse the frame captured by the last coord probe; no extra 200ms screenshot wait)
+        if not Auto.find_element("mirror/shop/fuse_90%_assets.png") then
             return "return"
         end
         if not Auto.find_element("mirror/shop/fusion_level_IV_gift_assets.png", { threshold = 0.9 }) then
@@ -160,6 +160,11 @@ function Shop:fuse_useless_gifts_aggressive()
                     "mirror/road_in_mir/ego_gift_get_confirm_assets.png"
                 )
                 if ego_gift_get_confirm then
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_need_fuse_res", nil, { slot = "fuse_aggr_res", sys = tostring(self.system) }, self.current_floor)
+                    end
+                    -- @debug-end
                     if Auto.find_language_text({ "残片", "罪孽" }, { "fragment", "corrosion", "resources" }) then
                         fuse = true
                     elseif Auto.find_language_text(K.system_cn_zh[self.system], self.system) then

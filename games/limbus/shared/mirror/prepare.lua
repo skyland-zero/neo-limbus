@@ -316,6 +316,12 @@ local function confirm_team_selection_to_star()
             if loop_count < 5 then
                 local cur_res = Auto.find_language_text("平均", "current")
                 if cur_res ~= false and cur_res ~= nil then
+                    log.info("[ocr_need] slot=prepare_avg_lvl hit=true")
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_need_avg_lvl", nil, { slot = "prepare_avg_lvl" }, nil)
+                    end
+                    -- @debug-end
                     Auto.click_element("mirror/road_to_mir/enter_mirror_confirm.png")
                 end
             end
@@ -900,6 +906,12 @@ local function select_mirror_team(self)
             if loop_count < 5 then
                 local cur_res = Auto.find_language_text("平均", "current")
                 if cur_res ~= false and cur_res ~= nil then
+                    log.info("[ocr_need] slot=prepare_avg_lvl hit=true")
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_need_avg_lvl", nil, { slot = "prepare_avg_lvl" }, nil)
+                    end
+                    -- @debug-end
                     Auto.click_element("mirror/road_to_mir/enter_mirror_confirm.png")
                 end
             end

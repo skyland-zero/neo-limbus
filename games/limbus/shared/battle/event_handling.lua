@@ -54,7 +54,15 @@ function EventHandling:decision_event_handling()
         self.sinner_bbox = nil
         return false
     end
-    self.sinner_bbox = Auto.get_bbox(bbox_img)
+    local raw_bbox = Auto.get_bbox(bbox_img)
+    if raw_bbox then
+        -- event/very_low.png & sibling templates include ~10-12px top black margin above the text;
+        -- expand y1 upward so 1080p crops don't slice off the template's top margin (NCC 0.09 -> 0.93).
+        local pad_top = math.floor(16 * ((tonumber(cfg.set_win_size) or 1080) / 1440))
+        self.sinner_bbox = { raw_bbox[1], math.max(0, raw_bbox[2] - pad_top), raw_bbox[3], raw_bbox[4] }
+    else
+        self.sinner_bbox = nil
+    end
 
     -- Black out saturated red (low/very low) inside sinner_bbox before grayscale match.
     if Auto.take_screenshot(false) ~= nil then
@@ -136,8 +144,17 @@ function EventHandling:decision_event_handling_ocr(now)
     local sinner_index = (order + self.fallback_offset) % self.SINNER_COUNT
     log.info(string.format(
         "[event_check] tier=ocr_fallback idx=%d offset=%d levels=%d raw='%s'",
-        sinner_index, self.fallback_offset, level_count, string.sub(raw_text, 1, 60)
+        sinner_index, self.fallback_offset, level_count, util.utf8_trunc(raw_text, 60)
     ))
+    -- @debug-begin
+    if type(Auto.debug_capture) == "function" then
+        local ev_meta = { idx = sinner_index, offset = self.fallback_offset, levels = level_count, raw = util.utf8_trunc(raw_text, 120) }
+        Auto.debug_capture("ocr", "event_fallback_crop", self.sinner_bbox, ev_meta, nil)
+        if self.fallback_offset == 0 or level_count == 0 then
+            Auto.debug_capture("ocr", "event_fallback_full", nil, ev_meta, nil)
+        end
+    end
+    -- @debug-end
     Auto.mouse_click({ (150 + 140 * sinner_index) * scale, 1300 * scale })
     self.last_action_time = now
     self.fallback_offset = (self.fallback_offset + 1) % self.SINNER_COUNT
@@ -240,6 +257,8 @@ local EXACT_MATCH = {
     { "极街", "very high" },
     { "极低", "very low" },
     { "極低", "very low" },
+    { "极作", "very low" },
+    { "收代", "very low" },
     { "普通", "normal" },
     { "一般", "normal" },
     { "股", "normal" },

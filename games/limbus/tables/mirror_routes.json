@@ -31,11 +31,11 @@
       "summaryZh": "主充能副震颤：1F 自动工厂/泛用 → 2F 地狱鸡 → 3F 句点 → 4F 憎恶与绝望 → 5F 2号线/20区奇迹；困牢中后期补时杀、LCB体检、快车复刻与教材。",
       "floorCounts": [5, 15],
       "floorThemePacks": [
-        { "startFloor": 1, "endFloor": 1, "packs": ["automated", "自动", "unloving", "无慈悲"] },
-        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡"] },
-        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "certain", "某个世界"] },
-        { "startFloor": 4, "endFloor": 4, "packs": ["Hatred", "憎恶与绝望", "bullet", "句点"] },
-        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "miracle", "第20区的奇迹"] },
+        { "startFloor": 1, "endFloor": 1, "packs": ["automated", "自动", "unloving", "无慈悲", "forgot", "遗忘", "gambl", "赌徒"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘", "automated", "自动"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "certain", "某个世界", "chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["Hatred", "憎恶与绝望", "bullet", "句点", "certain", "某个世界", "chick", "地狱鸡"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "miracle", "第20区的奇迹", "time", "时间杀人", "certain", "某个世界", "bullet", "句点"] },
         { "startFloor": 6, "endFloor": 10, "packs": ["time", "时间杀人", "体检", "line2", "2号线", "miracle", "第20区的奇迹", "Text", "教材"] },
         { "startFloor": 11, "endFloor": 15, "packs": ["WARP", "warp", "快车", "mowe", "time", "时间杀人", "line3", "3号线", "line1", "1号线", "Text", "教材"] }
       ],
@@ -45,14 +45,17 @@
         { "id": "coupled_oscillation", "nameZh": "震颤耦合", "nameEn": "Coupled Oscillation", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": false },
         { "id": "perpetual_motion_i", "nameZh": "第一类永动机", "nameEn": "Perpetual Motion Machine I", "startFloor": 1, "endFloor": 15, "priority": 15, "protected": true, "required": false },
         { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine V", "startFloor": 1, "endFloor": 15, "priority": 20, "protected": true, "required": false },
-        { "id": "charge_type_gloves", "nameZh": "充能用手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 25, "protected": true, "required": false },
-        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 15, "priority": 30, "protected": true, "required": false },
+        { "id": "charge_type_gloves", "nameZh": "充能式手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 25, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 15, "priority": 30, "protected": true, "required": false },
         { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 15, "priority": 35, "protected": true, "required": false },
-        { "id": "chicken_sauce", "nameZh": "鸡酱", "nameEn": "Chicken Sauce", "startFloor": 2, "endFloor": 15, "priority": 40, "protected": true, "required": false },
+        { "id": "chicken_sauce", "nameZh": "探戈鸡酱料", "nameEn": "Tango Marinade", "startFloor": 2, "endFloor": 15, "priority": 40, "protected": true, "required": false },
         { "id": "camellia_branch", "nameZh": "山茶花枝", "nameEn": "Camellia Branch", "startFloor": 1, "endFloor": 15, "priority": 45, "protected": true, "required": false }
       ],
-      "fusionRecipes": [],
-      "skillReplacement": { "enabled": true, "targetOrder": 2, "mode": 3 },
+      "fusionRecipes": [
+        { "resultId": "perpetual_motion_i", "resultNameZh": "第一类永动机", "materials": ["护腕", "物理屏蔽力场", "1B型八角螺栓"], "startFloor": 1, "endFloor": 15, "keyword": "charge", "skipIfPseudoSolo": false },
+        { "resultId": "coupled_oscillation", "resultNameZh": "震颤耦合", "materials": ["辉光变动仪", "真理之钟", "啮合的齿轮"], "startFloor": 2, "endFloor": 15, "keyword": "tremor", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": true, "targetOrder": 2, "mode": 1 },
       "shopDefaults": {
         "shopStrategy": "balanced",
         "ignoreShop": [0, 0, 0, 0, 0],
@@ -114,7 +117,7 @@
         { "id": "nebulizer", "nameZh": "雾化吸入器", "nameEn": "Nebulizer", "startFloor": 1, "endFloor": 5, "priority": 40, "protected": false, "required": false },
         { "id": "four_leaf_clover", "nameZh": "四叶草", "nameEn": "Four-leaf Clover", "startFloor": 1, "endFloor": 5, "priority": 50, "protected": false, "required": false },
         { "id": "endorphin_kit", "nameZh": "泄露的脑啡肽", "nameEn": "Endorphin Kit", "startFloor": 1, "endFloor": 5, "priority": 60, "protected": false, "required": false },
-        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 1, "endFloor": 5, "priority": 70, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 1, "endFloor": 5, "priority": 70, "protected": true, "required": false },
         { "id": "bloody_gadget", "nameZh": "鲜血装饰", "nameEn": "Bloody Gadget", "startFloor": 1, "endFloor": 5, "priority": 80, "protected": true, "required": false },
         { "id": "rusty_commemorative_coin", "nameZh": "锈蚀的纪念币", "nameEn": "Rusty Commemorative Coin", "startFloor": 1, "endFloor": 5, "priority": 90, "protected": true, "required": false },
         { "id": "stone_tomb", "nameZh": "石冢", "nameEn": "Stone Tomb", "startFloor": 1, "endFloor": 2, "priority": 100, "protected": true, "required": false }
@@ -153,16 +156,16 @@
         { "id": "sharp_needle_and_thread", "nameZh": "锐利的针与线", "nameEn": "Sharp Needle & Thread", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": true },
         { "id": "hoarfrost_footprint", "nameZh": "霜冻足迹", "nameEn": "Hoarfrost Footprint", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false },
         { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 4, "endFloor": 5, "priority": 30, "protected": true, "required": false },
-        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 4, "endFloor": 5, "priority": 35, "protected": true, "required": false },
-        { "id": "bridle", "nameZh": "马勒", "nameEn": "Bridle", "startFloor": 6, "endFloor": 10, "priority": 40, "protected": true, "required": true },
-        { "id": "piece_of_relationship", "nameZh": "关系的一部分", "nameEn": "Piece of Relationship", "startFloor": 6, "endFloor": 10, "priority": 50, "protected": true, "required": false },
+        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 4, "endFloor": 5, "priority": 35, "protected": true, "required": false },
+        { "id": "bridle", "nameZh": "枷锁", "nameEn": "Bridle", "startFloor": 6, "endFloor": 10, "priority": 40, "protected": true, "required": true },
+        { "id": "piece_of_relationship", "nameZh": "缘分残片", "nameEn": "Piece of Relationship", "startFloor": 6, "endFloor": 10, "priority": 50, "protected": true, "required": false },
         { "id": "lunar_memory", "nameZh": "月之记忆", "nameEn": "Lunar Memory", "startFloor": 6, "endFloor": 10, "priority": 60, "protected": true, "required": false },
-        { "id": "mid_range_k_corp_ampule", "nameZh": "中程 K 公司安瓿", "nameEn": "Mid-range K Corp. Ampule", "startFloor": 11, "endFloor": 15, "priority": 70, "protected": true, "required": true }
+        { "id": "mid_range_k_corp_ampule", "nameZh": "量产型K公司安瓿", "nameEn": "Mid-range K Corp. Ampule", "startFloor": 11, "endFloor": 15, "priority": 70, "protected": true, "required": true }
       ],
       "fusionRecipes": [
-        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["闹鬼的鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false },
-        { "resultId": "unmailed_letter", "resultNameZh": "未寄出的信", "materials": ["破旧的雨伞", "破碎的眼镜"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": false },
-        { "resultId": "spicebush_glasses_mailed_letter", "resultNameZh": "香料灌木、眼镜与寄出的信", "materials": ["香料灌木枝", "破碎的眼镜", "未寄出的信"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": true }
+        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["鬼附鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false },
+        { "resultId": "unmailed_letter", "resultNameZh": "未寄出的信", "materials": ["破损的雨伞", "破碎的眼镜"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": false },
+        { "resultId": "spicebush_glasses_mailed_letter", "resultNameZh": "山茶花、眼镜和送达的信", "materials": ["山茶花枝", "破碎的眼镜", "未寄出的信"], "startFloor": 5, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": true }
       ],
       "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
@@ -176,6 +179,64 @@
         "onlySystemFuse": false,
         "maxKeywordRefresh": 2,
         "maxNormalRefresh": 3
+      }
+    },
+    {
+      "routeId": "hos_ryoshu_solo_15f_low_starlight_route",
+      "nameZh": "小指良伪单通（15F 省星光回血路线）",
+      "nameEn": "Pinky Ryoshu Pseudo-Solo (15F Low-Starlight Route)",
+      "summaryZh": "面向 70–150 星芒的省流 15F：保留蜘蛛巢观测(70)、开局恩惠置零（observe_only 护航）；1–4F 信仰/地狱鸡/落花/句点 → 5F 无改变 → 6–7F 早拿体检(手套/火花塞)/肉斩骨断(本国剑谱前置) → 8–10F 禁体检防反伤，改走肉斩骨断/经验记忆/时间杀人/1-2号线 → 11–15F 3号线/K公司(火种/安瓿)/紫色编码/5号线；10F+ 自动避开电羊/不思观望。",
+      "floorCounts": [15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["faith", "信仰", "gambl", "赌徒", "automated", "自动", "unloving", "无法去爱", "无慈悲"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["flowers", "落花", "bullet", "句点", "certain", "某个世界"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["bullet", "句点", "flowers", "落花", "certain", "某个世界"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["unchanging", "无改变", "line2", "2号线"] },
+        { "startFloor": 6, "endFloor": 7, "packs": ["体检", "LCB定期体检", "bones", "肉斩骨断", "line2", "2号线", "time", "时间杀人", "miracle", "20区的奇迹", "Text", "教材"] },
+        { "startFloor": 8, "endFloor": 10, "packs": ["bones", "肉斩骨断", "经验记忆", "time", "时间杀人", "line2", "2号线", "line1", "1号线", "Text", "教材"] },
+        { "startFloor": 11, "endFloor": 15, "packs": ["line3", "3号线", "k corp", "K公司", "codepurple", "紫色编码", "line5", "5号线", "Text", "教材"] }
+      ],
+      "targetGifts": [
+        { "id": "sharp_needle_and_thread", "nameZh": "锐利的针与线", "nameEn": "Sharp Needle & Thread", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": true },
+        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 15, "priority": 15, "protected": true, "required": false },
+        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 15, "priority": 20, "protected": true, "required": false },
+        { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 15, "priority": 22, "protected": true, "required": false },
+        { "id": "cigarette_holder", "nameZh": "烟斗", "nameEn": "Cigarette Holder", "startFloor": 1, "endFloor": 15, "priority": 24, "protected": true, "required": false },
+        { "id": "nebulizer", "nameZh": "雾化吸入器", "nameEn": "Nebulizer", "startFloor": 1, "endFloor": 15, "priority": 26, "protected": true, "required": false },
+        { "id": "chicken_sauce", "nameZh": "探戈鸡酱料", "nameEn": "Tango Marinade", "startFloor": 2, "endFloor": 15, "priority": 28, "protected": true, "required": false },
+        { "id": "prestige_card", "nameZh": "贵宾卡", "nameEn": "Prestige Card", "startFloor": 1, "endFloor": 15, "priority": 30, "protected": true, "required": false },
+        { "id": "emergency_investigator_badge", "nameZh": "紧急授予型搜查官徽章", "nameEn": "Emergency Investigator Badge", "startFloor": 1, "endFloor": 15, "priority": 32, "protected": true, "required": false },
+        { "id": "ashen_constellation_blessing", "nameZh": "灰色星座的加护", "nameEn": "Ashen Constellation's Blessing", "startFloor": 1, "endFloor": 15, "priority": 34, "protected": true, "required": false },
+        { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 15, "priority": 36, "protected": true, "required": false },
+        { "id": "bell_of_truth", "nameZh": "真理之钟", "nameEn": "Bell of Truth", "startFloor": 1, "endFloor": 15, "priority": 38, "protected": true, "required": false },
+        { "id": "bridle", "nameZh": "枷锁", "nameEn": "Bridle", "startFloor": 6, "endFloor": 15, "priority": 40, "protected": true, "required": true },
+        { "id": "piece_of_relationship", "nameZh": "缘分残片", "nameEn": "Piece of Relationship", "startFloor": 6, "endFloor": 15, "priority": 45, "protected": true, "required": false },
+        { "id": "lunar_memory", "nameZh": "月之记忆", "nameEn": "Lunar Memory", "startFloor": 6, "endFloor": 15, "priority": 50, "protected": true, "required": false },
+        { "id": "the_book_of_the_homeland_swordplay", "nameZh": "本国剑谱", "nameEn": "The Book of the Homeland Swordplay", "startFloor": 6, "endFloor": 15, "priority": 52, "protected": true, "required": false },
+        { "id": "combustion_gloves", "nameZh": "点火手套", "nameEn": "Combustion Gloves", "startFloor": 6, "endFloor": 10, "priority": 55, "protected": true, "required": false },
+        { "id": "re_ignition_plug", "nameZh": "重燃火花塞", "nameEn": "Re-ignition Plug", "startFloor": 6, "endFloor": 10, "priority": 56, "protected": true, "required": false },
+        { "id": "unhatched_embers", "nameZh": "未孵化的火种", "nameEn": "Unhatched Embers", "startFloor": 11, "endFloor": 15, "priority": 65, "protected": true, "required": false },
+        { "id": "mid_range_k_corp_ampule", "nameZh": "量产型K公司安瓿", "nameEn": "Mid-range K Corp. Ampule", "startFloor": 11, "endFloor": 15, "priority": 70, "protected": true, "required": true }
+      ],
+      "fusionRecipes": [
+        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["鬼附鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 10, "keyword": "sinking", "skipIfPseudoSolo": false },
+        { "resultId": "unmailed_letter", "resultNameZh": "未寄出的信", "materials": ["破损的雨伞", "破碎的眼镜"], "startFloor": 3, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": false },
+        { "resultId": "spicebush_glasses_mailed_letter", "resultNameZh": "山茶花、眼镜和送达的信", "materials": ["山茶花枝", "破碎的眼镜", "未寄出的信"], "startFloor": 4, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": true },
+        { "resultId": "the_book_of_the_homeland_swordplay", "resultNameZh": "本国剑谱", "materials": ["磨损的砥石", "红色流苏", "无纹的刀镡"], "startFloor": 6, "endFloor": 15, "keyword": "slash", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 3 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 0],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": false,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
       }
     },
     {
@@ -193,7 +254,7 @@
       "targetGifts": [
         { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
         { "id": "close_combat_textbook", "nameZh": "近身格斗术教材", "nameEn": "Close Combat Textbook", "startFloor": 3, "endFloor": 5, "priority": 15, "protected": true, "required": false },
-        { "id": "darkflame_smoking_pipe", "nameZh": "暗焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
+        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
       ],
       "fusionRecipes": [],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
@@ -261,7 +322,7 @@
         { "id": "white_gossypium", "nameZh": "白棉花", "nameEn": "White Gossypium", "startFloor": 1, "endFloor": 5, "priority": 40, "protected": false, "required": false }
       ],
       "fusionRecipes": [
-        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "生锈的嘴套"], "startFloor": 1, "endFloor": 5, "keyword": "bleed", "skipIfPseudoSolo": false }
+        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "锈蚀的笼头"], "startFloor": 1, "endFloor": 5, "keyword": "bleed", "skipIfPseudoSolo": false }
       ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
@@ -449,7 +510,7 @@
         { "id": "manor_music_box", "nameZh": "宅邸模型八音盒", "nameEn": "Music Box", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false }
       ],
       "fusionRecipes": [
-        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["闹鬼的鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false }
+        { "resultId": "hoarfrost_footprint", "resultNameZh": "霜冻足迹", "materials": ["鬼附鞋", "冰封的哀嚎"], "startFloor": 1, "endFloor": 5, "keyword": "sinking", "skipIfPseudoSolo": false }
       ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {

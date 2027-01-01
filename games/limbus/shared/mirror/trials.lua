@@ -40,6 +40,7 @@ local WEIGHTS = {
         final_power = 40.0,
         clash_power = 30.0,
         offense_level = 9.0,
+        enemy_level = 5.0,
         damage_dealt = 3.0,
         damage_taken = 1.2,
         defense_level = 2.0,
@@ -54,6 +55,7 @@ local WEIGHTS = {
         final_power = 48.0,
         clash_power = 36.0,
         offense_level = 11.0,
+        enemy_level = 5.0,
         damage_dealt = 3.5,
         damage_taken = 0.3,
         defense_level = 0.3,
@@ -68,6 +70,7 @@ local WEIGHTS = {
         final_power = 48.0,
         clash_power = 40.0,
         offense_level = 12.0,
+        enemy_level = 6.0,
         damage_dealt = 3.5,
         damage_taken = 1.0,
         defense_level = 1.5,
@@ -82,6 +85,7 @@ local WEIGHTS = {
         final_power = 32.0,
         clash_power = 22.0,
         offense_level = 5.0,
+        enemy_level = 4.0,
         damage_dealt = 2.0,
         damage_taken = 2.5,
         defense_level = 5.0,
@@ -96,6 +100,7 @@ local WEIGHTS = {
         final_power = 22.0,
         clash_power = 15.0,
         offense_level = 4.0,
+        enemy_level = 3.0,
         damage_dealt = 1.5,
         damage_taken = 0.8,
         defense_level = 1.0,
@@ -113,9 +118,10 @@ local TRIAL_PATTERNS = {
     { kind = "final_power", terms = { "最终威力", "最終威力", "final power", "finalpower" }, default_val = 1 },
     { kind = "clash_power", terms = { "拼点威力", "拚點威力", "clash power", "clashpower" }, default_val = 1 },
     { kind = "offense_level", terms = { "攻击等级", "攻擊等級", "offense level", "offenselevel", "off. level" }, default_val = 3 },
+    { kind = "enemy_level", terms = { "敌方等级", "敵方等級", "enemy level", "enemylevel" }, default_val = 1 },
     { kind = "defense_level", terms = { "防御等级", "防禦等級", "defense level", "defenselevel", "def. level" }, default_val = 3 },
-    { kind = "damage_dealt", terms = { "造成伤害", "造成傷害", "伤害量", "傷害量", "damage dealt", "damagedealt" }, default_val = 15 },
-    { kind = "damage_taken", terms = { "受到伤害", "受到傷害", "所受伤害", "所受傷害", "damage taken", "damagetaken", "damage received" }, default_val = 15 },
+    { kind = "damage_dealt", terms = { "造成的伤害", "造成的傷害", "造成伤害", "造成傷害", "伤害量", "傷害量", "damage dealt", "damagedealt" }, default_val = 15 },
+    { kind = "damage_taken", terms = { "受到的伤害", "受到的傷害", "受到伤害", "受到傷害", "所受伤害", "所受傷害", "damage taken", "damagetaken", "damage received" }, default_val = 15 },
     { kind = "max_hp", terms = { "体力上限", "體力上限", "最大生命", "max hp", "maxhp" }, default_val = 15 },
 }
 
@@ -144,6 +150,34 @@ local function extract_number_near(norm, end_pos, default_val)
     return default_val
 end
 
+local function find_fuzzy_term_end(norm, term)
+    -- Only allow 1-codepoint fuzzy match for non-ASCII CJK terms >= 4 codepoints.
+    if string.byte(term, 1) == nil or string.byte(term, 1) < 0x80 then return nil end
+    local term_cps = util.utf8_chars(term)
+    local tlen = #term_cps
+    if tlen < 4 then return nil end
+    local norm_cps = util.utf8_chars(norm)
+    local nlen = #norm_cps
+    if nlen < tlen then return nil end
+    local starts = {}
+    local p = 1
+    while p <= #norm do
+        starts[#starts + 1] = p
+        local _, np = util.utf8_decode(norm, p)
+        p = np
+    end
+    local win = {}
+    for i = 1, nlen - tlen + 1 do
+        for k = 1, tlen do win[k] = norm_cps[i + k - 1] end
+        if util.levenshtein(win, term_cps, false) <= 1 then
+            local end_idx = i + tlen - 1
+            local end_byte = starts[end_idx + 1] and (starts[end_idx + 1] - 1) or #norm
+            return starts[i], end_byte
+        end
+    end
+    return nil
+end
+
 local function parse_trials(text)
     local norm = normalize_text(text)
     if norm == "" then return {} end
@@ -163,6 +197,15 @@ local function parse_trials(text)
             local val = extract_number_near(norm, e, spec.default_val)
             best_val = (best_val or 0) + val
             search_from = e + 1
+        end
+        if best_val == nil then
+            for _, term in ipairs(spec.terms) do
+                local fs, fe = find_fuzzy_term_end(norm, term)
+                if fs ~= nil and fe ~= nil then
+                    best_val = extract_number_near(norm, fe, spec.default_val)
+                    break
+                end
+            end
         end
         if best_val ~= nil then
             found[#found + 1] = { kind = spec.kind, value = best_val }

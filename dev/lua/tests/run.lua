@@ -66,6 +66,7 @@ local function test_spiderweb_gate(check, prep, obs_mod, set_responder)
     }, 1)
     check(mirror_req.require_spiderweb == true and mirror_req.spiderweb_confirmed == false, "Mirror.new requires spiderweb unconfirmed")
     check(mirror_req.defense_for_solo_state.observer.no_revive == false, "Mirror.new keeps no_revive false until confirmed")
+    mirror_req.entered_prepare = true -- fresh run: initial gift/observe flow was entered
     local ok_gate, err_gate = pcall(function() mirror_req:ensure_spiderweb_confirmed("team_page") end)
     check(not ok_gate and tostring(err_gate):find("赤红纠缠的蜘蛛巢", 1, true) ~= nil, "ensure_spiderweb_confirmed blocks unconfirmed battle")
 
@@ -1597,7 +1598,7 @@ local function run_tests()
     do
         check(defs.cfg.screenshot_interval == 0.20, "default screenshot_interval=0.20")
         check(defs.cfg.mouse_action_interval == 0.09, "default mouse_action_interval=0.09")
-        check(defs.cfg.mouse_down_duration == 0.09, "default mouse_down_duration=0.09")
+        check(defs.cfg.mouse_down_duration == 0.13, "default mouse_down_duration=0.13")
 
         local blank_clicks = 0
         local return_clicks = 0
@@ -1647,6 +1648,27 @@ local function run_tests()
             return { ok = true }
         end
         check(s:_get_cost(false) == 1, "cost rec-only fallback parses single digit 1")
+
+        -- single-digit '0' tight-left crop fallback when full-box rec returns empty
+        local seen_full_w = nil
+        local seen_tight_w = nil
+        rpc_responder = function(op, a)
+            if op == "get_bbox" then return { found = true, bbox = { 856, 170, 987, 241 } } end
+            if op == "get_text_from_screenshot" then return { ok = true, items = {} } end
+            if op == "ocr_rec_text" then
+                local c = a and a.crop
+                local cw = c and (c[3] - c[1]) or 0
+                if seen_full_w == nil then
+                    seen_full_w = cw
+                    return { ok = true, text = "" }
+                end
+                seen_tight_w = cw
+                return { ok = true, text = "0" }
+            end
+            return { ok = true }
+        end
+        check(s:_get_cost(false) == 0 and seen_tight_w ~= nil and seen_full_w ~= nil and seen_tight_w < seen_full_w * 0.5,
+            "cost tight-left rec fallback parses single digit 0")
 
         -- sell_gifts resets aggressive model back to clam and caps stuck sell_gift_confirm clicks
         local models_seen = {}
@@ -2642,7 +2664,10 @@ local function run_tests()
 
             -- Shop skill replacement: successful normal-shop replacement is not re-checked after refreshes on same floor
             local rp_calls = 0
-            Auto_r.find_element = function() return nil end
+            Auto_r.find_element = function(_, opts)
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
             sh.current_floor = 1
             sh._skill_replaced_floor = nil
             sh._skill_last_confirmed = nil
@@ -2728,6 +2753,7 @@ local function run_tests()
             -- Shop system fuse: only_system_fuse must enter fuse UI; fuse_label false positive on shop home must not skip enter_fuse
             local saved_set_model_f = Auto_r.set_model
             local saved_wall_f = Auto_r.wall_s
+            local saved_now_f = Auto_r.now_s
             local saved_click_f = Auto_r.click_element
             local saved_find_f = Auto_r.find_element
             local saved_take_f = Auto_r.take_screenshot
@@ -2737,9 +2763,11 @@ local function run_tests()
             local fuse_screen = "home"
             local fuse_enters = 0
             local home_label_probes = 0
+            local fuse_now = 0.0
             Auto_r.set_model = function() end
-            Auto_r.wall_s = function() return 0 end
-            Auto_r.sleep = function() end
+            Auto_r.wall_s = function() return fuse_now end
+            Auto_r.now_s = function() return fuse_now end
+            Auto_r.sleep = function(dt) fuse_now = fuse_now + (dt or 0.1) end
             Auto_r.take_screenshot = function() return {} end
             Auto_r.mouse_to_blank = function() end
             Auto_r.mouse_click_blank = function() end
@@ -2777,6 +2805,9 @@ local function run_tests()
             end
             Auto_r.find_element = function(path, opts)
                 local ft = opts and opts.find_type or "image"
+                if path == "mirror/shop/gifts_list_block.png" and fuse_screen == "fuse" then
+                    return { 400, 300 }
+                end
                 if path == "mirror/shop/fuse_label.png" then
                     if ft == "image_with_multiple_targets" then
                         if fuse_screen == "fuse" then return { { 100, 100 } } end
@@ -2827,12 +2858,120 @@ local function run_tests()
                 "normal fuse then system fuse still enters fuse UI instead of trusting fuse_label probe")
             Auto_r.set_model = saved_set_model_f
             Auto_r.wall_s = saved_wall_f
+            Auto_r.now_s = saved_now_f
             Auto_r.click_element = saved_click_f
             Auto_r.find_element = saved_find_f
             Auto_r.take_screenshot = saved_take_f
             Auto_r.sleep = saved_sleep_f
             Auto_r.mouse_click_blank = saved_blank_f
             Auto_r.mouse_to_blank = saved_to_blank_f
+
+            -- aggressive_fuse: skip the redundant second aggressive pass when normal fuse changed nothing
+            do
+                local saved_blk = Auto_r.mouse_click_blank
+                Auto_r.mouse_click_blank = function() end
+                local function run_case(normal_fused)
+                    local calls = { aggressive = 0, normal = 0, system = 0, enters = 0 }
+                    local sh = in_shop.Shop.new(defs.make_team_setting({
+                        team_system = 6,
+                        shop_strategy = 2,
+                        do_not_fuse = false,
+                    }))
+                    sh.enter_fuse = function() calls.enters = calls.enters + 1; return true end
+                    sh.fuse_useless_gifts_aggressive = function() calls.aggressive = calls.aggressive + 1 end
+                    sh.fuse_useless_gifts = function() calls.normal = calls.normal + 1; return normal_fused end
+                    sh.fuse_system_gifts = function() calls.system = calls.system + 1; return true end
+                    sh:fuse_gift()
+                    return calls
+                end
+                local c0 = run_case(false)
+                check(c0.aggressive == 1 and c0.normal == 1 and c0.system == 1 and c0.enters == 2,
+                    "aggressive_fuse skips redundant second aggressive pass when normal fuse is a no-op")
+                local c1 = run_case(true)
+                check(c1.aggressive == 2 and c1.normal == 1 and c1.system == 1 and c1.enters == 3,
+                    "aggressive_fuse reruns aggressive pass after normal fuse actually fuses")
+                Auto_r.mouse_click_blank = saved_blk
+            end
+
+            -- fuse_system_gifts: when authoritative built-in recipe scan finds no recipe, do not
+            -- fall back to legacy result templates (which caused a false-positive 6s confirm loop),
+            -- and stop scanning pages when the gift list thumb does not move.
+            do
+                local saved_m = {
+                    set_model = Auto_r.set_model,
+                    wall_s = Auto_r.wall_s,
+                    now_s = Auto_r.now_s,
+                    sleep = Auto_r.sleep,
+                    take_ss = Auto_r.take_screenshot,
+                    find_el = Auto_r.find_element,
+                    match_gift = Auto_r.match_gift,
+                    mouse_click = Auto_r.mouse_click,
+                    mouse_drag = Auto_r.mouse_drag,
+                    mouse_blank = Auto_r.mouse_click_blank,
+                    click_el = Auto_r.click_element,
+                }
+                local match_calls = 0
+                local legacy_probes = 0
+                local drag_calls = 0
+                local confirm_clicks = 0
+                local mock_now = 0.0
+                Auto_r.set_model = function() end
+                Auto_r.wall_s = function() mock_now = mock_now + 0.01; return mock_now end
+                Auto_r.now_s = function() return mock_now end
+                Auto_r.sleep = function(dt) mock_now = mock_now + (dt or 0.1) end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.mouse_click = function() end
+                Auto_r.mouse_drag = function() drag_calls = drag_calls + 1 end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/road_in_mir/ego_gift_get_confirm_assets.png"
+                        or path == "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png"
+                    then
+                        confirm_clicks = confirm_clicks + 1
+                    end
+                    return false
+                end
+                Auto_r.match_gift = function()
+                    match_calls = match_calls + 1
+                    return {}
+                end
+                Auto_r.find_element = function(path, opts)
+                    if type(path) == "string" and string.find(path, "fusion_result/", 1, true) then
+                        legacy_probes = legacy_probes + 1
+                        return { 800, 500 }
+                    end
+                    if path == "mirror/shop/fuse_label.png" then
+                        return { { 100, 100 }, { 200, 200 } }
+                    end
+                    if path == "mirror/shop/gifts_list_block.png" then
+                        -- Static thumb position: simulates a one-page inventory that cannot scroll.
+                        return { 400, 300 }
+                    end
+                    return nil
+                end
+                local sh_sys = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 4,
+                    shop_strategy = 2,
+                    do_not_fuse = false,
+                }))
+                sh_sys.enter_fuse = function() return true end
+                local ok_sys = sh_sys:fuse_system_gifts()
+                check(ok_sys == true and legacy_probes == 0 and confirm_clicks == 0,
+                    "fuse_system_gifts skips legacy fallback when built-in matcher available")
+                check(match_calls == 15 and drag_calls == 2,
+                    "fuse_system_gifts stops page scans when inventory list cannot scroll")
+                Auto_r.set_model = saved_m.set_model
+                Auto_r.wall_s = saved_m.wall_s
+                Auto_r.now_s = saved_m.now_s
+                Auto_r.sleep = saved_m.sleep
+                Auto_r.take_screenshot = saved_m.take_ss
+                Auto_r.find_element = saved_m.find_el
+                Auto_r.match_gift = saved_m.match_gift
+                Auto_r.mouse_click = saved_m.mouse_click
+                Auto_r.mouse_drag = saved_m.mouse_drag
+                Auto_r.mouse_click_blank = saved_m.mouse_blank
+                Auto_r.click_element = saved_m.click_el
+            end
 
             -- Reward gift_pick post-select wait clicks confirm popup then exits cleanly
             local rw = require("shared.mirror.reward")
@@ -2853,7 +2992,10 @@ local function run_tests()
                 end
                 return false
             end
-            Auto_r.find_element = function() return nil end
+            Auto_r.find_element = function(_, opts)
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
             local w_ok = rw._wait_after_gift_select()
             check(w_ok == true and confirm_hits == 1, "reward _wait_after_gift_select dismisses confirm popup and exits")
             Auto_r.click_element = saved_click_el
@@ -2875,8 +3017,247 @@ local function run_tests()
             local eh = require("shared.battle.event_handling")
             local zh_levels = eh.extract_levels({ "不可选中 极低 极高 股 不可选中不可选中 极街" })
             check(#zh_levels == 7 and zh_levels[1] == "unavailable" and zh_levels[2] == "very low" and zh_levels[3] == "very high" and zh_levels[4] == "normal" and zh_levels[5] == "unavailable" and zh_levels[6] == "unavailable" and zh_levels[7] == "very high", "extract_levels parses zh tiers, ocr typos, and keeps unavailable offsets")
-            local zh_mix = eh.extract_levels({ "极高 普通 高 低 极低" })
-            check(#zh_mix == 5 and zh_mix[1] == "very high" and zh_mix[2] == "normal" and zh_mix[3] == "high" and zh_mix[4] == "low" and zh_mix[5] == "very low", "extract_levels handles all 5 zh tiers in order")
+            local zh_mix = eh.extract_levels({ "极高 普通 高 低 极低 极作 收代" })
+            check(#zh_mix == 7 and zh_mix[1] == "very high" and zh_mix[2] == "normal" and zh_mix[3] == "high" and zh_mix[4] == "low" and zh_mix[5] == "very low" and zh_mix[6] == "very low" and zh_mix[7] == "very low", "extract_levels handles all 5 zh tiers and conservative very-low OCR typos")
+
+            -- Shop skill recheck short-circuit: skip normal shop already replaced on same floor, keep super shop / next floor
+            local sh_sk = require("shared.mirror.in_shop.core").Shop.new({
+                team_system = 6,
+                skill_replacement = true,
+                skill_replacement_select = 2,
+                skill_replacement_mode = 3,
+                sinner_order = { 4, 0, 1, 2, 0, 3, 0, 6, 5, 0, 0, 0 },
+            })
+            local saved_find_sk = Auto_r.find_element
+            sh_sk.current_floor = 1
+            sh_sk._skill_replaced_floor = 1
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/super_shop_assets.png" then return nil end
+                return nil
+            end
+            sh_sk:replacement_skill()
+            check(sh_sk:_should_recheck_skill_after_refresh() == false, "normal shop replaced on same floor skips refresh skill recheck")
+            sh_sk.current_floor = 2
+            check(sh_sk:_should_recheck_skill_after_refresh() == true, "next floor re-enables refresh skill recheck")
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/super_shop_assets.png" then return { 100, 100 } end
+                return nil
+            end
+            local saved_sel = sh_sk.selected_id_skill_replacement
+            local saved_id_sk = sh_sk.id_skill_replacement
+            sh_sk.selected_id_skill_replacement = function() end
+            sh_sk.id_skill_replacement = function() end
+            sh_sk.current_floor = 1
+            sh_sk:replacement_skill()
+            check(sh_sk:_should_recheck_skill_after_refresh() == true, "super shop keeps refresh skill recheck enabled")
+            sh_sk.selected_id_skill_replacement = saved_sel
+            sh_sk.id_skill_replacement = saved_id_sk
+            Auto_r.find_element = saved_find_sk
+
+            -- Shop heal timeout stuck on heal UI returns false and saves debug crop; in_shop skips buy/fuse/enhance
+            local saved_set_model_ht = Auto_r.set_model
+            local saved_wall_ht = Auto_r.wall_s
+            local saved_click_ht = Auto_r.click_element
+            local saved_mclick_ht = Auto_r.mouse_click
+            local saved_dbg_ht = Auto_r.save_debug_crop
+            local heal_dbg_tags = {}
+            Auto_r.set_model = function() end
+            Auto_r.wall_s = function() return 0 end
+            Auto_r.sleep = function() end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.mouse_click = function() end
+            Auto_r.click_element = function() return false end
+            Auto_r.save_debug_crop = function(tag) heal_dbg_tags[#heal_dbg_tags + 1] = tag; return tag end
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/heal_sinner/heal_all_sinner_assets.png" then return { 200, 200 } end
+                return nil
+            end
+            local sh_ht = require("shared.mirror.in_shop.core").Shop.new({
+                team_system = 6,
+                ignore_shop = { 0, 0, 0, 0, 0 },
+                do_not_heal = false,
+                do_not_buy = false,
+                do_not_fuse = false,
+                do_not_enhance = false,
+                do_not_sell = true,
+                skill_replacement = false,
+            })
+            local ht_ok = sh_ht:heal_sinner()
+            check(ht_ok == false and heal_dbg_tags[1] == "shop_heal_leave_fail", "heal_sinner returns false and saves crop when stuck on heal screen")
+            local buy_called, fuse_called, enh_called = 0, 0, 0
+            local saved_hs_in = sh_ht.heal_sinner
+            local saved_buy_in = sh_ht.buy_gifts
+            local saved_fuse_in = sh_ht.fuse_gift
+            local saved_enh_in = sh_ht.enhance_gifts
+            sh_ht.heal_sinner = function() return false end
+            sh_ht.buy_gifts = function() buy_called = buy_called + 1 end
+            sh_ht.fuse_gift = function() fuse_called = fuse_called + 1 end
+            sh_ht.enhance_gifts = function() enh_called = enh_called + 1 end
+            Auto_r.find_element = function(path)
+                if path == "mirror/road_in_mir/legend_assets.png" then return { 50, 50 } end
+                if path == "mirror/shop/heal_sinner/heal_sinner_return_assets.png" then return { 100, 100 } end
+                return nil
+            end
+            sh_ht:in_shop(1)
+            check(buy_called == 0 and fuse_called == 0 and enh_called == 0, "in_shop skips buy/fuse/enhance cascade when heal fails to return home")
+            sh_ht.heal_sinner = saved_hs_in
+            sh_ht.buy_gifts = saved_buy_in
+            sh_ht.fuse_gift = saved_fuse_in
+            sh_ht.enhance_gifts = saved_enh_in
+            Auto_r.set_model = saved_set_model_ht
+            Auto_r.wall_s = saved_wall_ht
+            Auto_r.click_element = saved_click_ht
+            Auto_r.mouse_click = saved_mclick_ht
+            Auto_r.save_debug_crop = saved_dbg_ht
+
+            -- Shop dual-system formula fuse: primary runs on F1, secondary runs only when floor >= start_floor and action[1] == 1
+            local fused_kws = {}
+            local sh_dual = require("shared.mirror.in_shop.core").Shop.new({
+                team_system = 6, -- charge
+                shop_strategy = 1,
+                only_system_fuse = true,
+                do_not_fuse = false,
+                second_system = true,
+                second_system_select = 2, -- tremor (0-based)
+                second_system_start_floor = 2,
+                second_system_action = { 1, 1, 1, 0 },
+                route_id = "haute_couture_charge_tremor_route",
+            })
+            local saved_ef_d = sh_dual.enter_fuse
+            local saved_find_d = Auto_r.find_element
+            sh_dual.enter_fuse = function(_, kw)
+                fused_kws[#fused_kws + 1] = tostring(kw)
+                return true
+            end
+            Auto_r.find_element = function(_, opts)
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.mouse_click_blank = function() end
+            sh_dual.current_floor = 1
+            sh_dual:fuse_system_gifts()
+            check(#fused_kws == 1 and fused_kws[1] == "charge", "dual-system formula fuse skips second system before start floor")
+            fused_kws = {}
+            sh_dual.current_floor = 2
+            sh_dual:fuse_system_gifts()
+            check(#fused_kws == 2 and fused_kws[1] == "charge" and fused_kws[2] == "tremor", "dual-system formula fuse enters charge then tremor on floor >= start_floor")
+            sh_dual.enter_fuse = saved_ef_d
+            Auto_r.find_element = saved_find_d
+
+            -- Shop buy after refresh: buys refreshed gifts BEFORE calling replacement_skill
+            local order_log = {}
+            local sh_ord = require("shared.mirror.in_shop.core").Shop.new({
+                team_system = 6,
+                shopping_strategy = false,
+                do_not_buy = false,
+                skill_replacement = true,
+                max_keyword_refresh = 0,
+                max_normal_refresh = 1,
+                ignore_shop = { 0, 0, 0, 0, 0 },
+            })
+            local ref_done = false
+            local saved_cost_o = sh_ord._get_cost
+            local saved_rs_o = sh_ord.replacement_skill
+            local saved_click_o = Auto_r.click_element
+            local saved_find_o = Auto_r.find_element
+            local saved_mact_o = Auto_r.mouse_action_with_pos
+            local saved_mblk_o = Auto_r.mouse_click_blank
+            sh_ord._get_cost = function() return ref_done and 140 or 308 end
+            sh_ord.replacement_skill = function() order_log[#order_log + 1] = "skill" end
+            Auto_r.mouse_action_with_pos = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.find_element = function(path, opts)
+                if ref_done and path == "mirror/shop/enhance_gifts/shop_charge.png" then
+                    return { { 400, 300 } }
+                end
+                if path == "mirror/shop/shop_coins_assets.png" then return { 100, 100 } end
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/refresh_assets.png" and not ref_done then
+                    ref_done = true
+                    order_log[#order_log + 1] = "refresh"
+                    return true
+                end
+                if path == "mirror/shop/purchase_assets.png" then
+                    order_log[#order_log + 1] = "buy"
+                    return true
+                end
+                return false
+            end
+            sh_ord:buy_gifts()
+            check(#order_log == 3 and order_log[1] == "refresh" and order_log[2] == "buy" and order_log[3] == "skill",
+                "buy_gifts buys refreshed gift before calling replacement_skill")
+            sh_ord._get_cost = saved_cost_o
+            sh_ord.replacement_skill = saved_rs_o
+            Auto_r.click_element = saved_click_o
+            Auto_r.find_element = saved_find_o
+            Auto_r.mouse_action_with_pos = saved_mact_o
+            Auto_r.mouse_click_blank = saved_mblk_o
+
+            -- Reward card saves diagnostic screenshot once on retry #2 and skips mouse_to_blank while cooling down
+            local rc_t = require("shared.mirror.reward_card")
+            local saved_now_rc = Auto_r.now_s
+            local saved_wall_rc = Auto_r.wall_s
+            local saved_click_rc = Auto_r.click_element
+            local saved_mclick_rc = Auto_r.mouse_click
+            local saved_setm_rc = Auto_r.set_model
+            local saved_dbg_rc = Auto_r.save_debug_crop
+            local rc_now = 0.0
+            local rc_blanks = 0
+            local rc_dbg = {}
+            local rc_clicks = 0
+            Auto_r.now_s = function() return rc_now end
+            Auto_r.wall_s = function() return rc_now end
+            Auto_r.set_model = function() end
+            Auto_r.sleep = function(dt) rc_now = rc_now + (dt or 0.1) end
+            Auto_r.take_screenshot = function() rc_now = rc_now + 0.6; return {} end
+            Auto_r.mouse_to_blank = function() rc_blanks = rc_blanks + 1 end
+            Auto_r.mouse_click = function() rc_clicks = rc_clicks + 1 end
+            Auto_r.save_debug_crop = function(tag) rc_dbg[#rc_dbg + 1] = tag; return tag end
+            Auto_r.click_element = function(path)
+                if path == "mirror/get_reward_card/gain_ego.png" then return true end
+                return false
+            end
+            Auto_r.find_element = function(path)
+                if path == "mirror/get_reward_card/get_reward_card_confirm_assets.png" and rc_clicks < 4 then
+                    return { 1200, 900 }
+                end
+                if path == "mirror/road_in_mir/legend_assets.png" and rc_clicks >= 4 then
+                    return { 50, 50 }
+                end
+                return nil
+            end
+            local rc_ok = rc_t.get_reward_card(3)
+            check(rc_ok == true and #rc_dbg == 2 and rc_dbg[1] == "reward_card_enter" and rc_dbg[2] == "reward_card_retry_2" and rc_clicks == 4, "reward_card saves enter once and retry #2 diagnostic screenshot once")
+            Auto_r.now_s = saved_now_rc
+            Auto_r.wall_s = saved_wall_rc
+            Auto_r.click_element = saved_click_rc
+            Auto_r.mouse_click = saved_mclick_rc
+            Auto_r.set_model = saved_setm_rc
+            Auto_r.save_debug_crop = saved_dbg_rc
+
+            -- Debug capture API: forwards category/floor/meta and short-circuits when __LIMBUS_DEBUG_LOGS == false
+            local cap_calls = {}
+            local prev_dbg_flag = rawget(_G, "__LIMBUS_DEBUG_LOGS")
+            rpc_responder = function(op, args)
+                if op == "save_debug_crop" then
+                    cap_calls[#cap_calls + 1] = args
+                    return { ok = true, path = "debug/captures/run1/shop/0001_test.png" }
+                end
+                return { ok = true }
+            end
+            _G.__LIMBUS_DEBUG_LOGS = true
+            local cap_p = Auto_r.debug_capture("shop", "test_tag", { 1, 2, 3, 4 }, { hit = 2 }, 3)
+            check(cap_p == "debug/captures/run1/shop/0001_test.png" and #cap_calls == 1 and cap_calls[1].category == "shop" and cap_calls[1].floor == 3 and cap_calls[1].meta.hit == 2,
+                "debug_capture forwards category/floor/meta to save_debug_crop RPC")
+            -- Re-test short-circuit behavior using raw save_debug_crop guard
+            _G.__LIMBUS_DEBUG_LOGS = false
+            local cap_off = Auto_r.save_debug_crop("test_tag", { 1, 2, 3, 4 }, { category = "ocr" })
+            check(cap_off == nil and #cap_calls == 1, "save_debug_crop short-circuits with zero RPC when __LIMBUS_DEBUG_LOGS == false")
+            _G.__LIMBUS_DEBUG_LOGS = prev_dbg_flag
 
             -- Empty info log suppression
             local rpc_mod = require("shared.runtime.limbus_auto.rpc")
@@ -2887,6 +3268,1164 @@ local function run_tests()
             end
             rpc_mod.log("info", "")
             check(logged_empty == 0, "rpc.log drops empty messages")
+
+            -- UTF-8 safe truncation never splits multi-byte characters
+            local s_zh = "受到的伤害"
+            local t5 = util.utf8_trunc(s_zh, 5)
+            local t6 = util.utf8_trunc(s_zh, 6)
+            check(t5 == "受" and t6 == "受到", "util.utf8_trunc cuts on UTF-8 codepoint boundaries")
+
+            -- Trials parser handles "受到的伤害", "造成的伤害", and "敌方等级"
+            local tr_mod = require("shared.mirror.trials")
+            local tr_parsed = tr_mod.parse_trials("敌方等级增加 +2 受到的伤害 -7.5%，造成的伤害 +7.5%")
+            local tr_map = {}
+            for _, item in ipairs(tr_parsed) do tr_map[item.kind] = item.value end
+            check(tr_map.enemy_level == 2 and tr_map.damage_taken == 7.5 and tr_map.damage_dealt == 7.5,
+                "trials.parse_trials parses enemy_level, damage_taken(的), damage_dealt(的)")
+
+            -- team_config single-team team_number > 1 auto-clones missing team entry
+            local tc_mod = require("shared.mirror.team_config")
+            local tc_cfg = {
+                teams = { ["1"] = defs.make_team_setting({ team_system = 0 }) },
+                teams_active_queue = {},
+            }
+            tc_mod.apply_mirror_opts(tc_cfg, nil, { team_number = 4, team_system = 5 })
+            check(type(tc_cfg.teams["4"]) == "table" and tc_cfg.teams["4"].team_system == 5
+                and util.deep_eq(tc_cfg.teams_active_queue, { 4 })
+                and tc_cfg.teams_be_select[4] == true,
+                "team_config creates missing slot for single-team team_number=4")
+
+            -- enter_fuse waits until keyword modal closes (via keyword_<sys>.png disappearing,
+            -- NOT fuse_gift_confirm_assets.png which collides with "✓ 合成" underneath) and re-clicks once
+            local sh_fc = in_shop.Shop.new(defs.make_team_setting({ team_system = 5 }))
+            local fc_now = 0.0
+            local fc_clicks = 0
+            local fc_modal_open = true
+            local saved_fc_now = Auto_r.now_s
+            local saved_fc_click = Auto_r.click_element
+            local saved_fc_find = Auto_r.find_element
+            local saved_fc_mclick = Auto_r.mouse_click
+            local saved_fc_setm = Auto_r.set_model
+            Auto_r.now_s = function() return fc_now end
+            Auto_r.sleep = function(dt) fc_now = fc_now + (dt or 0.1) end
+            Auto_r.set_model = function() end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.mouse_to_blank = function() end
+            Auto_r.mouse_click = function() fc_clicks = fc_clicks + 100 end -- must NOT blind-click confirm_still
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/keyword/keyword_charge.png" then return true end
+                if path == "mirror/shop/fuse_gift_confirm_assets.png" then
+                    fc_clicks = fc_clicks + 1
+                    if fc_clicks >= 2 then fc_modal_open = false end
+                    return true
+                end
+                return false
+            end
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/keyword/keyword_charge.png" and fc_modal_open then
+                    return { 800, 600 }
+                end
+                -- Simulate underlying "✓ 合成" colliding with fuse_gift_confirm_assets.png even after close.
+                if path == "mirror/shop/fuse_gift_confirm_assets.png" then
+                    return { 1120, 870 }
+                end
+                if path == "mirror/shop/fuse_to_select_keyword_assets.png" and not fc_modal_open then
+                    return { 550, 500 }
+                end
+                return nil
+            end
+            local fc_ok = sh_fc:enter_fuse("charge")
+            check(fc_ok == true and fc_clicks == 2 and not fc_modal_open,
+                "enter_fuse detects close via keyword_<sys>.png and ignores colliding checkmark")
+
+            -- Also verify immediate close with colliding underlying checkmark does NOT re-click "✓ 合成"
+            fc_now = 0.0
+            fc_clicks = 0
+            fc_modal_open = false
+            local fc_ok2 = sh_fc:enter_fuse("charge")
+            check(fc_ok2 == true and fc_clicks == 1,
+                "enter_fuse returns immediately without re-clicking underlying checkmark after close")
+            Auto_r.now_s = saved_fc_now
+            Auto_r.click_element = saved_fc_click
+            Auto_r.find_element = saved_fc_find
+            Auto_r.mouse_click = saved_fc_mclick
+            Auto_r.set_model = saved_fc_setm
+
+            -- buy_gifts prioritizes Tier III gift over Tier II gift and avoids shifting earlier grid items
+            local sh_pri = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 6,
+                max_keyword_refresh = 0,
+                max_normal_refresh = 0,
+                ignore_shop = { 0, 0, 0, 0, 0 },
+            }))
+            local clicked_pos = {}
+            local saved_p_cost = sh_pri._get_cost
+            local saved_p_find = Auto_r.find_element
+            local saved_p_click = Auto_r.click_element
+            local saved_p_mact = Auto_r.mouse_action_with_pos
+            local saved_p_mblk = Auto_r.mouse_click_blank
+            local buy_step = 0
+            sh_pri._get_cost = function() return buy_step == 0 and 334 or 66 end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.mouse_action_with_pos = function(pos) clicked_pos[#clicked_pos + 1] = { pos[1], pos[2] } end
+            Auto_r.find_element = function(path, opts)
+                if path == "mirror/shop/enhance_gifts/shop_charge.png" then
+                    return { { 400, 300 }, { 700, 520 } }
+                end
+                if path == "mirror/shop/level_III_to_buy.png" then
+                    return { { 700, 500 } }
+                end
+                if path == "mirror/shop/shop_coins_assets.png" then return { 100, 100 } end
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/purchase_assets.png" then
+                    buy_step = buy_step + 1
+                    return buy_step == 1
+                end
+                return false
+            end
+            sh_pri:buy_gifts()
+            check(#clicked_pos >= 2 and clicked_pos[1][1] == 700 and clicked_pos[2][1] == 400,
+                "buy_gifts buys Tier III before Tier II without shifting earlier slot coordinates")
+            sh_pri._get_cost = saved_p_cost
+            Auto_r.find_element = saved_p_find
+            Auto_r.click_element = saved_p_click
+            Auto_r.mouse_action_with_pos = saved_p_mact
+            Auto_r.mouse_click_blank = saved_p_mblk
+
+            -- shop skips duplicate replacement_skill when buy already checked it with no further refresh
+            local sh_dup = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 5,
+                skill_replacement = true,
+                do_not_heal = true,
+                do_not_sell = true,
+                do_not_fuse = true,
+                do_not_enhance = true,
+                do_not_buy = false,
+            }))
+            local skill_calls = 0
+            sh_dup.buy_gifts = function(self) self._skill_post_buy_checked_floor = self.current_floor end
+            sh_dup.replacement_skill = function() skill_calls = skill_calls + 1 end
+            rpc_responder = function(op, a)
+                if op == "screenshot" then return { ok = true, w = 1920, h = 1080 } end
+                if op == "find_element" and a.target == "mirror/road_in_mir/legend_assets.png" then
+                    return { found = true, x = 50, y = 50 }
+                end
+                return { ok = true }
+            end
+            sh_dup:in_shop(2)
+            check(skill_calls == 0, "shop skips duplicate replacement_skill after unrefreshed post-buy check")
+
+            -- event_handling pads sinner_bbox top upward without going below 0
+            local ev_pad = require("shared.battle.event_handling")
+            local saved_load_ev = Auto_r.load_image
+            local saved_bbox_ev = Auto_r.get_bbox
+            local saved_win_ev = rawget(cfg_mod.cfg, "set_win_size")
+            local seen_crop_y1 = nil
+            rawset(cfg_mod.cfg, "set_win_size", 1080)
+            Auto_r.load_image = function() return {} end
+            Auto_r.get_bbox = function() return { 1, 915, 1413, 1080 } end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.black_out_red = function() end
+            Auto_r.mouse_action_with_pos = function() end
+            Auto_r.find_element = function(path, opts)
+                if path == "event/very_low.png" then
+                    seen_crop_y1 = opts and opts.my_crop and opts.my_crop[2]
+                    return { 120, 920 }
+                end
+                return nil
+            end
+            local ev_inst = ev_pad.EventHandling.new()
+            check(ev_inst:decision_event_handling() == true and seen_crop_y1 == 903,
+                "event_handling expands sinner_bbox top edge by 12px at 1080p")
+            Auto_r.load_image = saved_load_ev
+            Auto_r.get_bbox = saved_bbox_ev
+            rawset(cfg_mod.cfg, "set_win_size", saved_win_ev)
+
+            -- Wiki/catalog integration tests (Phases 1–3)
+            local rd_mod = require("shared.mirror.routes_data")
+            local hc_pri = rd_mod.get_priority_gift_ids("haute_couture_charge_tremor_route", 2)
+            local hc_pri_set = {}
+            for _, gid in ipairs(hc_pri) do hc_pri_set[gid] = true end
+            check(hc_pri_set["9055"] and hc_pri_set["9091"] and hc_pri_set["9182"] and hc_pri_set["9703"],
+                "routes_data resolves target and recipe material IDs (9055/9091/9182/9703)")
+            local hc_prot = rd_mod.get_protected_gift_ids("haute_couture_charge_tremor_route", 2)
+            local hc_prot_set = {}
+            for _, gid in ipairs(hc_prot) do hc_prot_set[gid] = true end
+            check(hc_prot_set["9055"] and hc_prot_set["9092"] and hc_prot_set["9100"] and not hc_prot_set["9091"],
+                "routes_data.get_protected_gift_ids returns only protected target IDs")
+
+            -- buy_gifts prioritizes route priority gift (via match_gift) above generic Tier III
+            local sh_gid = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 2, -- tremor
+                route_id = "haute_couture_charge_tremor_route",
+                max_keyword_refresh = 0,
+                max_normal_refresh = 0,
+                ignore_shop = { 0, 0, 0, 0, 0 },
+            }))
+            sh_gid.current_floor = 2
+            local gid_clicked = {}
+            local saved_g_cost = sh_gid._get_cost
+            local saved_g_find = Auto_r.find_element
+            local saved_g_click = Auto_r.click_element
+            local saved_g_mact = Auto_r.mouse_action_with_pos
+            local saved_g_mblk = Auto_r.mouse_click_blank
+            local saved_g_mg = Auto_r.match_gift
+            local g_step = 0
+            sh_gid._get_cost = function() return g_step == 0 and 300 or 32 end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.mouse_action_with_pos = function(pos) gid_clicked[#gid_clicked + 1] = { pos[1], pos[2] } end
+            Auto_r.match_gift = function(opts)
+                if opts and opts.crop and opts.crop[3] >= 900 then
+                    return { { id = "9091", score = 0.88, x = 900, y = 400, size = 64, tier = 3 } }
+                end
+                return {}
+            end
+            Auto_r.find_element = function(path, opts)
+                if path == "mirror/shop/enhance_gifts/shop_tremor.png" then
+                    return { { 400, 300 }, { 900, 400 } }
+                end
+                if path == "mirror/shop/level_III_to_buy.png" then
+                    return { { 400, 295 } }
+                end
+                if path == "mirror/shop/shop_coins_assets.png" then return { 100, 100 } end
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/purchase_assets.png" then
+                    g_step = g_step + 1
+                    return g_step == 1
+                end
+                return false
+            end
+            sh_gid:buy_gifts()
+            check(#gid_clicked >= 2 and gid_clicked[1][1] == 900 and gid_clicked[2][1] == 400,
+                "buy_gifts buys match_gift priority ID 9091 before generic Tier III")
+            sh_gid._get_cost = saved_g_cost
+            Auto_r.find_element = saved_g_find
+            Auto_r.click_element = saved_g_click
+            Auto_r.mouse_action_with_pos = saved_g_mact
+            Auto_r.mouse_click_blank = saved_g_mblk
+            Auto_r.match_gift = saved_g_mg
+
+            -- buy_gifts skips White Gossypium (9020) via match_gift without OCR
+            local sh_wg = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 1, -- bleed
+                max_keyword_refresh = 0,
+                max_normal_refresh = 0,
+            }))
+            local wg_ocr_calls = 0
+            local wg_bought = false
+            local saved_wg_cost = sh_wg._get_cost
+            local saved_wg_find = Auto_r.find_element
+            local saved_wg_click = Auto_r.click_element
+            local saved_wg_mact = Auto_r.mouse_action_with_pos
+            local saved_wg_mblk = Auto_r.mouse_click_blank
+            local saved_wg_mg = Auto_r.match_gift
+            local saved_wg_lang = Auto_r.find_language_text
+            sh_wg._get_cost = function() return 200 end
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.mouse_action_with_pos = function() end
+            Auto_r.find_language_text = function() wg_ocr_calls = wg_ocr_calls + 1; return false end
+            Auto_r.match_gift = function(opts)
+                if opts and opts.candidate_ids and opts.candidate_ids[1] == "9020" then
+                    return { { id = "9020", score = 0.94, x = 600, y = 400, size = 160, tier = 2 } }
+                end
+                return {}
+            end
+            Auto_r.find_element = function(path, opts)
+                if path == "mirror/shop/enhance_gifts/shop_bleed.png" then return { { 500, 350 } } end
+                if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                return nil
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/purchase_assets.png" then wg_bought = true; return true end
+                return false
+            end
+            sh_wg:buy_gifts()
+            check(wg_ocr_calls == 0 and wg_bought == true,
+                "buy_gifts detects White Gossypium 9020 via match_gift without OCR")
+            sh_wg._get_cost = saved_wg_cost
+            Auto_r.find_element = saved_wg_find
+            Auto_r.click_element = saved_wg_click
+            Auto_r.mouse_action_with_pos = saved_wg_mact
+            Auto_r.mouse_click_blank = saved_wg_mblk
+            Auto_r.match_gift = saved_wg_mg
+            Auto_r.find_language_text = saved_wg_lang
+
+            -- sell_gifts protects ID via match_gift without OCR, and fuzzy OCR catches 1-char typo
+            local sh_sp = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 6, -- charge
+                route_id = "haute_couture_charge_tremor_route",
+            }))
+            sh_sp.shop_sell_list = { "tremor" }
+            sh_sp.current_floor = 2
+            local sp_ocr_calls = 0
+            local sp_sold = 0
+            local sp_mode = 1
+            local saved_sp_find = Auto_r.find_element
+            local saved_sp_click = Auto_r.click_element
+            local saved_sp_mclick = Auto_r.mouse_click
+            local saved_sp_mblk = Auto_r.mouse_click_blank
+            local saved_sp_mg = Auto_r.match_gift
+            local saved_sp_lang = Auto_r.find_language_text
+            local saved_sp_txt = Auto_r.get_text_from_screenshot
+            Auto_r.take_screenshot = function() return {} end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_click = function() end
+            Auto_r.mouse_click_blank = function() end
+            Auto_r.find_language_text = function() sp_ocr_calls = sp_ocr_calls + 1; return false end
+            Auto_r.get_text_from_screenshot = function() return { "震颤耦命" } end
+            Auto_r.match_gift = function()
+                if sp_mode == 1 then return { { id = "9092", score = 0.91, x = 800, y = 400, size = 160, tier = 4 } } end
+                return {}
+            end
+            Auto_r.find_element = function(path)
+                if path == "mirror/shop/enhance_gifts/tremor.png" then return { 400, 400 } end
+                return nil
+            end
+            Auto_r.click_element = function(path)
+                if path == "mirror/shop/enhance_and_fuse_and_sell_confirm_assets.png" then sp_sold = sp_sold + 1; return true end
+                return false
+            end
+            sp_mode = 1
+            sh_sp:sell_gifts()
+            check(sp_sold == 0 and sp_ocr_calls == 0,
+                "sell_gifts protects via match_gift without calling OCR")
+            sp_mode = 2
+            sh_sp:sell_gifts()
+            check(sp_sold == 0 and sp_ocr_calls == 1,
+                "sell_gifts catches 1-char OCR typo via fuzzy_best_match fallback")
+            Auto_r.find_element = saved_sp_find
+            Auto_r.click_element = saved_sp_click
+            Auto_r.mouse_click = saved_sp_mclick
+            Auto_r.mouse_click_blank = saved_sp_mblk
+            Auto_r.match_gift = saved_sp_mg
+            Auto_r.find_language_text = saved_sp_lang
+            Auto_r.get_text_from_screenshot = saved_sp_txt
+
+            -- skill.lua id_skill_replacement uses match_portrait for hit/miss and falls back to OCR
+            local sh_sk = in_shop.Shop.new(defs.make_team_setting({
+                team_system = 5,
+                sinner_order = { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 }, -- Ryoshu (4)
+                skill_replacement = true,
+                skill_replacement_select = 0,
+            }))
+            local sk_replaced = 0
+            local sk_ocr = 0
+            local sk_case = 1
+            local saved_sk_find = Auto_r.find_element
+            local saved_sk_mclick = Auto_r.mouse_click
+            local saved_sk_mp = Auto_r.match_portrait
+            local saved_sk_lang = Auto_r.find_language_text
+            local saved_sk_rep = sh_sk._replace_selected_skill
+            local saved_sk_txt = Auto_r.get_text_from_screenshot
+            sh_sk._replace_selected_skill = function() sk_replaced = sk_replaced + 1 end
+            Auto_r.sleep = function() end
+            Auto_r.mouse_click = function() end
+            Auto_r.find_element = function() return { 935, 470 } end
+            Auto_r.find_language_text = function() sk_ocr = sk_ocr + 1; return sk_case == 3 end
+            Auto_r.get_text_from_screenshot = function() return {} end
+            Auto_r.match_portrait = function()
+                if sk_case == 1 then return { { id = "10401", score = 0.96, x = 935, y = 396, size = 72, tier = 1 } } end
+                if sk_case == 2 then return { { id = "10201", score = 0.97, x = 935, y = 396, size = 72, tier = 1 } } end
+                return {}
+            end
+            sk_case = 1; sh_sk:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+            sk_case = 2; sh_sk:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+            sk_case = 3; sh_sk:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+            check(sk_replaced == 2 and sk_ocr == 1,
+                "skill.lua match_portrait hits target(10401) and skips non-target(10201) without OCR, falls back on miss")
+            sh_sk._replace_selected_skill = saved_sk_rep
+            Auto_r.find_element = saved_sk_find
+            Auto_r.mouse_click = saved_sk_mclick
+            Auto_r.match_portrait = saved_sk_mp
+            Auto_r.find_language_text = saved_sk_lang
+            Auto_r.get_text_from_screenshot = saved_sk_txt
+
+            -- util.levenshtein, fuzzy_best_match, select_theme_pack fuzzy, and trials fuzzy
+            check(util.levenshtein("地狱鸡", "地狱鸣") == 1, "util.levenshtein UTF-8 edit distance")
+            local stp_mod = require("shared.mirror.select_theme_pack")
+            local fz_pack = stp_mod._fuzzy_match_theme_pack({ "地狱鸣" }, { weights = { ["地狱鸡"] = 3 }, entries = { { "地狱鸡", 3 } } })
+            check(fz_pack ~= nil and fz_pack.canonical == "地狱鸡" and fz_pack.value == 3,
+                "select_theme_pack fuzzy snaps '地狱鸣' -> '地狱鸡' (w=3)")
+            local fz_pack2 = stp_mod._fuzzy_match_theme_pack({ "被遗忘老们" }, { weights = { ["遗忘"] = 2 }, entries = { { "遗忘", 2 } } })
+            check(fz_pack2 ~= nil and fz_pack2.canonical == "被遗忘者们" and fz_pack2.value == 2,
+                "select_theme_pack fuzzy snaps '被遗忘老们' -> '被遗忘者们' (w=2)")
+            local tr_fz = tr_mod.parse_trials("硬币威刀 +1")
+            check(#tr_fz == 1 and tr_fz[1].kind == "coin_power" and tr_fz[1].value == 1,
+                "trials.parse_trials fuzzy matches 1-char CJK OCR typo '硬币威刀'")
+
+            -- Built-in fusion recipes + fuse_system candidate priority and material protection
+            do
+                local rec_mod = require("shared.mirror.recipes_data")
+                local r9100 = rec_mod.get_recipe("9100")
+                local r9092 = rec_mod.get_recipe("9092")
+                local r9090 = rec_mod.get_recipe("9090")
+                local ch_recs = rec_mod.get_recipes_for_keyword("charge")
+                check(r9100 ~= nil and #r9100.recipes == 1 and table.concat(r9100.recipes[1], "+") == "9069+9099+9182",
+                    "recipes_data contains 9100 (9069+9099+9182)")
+                check(r9092 ~= nil and #r9092.recipes == 1 and table.concat(r9092.recipes[1], "+") == "9031+9091+9165",
+                    "recipes_data contains 9092 (9031+9091+9165)")
+                check(r9090 ~= nil and #r9090.recipes == 2 and #ch_recs >= 3,
+                    "recipes_data preserves multi-variant recipes (9090) and keyword index (charge)")
+
+                local sh_fs = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6, -- charge
+                    route_id = "haute_couture_charge_tremor_route",
+                }))
+                sh_fs.current_floor = 2
+                local fs_cands, fs_prot = sh_fs:_build_candidate_recipes("charge")
+                check(#fs_cands > 0 and fs_cands[1].resultId == "9100" and fs_cands[1].is_route == true
+                    and fs_prot["9069"] and fs_prot["9099"] and fs_prot["9182"],
+                    "fuse_system prioritizes active route recipe 9100 and protects its materials")
+                local fs_owned_prot = {
+                    ["9069"] = { x = 1017, y = 440, score = 0.90 },
+                    ["9099"] = { x = 1161, y = 440, score = 0.90 },
+                    ["9182"] = { x = 1305, y = 440, score = 0.90 },
+                }
+                local hit_rec, hit_mats, hit_slots = sh_fs._find_ready_recipe(fs_cands, fs_owned_prot, fs_prot)
+                check(hit_rec ~= nil and hit_rec.resultId == "9100" and #hit_mats == 3 and #hit_slots == 3,
+                    "fuse_system matches ready route recipe 9100 with 3 slots")
+                local fake_generic = {
+                    { resultId = "9999", nameZh = "mock", tier = 3, variants = { { "9069", "9132" } }, is_route = false },
+                }
+                local blocked_rec = sh_fs._find_ready_recipe(fake_generic, {
+                    ["9069"] = { x = 1017, y = 440, score = 0.90 },
+                    ["9132"] = { x = 1161, y = 440, score = 0.90 },
+                }, fs_prot)
+                check(blocked_rec == nil,
+                    "fuse_system blocks lower-tier generic recipe from consuming protected route material 9069")
+            end
+
+            -- ocr_dict_data.IDENTITY_IDS covers all 200 identities and skill.lua passes them to match_portrait
+            do
+                local dict_mod = require("shared.mirror.ocr_dict_data")
+                local has_10117 = false
+                for _, iid in ipairs(dict_mod.IDENTITY_IDS or {}) do
+                    if iid == "10117" then has_10117 = true break end
+                end
+                check(type(dict_mod.IDENTITY_IDS) == "table" and #dict_mod.IDENTITY_IDS == 200 and has_10117,
+                    "ocr_dict_data.IDENTITY_IDS contains all 200 identities including 10117")
+                local seen_id_count = 0
+                local seen_10117 = false
+                local saved_sk2_find = Auto_r.find_element
+                local saved_sk2_mclick = Auto_r.mouse_click
+                local saved_sk2_mp = Auto_r.match_portrait
+                local saved_sk2_rep = sh_sk._replace_selected_skill
+                sh_sk._replace_selected_skill = function() end
+                Auto_r.find_element = function() return { 935, 470 } end
+                Auto_r.mouse_click = function() end
+                Auto_r.match_portrait = function(opts)
+                    local cids = opts and opts.candidate_ids or {}
+                    seen_id_count = #cids
+                    for _, iid in ipairs(cids) do
+                        if iid == "10117" then seen_10117 = true break end
+                    end
+                    return { { id = "10117", score = 0.95, x = 935, y = 396, size = 72, tier = 1 } }
+                end
+                sh_sk:id_skill_replacement("mirror/shop/skill_replacement_assets.png")
+                check(seen_id_count == 200 and seen_10117 == true,
+                    "skill.lua passes all 200 IDENTITY_IDS (incl. 10117) to match_portrait")
+                sh_sk._replace_selected_skill = saved_sk2_rep
+                Auto_r.find_element = saved_sk2_find
+                Auto_r.mouse_click = saved_sk2_mclick
+                Auto_r.match_portrait = saved_sk2_mp
+            end
+
+            -- select_theme_pack refreshes neutral w=0 packs when route has preferred packs and refreshes remain
+            check(stp_mod._should_select_immediately(0, 1, true, 2) == false,
+                "select_theme_pack refreshes w=0 when route has preferred packs and refreshes remain")
+            check(stp_mod._should_select_immediately(0, 1, false, 2) == true,
+                "select_theme_pack keeps immediate select on w=0 without route prefs")
+            check(stp_mod._should_select_immediately(0, 1, true, 0) == true,
+                "select_theme_pack selects w=0 immediately when no refreshes remain")
+
+            -- buy_gifts waits for base/connecting_assets.png to clear after purchase confirm
+            do
+                local sh_conn = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6,
+                    max_keyword_refresh = 0,
+                    max_normal_refresh = 0,
+                }))
+                local conn_now = 0.0
+                local conn_polls = 0
+                local saved_c_cost = sh_conn._get_cost
+                local saved_c_find = Auto_r.find_element
+                local saved_c_click = Auto_r.click_element
+                local saved_c_mact = Auto_r.mouse_action_with_pos
+                local saved_c_mblk = Auto_r.mouse_click_blank
+                local saved_c_now = Auto_r.now_s
+                local saved_c_sleep = Auto_r.sleep
+                local saved_c_take = Auto_r.take_screenshot
+                sh_conn._get_cost = function() return 100 end
+                Auto_r.now_s = function() return conn_now end
+                Auto_r.sleep = function(dt) conn_now = conn_now + (dt or 0.1) end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_action_with_pos = function() end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.find_element = function(path, opts)
+                    if path == "mirror/shop/enhance_gifts/shop_charge.png" then return { { 500, 350 } } end
+                    if path == "base/connecting_assets.png" then
+                        conn_polls = conn_polls + 1
+                        return conn_polls <= 2 and { 1700, 108 } or nil
+                    end
+                    if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                    return nil
+                end
+                Auto_r.click_element = function(path)
+                    return path == "mirror/shop/purchase_assets.png"
+                end
+                sh_conn:buy_gifts()
+                check(conn_polls >= 3 and conn_now >= 0.5,
+                    "buy_gifts waits for CONNECTING indicator to clear after purchase")
+                sh_conn._get_cost = saved_c_cost
+                Auto_r.find_element = saved_c_find
+                Auto_r.click_element = saved_c_click
+                Auto_r.mouse_action_with_pos = saved_c_mact
+                Auto_r.mouse_click_blank = saved_c_mblk
+                Auto_r.now_s = saved_c_now
+                Auto_r.sleep = saved_c_sleep
+                Auto_r.take_screenshot = saved_c_take
+            end
+
+            -- ego_gift_to_power_up + enhance_gifts coin-box arrow/red pre-check (no extra clicks on maxed/unaffordable)
+            do
+                local sh_pu = in_shop.Shop.new(defs.make_team_setting({ team_system = 6 }))
+                sh_pu.enhance_gifts_list = { { 1100, 400 } }
+                local saved_pu_find = Auto_r.find_element
+                local saved_pu_click = Auto_r.click_element
+                local saved_pu_reg = Auto_r.find_regions_by_color
+                local saved_pu_mclick = Auto_r.mouse_click
+                local saved_pu_sleep = Auto_r.sleep
+                local saved_pu_take = Auto_r.take_screenshot
+                local saved_pu_mblk = Auto_r.mouse_to_blank
+                local pu_slot = 0
+                local pu_clicks = 0
+                local pu_confirms = 0
+                local pu_slot_clicks = {}
+                local pu_stage = 0 -- slot 1 upgrades twice then no_arrow; slot 2 red; slot 3 no_arrow
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.sleep = function() end
+                Auto_r.mouse_to_blank = function() end
+                Auto_r.mouse_click = function(pos)
+                    pu_slot_clicks[#pu_slot_clicks + 1] = { pos[1], pos[2] }
+                    if pos[1] == 1100 then pu_slot = 1
+                    elseif pos[1] == 1244 then pu_slot = 2
+                    elseif pos[1] == 1388 then pu_slot = 3
+                    end
+                end
+                Auto_r.find_element = function(path)
+                    if path == "mirror/shop/sort_button_assets.png" then return { 1600, 238 } end
+                    if path == "mirror/shop/enhance_gifts/charge.png" then
+                        return { { 1100, 400 }, { 1244, 400 }, { 1388, 400 } }
+                    end
+                    if path == "mirror/shop/enhance_cost_arrow.png" then
+                        if pu_slot == 1 and pu_stage < 2 then return { 1560, 154 } end
+                        if pu_slot == 2 then return { 1560, 154 } end
+                        return nil
+                    end
+                    if path == "mirror/shop/power_up_confirm_assets.png" then return nil end
+                    return nil
+                end
+                local seen_red_roi = nil
+                Auto_r.find_regions_by_color = function(roi)
+                    seen_red_roi = roi
+                    if pu_slot == 2 then return { { 1595, 160, 791 } } end
+                    return {}
+                end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/shop/power_up_assets.png" then
+                        pu_clicks = pu_clicks + 1
+                        return true
+                    end
+                    if path == "mirror/shop/power_up_confirm_assets.png" then
+                        pu_confirms = pu_confirms + 1
+                        pu_stage = pu_stage + 1
+                        return true
+                    end
+                    return false
+                end
+                sh_pu:enhance_gifts()
+                check(pu_slot == 3 and pu_clicks == 2 and pu_confirms == 2
+                    and seen_red_roi ~= nil and seen_red_roi[1] == 2000 and seen_red_roi[3] == 2320,
+                    "enhance_gifts upgrades twice then skips red & no_arrow slots with 1440p red_roi")
+                Auto_r.find_element = saved_pu_find
+                Auto_r.click_element = saved_pu_click
+                Auto_r.find_regions_by_color = saved_pu_reg
+                Auto_r.mouse_click = saved_pu_mclick
+                Auto_r.sleep = saved_pu_sleep
+                Auto_r.take_screenshot = saved_pu_take
+                Auto_r.mouse_to_blank = saved_pu_mblk
+            end
+
+            -- operation.lua: retry popup does not latch click_rate=true; click_rate clicks gear_right & checks retry
+            do
+                local op_mod = require("shared.battle.battle_parts.operation")
+                local retry_mod = require("shared.system.retry")
+                local saved_op_retry = retry_mod.retry
+                local saved_op_find = Auto_r.find_element
+                local saved_op_click = Auto_r.click_element
+                local saved_op_mclick = Auto_r.mouse_click
+                local saved_op_key = Auto_r.key_press
+                local saved_op_sleep = Auto_r.sleep
+                local saved_op_now = Auto_r.now_s
+                local saved_op_wall = Auto_r.wall_s
+                local saved_op_take = Auto_r.take_screenshot
+                local saved_op_blk = Auto_r.mouse_click_blank
+                local op_now = 0.0
+                local op_retry_calls = 0
+                local op_gear_clicks = 0
+                retry_mod.retry = function() op_retry_calls = op_retry_calls + 1; return true end
+                Auto_r.now_s = function() return op_now end
+                Auto_r.wall_s = function() return op_now end
+                Auto_r.sleep = function(dt) op_now = op_now + (dt or 0.1) end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.mouse_click = function() end
+                Auto_r.key_press = function() end
+                Auto_r.click_element = function(path)
+                    if path == "battle/gear_right.png" then op_gear_clicks = op_gear_clicks + 1; return true end
+                    return false
+                end
+                Auto_r.find_element = function(path)
+                    if path == "base/retry_countdown.png" then return { 1044, 701 } end
+                    return nil
+                end
+                local fake_b = {
+                    use_damage_p = false,
+                    mouse_click_rate = false,
+                    defense_all_time = false,
+                }
+                op_mod.battle_operation(fake_b, { first_turn = false, turn_index = 2 })
+                check(op_retry_calls == 1 and fake_b.mouse_click_rate == false,
+                    "operation.lua calls retry() on server error popup without latching click_rate=true")
+
+                fake_b.mouse_click_rate = true
+                op_retry_calls = 0
+                op_gear_clicks = 0
+                op_mod.battle_operation(fake_b, { first_turn = false, turn_index = 3 })
+                check(op_gear_clicks == 1 and op_retry_calls == 1,
+                    "operation.lua click_rate mode still clicks gear_right and invokes retry() on popup")
+
+                retry_mod.retry = saved_op_retry
+                Auto_r.find_element = saved_op_find
+                Auto_r.click_element = saved_op_click
+                Auto_r.mouse_click = saved_op_mclick
+                Auto_r.key_press = saved_op_key
+                Auto_r.sleep = saved_op_sleep
+                Auto_r.now_s = saved_op_now
+                Auto_r.wall_s = saved_op_wall
+                Auto_r.take_screenshot = saved_op_take
+                Auto_r.mouse_click_blank = saved_op_blk
+            end
+
+            -- buy_gifts waits until ego_gift_get_confirm_assets.png actually disappears
+            do
+                local sh_bm = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6,
+                    max_keyword_refresh = 0,
+                    max_normal_refresh = 0,
+                }))
+                local bm_now = 0.0
+                local bm_conf_clicks = 0
+                local saved_bm_cost = sh_bm._get_cost
+                local saved_bm_find = Auto_r.find_element
+                local saved_bm_click = Auto_r.click_element
+                local saved_bm_mact = Auto_r.mouse_action_with_pos
+                local saved_bm_mblk = Auto_r.mouse_click_blank
+                local saved_bm_now = Auto_r.now_s
+                local saved_bm_sleep = Auto_r.sleep
+                local saved_bm_take = Auto_r.take_screenshot
+                sh_bm._get_cost = function() return 100 end
+                Auto_r.now_s = function() return bm_now end
+                Auto_r.sleep = function(dt) bm_now = bm_now + (dt or 0.1) end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_action_with_pos = function() end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/shop/purchase_assets.png" then return true end
+                    if path == "mirror/road_in_mir/ego_gift_get_confirm_assets.png" then
+                        bm_conf_clicks = bm_conf_clicks + 1
+                        return bm_conf_clicks <= 2
+                    end
+                    return false
+                end
+                Auto_r.find_element = function(path, opts)
+                    if path == "mirror/shop/enhance_gifts/shop_charge.png" then return { { 500, 350 } } end
+                    if path == "mirror/road_in_mir/ego_gift_get_confirm_assets.png" then
+                        return bm_conf_clicks < 2 and { 902, 798 } or nil
+                    end
+                    if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                    return nil
+                end
+                sh_bm:buy_gifts()
+                check(bm_conf_clicks == 2,
+                    "buy_gifts re-clicks ego_gift_get_confirm_assets until popup closes")
+                sh_bm._get_cost = saved_bm_cost
+                Auto_r.find_element = saved_bm_find
+                Auto_r.click_element = saved_bm_click
+                Auto_r.mouse_action_with_pos = saved_bm_mact
+                Auto_r.mouse_click_blank = saved_bm_mblk
+                Auto_r.now_s = saved_bm_now
+                Auto_r.sleep = saved_bm_sleep
+                Auto_r.take_screenshot = saved_bm_take
+            end
+
+            -- skill._replace_selected_skill waits for shop_coins_assets after confirm
+            ;(function()
+                local sh_sw = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6,
+                    skill_replacement_mode = 1,
+                }))
+                local sw_now = 0.0
+                local sw_polls = 0
+                local saved_sw_find = Auto_r.find_element
+                local saved_sw_click = Auto_r.click_element
+                local saved_sw_mclick = Auto_r.mouse_click
+                local saved_sw_now = Auto_r.now_s
+                local saved_sw_sleep = Auto_r.sleep
+                Auto_r.now_s = function() return sw_now end
+                Auto_r.sleep = function(dt) sw_now = sw_now + (dt or 0.1) end
+                Auto_r.mouse_click = function() end
+                Auto_r.click_element = function(path)
+                    return path == "mirror/shop/skill_replacement_confirm_assets.png"
+                end
+                Auto_r.find_element = function(path, opts)
+                    if path == "mirror/shop/skill_replacement_coins.png" and opts and opts.find_type == "image_with_multiple_targets" then
+                        return { { 700, 500 }, { 900, 500 }, { 1100, 500 } }
+                    end
+                    if path == "mirror/shop/shop_coins_assets.png" then
+                        sw_polls = sw_polls + 1
+                        return sw_polls >= 2 and { 800, 200 } or nil
+                    end
+                    return nil
+                end
+                sh_sw:_replace_selected_skill()
+                check(sh_sw._skill_last_confirmed == true and sw_polls == 2,
+                    "skill replace waits for shop_coins_assets after modal confirm")
+                Auto_r.find_element = saved_sw_find
+                Auto_r.click_element = saved_sw_click
+                Auto_r.mouse_click = saved_sw_mclick
+                Auto_r.now_s = saved_sw_now
+                Auto_r.sleep = saved_sw_sleep
+            end)()
+
+            -- fuse_system fuses recipe 9100 when materials span page 1 (9099, 9182) and bottom page 3 (9069)
+            ;(function()
+                local cfg_xp = require("shared.runtime.limbus_cfg").cfg
+                local saved_xp_win = rawget(cfg_xp, "set_win_size")
+                rawset(cfg_xp, "set_win_size", 1080)
+                local sh_xp = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6,
+                    route_id = "haute_couture_charge_tremor_route",
+                    only_system_fuse = true,
+                    do_not_fuse = false,
+                }))
+                sh_xp.current_floor = 2
+                local xp_page = 1
+                local xp_clicks = {}
+                local xp_drags = {}
+                local xp_confirmed = false
+                local saved_xp_ef = sh_xp.enter_fuse
+                local saved_xp_find = Auto_r.find_element
+                local saved_xp_drag = Auto_r.mouse_drag
+                local saved_xp_match = Auto_r.match_gift
+                local saved_xp_mclick = Auto_r.mouse_click
+                local saved_xp_click = Auto_r.click_element
+                local saved_xp_take = Auto_r.take_screenshot
+                local saved_xp_blk = Auto_r.mouse_click_blank
+                local saved_xp_mto = Auto_r.mouse_to_blank
+                local saved_xp_sleep = Auto_r.sleep
+                local saved_xp_setm = Auto_r.set_model
+                sh_xp.enter_fuse = function() return true end
+                Auto_r.set_model = function() end
+                Auto_r.sleep = function() end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.mouse_to_blank = function() end
+                Auto_r.mouse_drag = function(_, opts)
+                    local dy = opts and opts.dy or 0
+                    xp_drags[#xp_drags + 1] = dy
+                    if dy <= -300 then xp_page = 1
+                    elseif dy >= 300 then xp_page = 3
+                    elseif dy > 0 then xp_page = 2 end
+                end
+                Auto_r.find_element = function(path, opts)
+                    if path == "mirror/shop/gifts_list_block.png" then return { 1700, 440 + xp_page * 40 } end
+                    if path == "mirror/shop/fuse_label.png" and opts and opts.find_type == "image_with_multiple_targets" then
+                        return { { 1000, 400 }, { 1144, 400 } }
+                    end
+                    return nil
+                end
+                Auto_r.match_gift = function(opts)
+                    if xp_confirmed then return {} end
+                    local c = opts and opts.crop or { 0, 0, 0, 0 }
+                    local cx = math.floor((c[1] + c[3]) / 2)
+                    local cy = math.floor((c[2] + c[4]) / 2)
+                    if xp_page == 1 then
+                        if math.abs(cx - 1017) < 20 and math.abs(cy - 440) < 20 then return { { id = "9099", score = 0.90 } } end
+                        if math.abs(cx - 1161) < 20 and math.abs(cy - 440) < 20 then return { { id = "9182", score = 0.90 } } end
+                    elseif xp_page == 3 then
+                        if math.abs(cx - 1305) < 20 and math.abs(cy - 577) < 20 then return { { id = "9069", score = 0.90 } } end
+                    end
+                    return {}
+                end
+                Auto_r.mouse_click = function(pos)
+                    xp_clicks[#xp_clicks + 1] = string.format("p%d:%d,%d", xp_page, math.floor(pos[1]), math.floor(pos[2]))
+                end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/road_in_mir/ego_gift_get_confirm_assets.png" then
+                        xp_confirmed = true
+                        return true
+                    end
+                    return false
+                end
+                sh_xp:fuse_system_gifts()
+                check(xp_confirmed and #xp_clicks == 3
+                    and xp_clicks[1] == "p3:1305,577"
+                    and (xp_clicks[2] == "p1:1017,440" or xp_clicks[3] == "p1:1017,440")
+                    and (xp_clicks[2] == "p1:1161,440" or xp_clicks[3] == "p1:1161,440"),
+                    "fuse_system clicks cross-page 9100 materials (page 3 then page 1) and confirms")
+                sh_xp.enter_fuse = saved_xp_ef
+                Auto_r.find_element = saved_xp_find
+                Auto_r.mouse_drag = saved_xp_drag
+                Auto_r.match_gift = saved_xp_match
+                Auto_r.mouse_click = saved_xp_mclick
+                Auto_r.click_element = saved_xp_click
+                Auto_r.take_screenshot = saved_xp_take
+                Auto_r.mouse_click_blank = saved_xp_blk
+                Auto_r.mouse_to_blank = saved_xp_mto
+                Auto_r.sleep = saved_xp_sleep
+                Auto_r.set_model = saved_xp_setm
+                rawset(cfg_xp, "set_win_size", saved_xp_win)
+            end)()
+
+            -- buy_gifts records pre-purchase money_start and waits for shop_coins_assets after post-refresh skill replace
+            ;(function()
+                local sh_ms = in_shop.Shop.new(defs.make_team_setting({
+                    team_system = 6,
+                    shopping_strategy = false,
+                    do_not_buy = false,
+                    skill_replacement = true,
+                    max_keyword_refresh = 0,
+                    max_normal_refresh = 1,
+                }))
+                local ms_bought = false
+                local ms_ref = false
+                local ms_coin_wait = 0
+                local ms_after_skill = false
+                local ms_cost_calls = 0
+                local saved_ms_cost = sh_ms._get_cost
+                local saved_ms_rs = sh_ms.replacement_skill
+                local saved_ms_find = Auto_r.find_element
+                local saved_ms_click = Auto_r.click_element
+                local saved_ms_mact = Auto_r.mouse_action_with_pos
+                local saved_ms_mblk = Auto_r.mouse_click_blank
+                local saved_ms_now = Auto_r.now_s
+                local saved_ms_sleep = Auto_r.sleep
+                local saved_ms_take = Auto_r.take_screenshot
+                local ms_now = 0.0
+                sh_ms._get_cost = function()
+                    ms_cost_calls = ms_cost_calls + 1
+                    if not ms_bought then return 350 end
+                    if not ms_ref then return 250 end
+                    return 120
+                end
+                sh_ms.replacement_skill = function()
+                    ms_after_skill = true
+                    ms_coin_wait = 0
+                end
+                Auto_r.now_s = function() return ms_now end
+                Auto_r.sleep = function(dt) ms_now = ms_now + (dt or 0.1) end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.mouse_action_with_pos = function() end
+                Auto_r.mouse_click_blank = function() end
+                Auto_r.find_element = function(path, opts)
+                    if path == "mirror/shop/shop_coins_assets.png" then
+                        if ms_after_skill then
+                            ms_coin_wait = ms_coin_wait + 1
+                            return ms_coin_wait >= 2 and { 800, 200 } or nil
+                        end
+                        return { 800, 200 }
+                    end
+                    if not ms_bought and path == "mirror/shop/enhance_gifts/shop_charge.png" then
+                        return { { 500, 350 } }
+                    end
+                    if opts and opts.find_type == "image_with_multiple_targets" then return {} end
+                    return nil
+                end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/shop/purchase_assets.png" then
+                        ms_bought = true
+                        return true
+                    end
+                    if path == "mirror/shop/refresh_assets.png" and not ms_ref then
+                        ms_ref = true
+                        return true
+                    end
+                    return false
+                end
+                sh_ms:buy_gifts()
+                check(ms_cost_calls >= 3 and ms_after_skill and ms_coin_wait == 2,
+                    "buy_gifts samples pre-buy money_start and waits for shop_coins_assets after post-refresh skill replace")
+                sh_ms._get_cost = saved_ms_cost
+                sh_ms.replacement_skill = saved_ms_rs
+                Auto_r.find_element = saved_ms_find
+                Auto_r.click_element = saved_ms_click
+                Auto_r.mouse_action_with_pos = saved_ms_mact
+                Auto_r.mouse_click_blank = saved_ms_mblk
+                Auto_r.now_s = saved_ms_now
+                Auto_r.sleep = saved_ms_sleep
+                Auto_r.take_screenshot = saved_ms_take
+            end)()
+
+            -- Low-starlight 15F Ryoshu route prefers check-up on F6-7, penalizes it on F8+, avoids electric sheep on F10+
+            ;(function()
+                local rd = require("shared.mirror.routes_data")
+                local stp = require("shared.mirror.select_theme_pack")
+                local r15 = rd.get_route("hos_ryoshu_solo_15f_low_starlight_route")
+                local has_9280 = false
+                for _, rec in ipairs(r15 and r15.fusionRecipes or {}) do
+                    if rec.resultGiftId == "9280" and rec.materialIds and #rec.materialIds == 3 then
+                        has_9280 = true
+                        break
+                    end
+                end
+                local ov7 = stp._build_route_pack_overrides("hos_ryoshu_solo_15f_low_starlight_route", 7, true)
+                local ov8 = stp._build_route_pack_overrides("hos_ryoshu_solo_15f_low_starlight_route", 8, true)
+                local ov10 = stp._build_route_pack_overrides("hos_ryoshu_solo_15f_low_starlight_route", 10, true)
+                check(r15 ~= nil and has_9280 and ov7 ~= nil and (ov7["体检"] or 0) > 0
+                    and ov8 ~= nil and ov8["定期体检"] == -5 and ov8["体检"] == -5
+                    and ov10 ~= nil and ov10["电羊"] == -5 and ov10["不思观望"] == -5 and ov10["定期体检"] == -5,
+                    "hos_ryoshu_solo_15f_low_starlight_route resolves 9280 and avoids check-up on F8+ and wipe packs on F10+")
+            end)()
+
+            -- 15F parallel stacking mode: auto-enables hard_mode, toggles ON once, confirms extreme popup, guards risky events
+            ;(function()
+                local saved_hm = rawget(cfg_mod.cfg, "hard_mirror")
+                rawset(cfg_mod.cfg, "hard_mirror", false)
+                local mc = require("shared.mirror.core")
+                local mr = require("shared.mirror.run")
+                local mrd = require("shared.mirror.road")
+                local m15 = mc.Mirror.new(defs.make_team_setting({
+                    team_system = 4,
+                    strategy_id = "ryoshu_pseudo_solo",
+                    defense_for_solo = true,
+                    route_id = "hos_ryoshu_solo_15f_low_starlight_route",
+                    floor_count = 15,
+                    observe_ego_gift = true,
+                    observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+                }), 5)
+                local m5 = mc.Mirror.new(defs.make_team_setting({
+                    team_system = 4,
+                    floor_count = 5,
+                }), 1)
+                check(m15.floor_count == 15 and m15.parallel_mode == true and m15.hard_mode == true
+                    and m5.floor_count == 5 and m5.parallel_mode == false and m5.hard_mode == false,
+                    "Mirror.new enables parallel_mode and hard_mode for floor_count=15 while keeping 5F normal")
+
+                -- Toggle logic: ON when want_parallel=true and OFF detected, no flap after already toggled
+                local saved_gb = Auto_r.get_bbox
+                local saved_fte = Auto_r.find_text_element
+                local saved_ce = Auto_r.click_element
+                local saved_mc = Auto_r.mouse_click
+                local saved_sl = Auto_r.sleep
+                local toggle_clicks = 0
+                local popup_clicks = 0
+                Auto_r.sleep = function() end
+                Auto_r.get_bbox = function() return { 1500, 480, 1680, 520 } end
+                Auto_r.find_text_element = function(terms, _)
+                    if type(terms) == "table" and terms[1] == "极限" then
+                        return { 960, 720 }
+                    end
+                    return true -- "off" matched
+                end
+                Auto_r.click_element = function(path)
+                    if path == "mirror/road_to_mir/infinity_mirror_enter_assets.png" then
+                        toggle_clicks = toggle_clicks + 1
+                        return true
+                    end
+                    return false
+                end
+                local tog1, act1 = mc._ensure_parallel_toggle(true, false)
+                local tog2, act2 = mc._ensure_parallel_toggle(true, tog1)
+                check(tog1 == true and act1 == true and tog2 == true and act2 == false and toggle_clicks == 1,
+                    "ensure_parallel_toggle flips ON once for 15F mode without flapping")
+
+                Auto_r.mouse_click = function() popup_clicks = popup_clicks + 1 end
+                local ok_pop = mr._handle_parallel_popup(m15)
+                check(ok_pop == true and popup_clicks == 1,
+                    "handle_parallel_popup clicks extreme button for 15F mode")
+
+                local saved_fte_pop = Auto_r.find_text_element
+                Auto_r.find_text_element = function(terms, crop)
+                    if type(terms) == "table" and terms[1] == "平行叠加" then
+                        return { 900, 400 }
+                    end
+                    return saved_fte_pop(terms, crop)
+                end
+                check(mr._has_parallel_popup() == true,
+                    "has_parallel_popup detects parallel stacking dialog text")
+                Auto_r.find_text_element = function() return false end
+                check(mr._has_parallel_popup() == false,
+                    "has_parallel_popup ignores non-popup screens")
+                local before_fallback = popup_clicks
+                ok_pop = mr._handle_parallel_popup(m15)
+                check(ok_pop == true and popup_clicks == before_fallback + 1,
+                    "handle_parallel_popup falls back to coordinate click when OCR misses confirm button")
+                Auto_r.find_text_element = saved_fte_pop
+
+                -- 10F extreme-mode constraint setup screen: detect title OCR and click 挑战 button
+                local saved_fte_con = Auto_r.find_text_element
+                local saved_mc_con = Auto_r.mouse_click
+                local con_clicks = {}
+                Auto_r.mouse_click = function(pt)
+                    con_clicks[#con_clicks + 1] = { pt[1], pt[2] }
+                end
+                Auto_r.find_text_element = function(terms)
+                    if type(terms) == "table" and terms[1] == "设置制约" then
+                        return { 228, 117 }
+                    end
+                    if type(terms) == "table" and terms[1] == "挑战" then
+                        return { 1703, 977 }
+                    end
+                    return false
+                end
+                check(mr._handle_constraint_setup_screen(m15) == true and #con_clicks == 1
+                    and con_clicks[1][1] == 1703 and con_clicks[1][2] == 977,
+                    "handle_constraint_setup_screen clicks challenge button on constraint setup page")
+                con_clicks = {}
+                Auto_r.find_text_element = function(terms)
+                    if type(terms) == "table" and terms[1] == "设置制约" then
+                        return { 228, 117 }
+                    end
+                    return false
+                end
+                local cw_con = math.floor(((tonumber(cfg_mod.cfg.set_win_size) or 1080)) * 16 / 9)
+                local ch_con = tonumber(cfg_mod.cfg.set_win_size) or 1080
+                check(mr._handle_constraint_setup_screen(m15) == true and #con_clicks == 1
+                    and con_clicks[1][1] == math.floor(cw_con * 0.909)
+                    and con_clicks[1][2] == math.floor(ch_con * 0.904),
+                    "handle_constraint_setup_screen falls back to coordinate click when OCR misses challenge")
+                con_clicks = {}
+                Auto_r.find_text_element = function() return false end
+                check(mr._handle_constraint_setup_screen(m15) == false and #con_clicks == 0,
+                    "handle_constraint_setup_screen ignores other screens")
+                Auto_r.find_text_element = saved_fte_con
+                Auto_r.mouse_click = saved_mc_con
+
+                -- Less-than-100% exploration end reward popup: OCR title and click popup 领取 button
+                local saved_fte_pop2 = Auto_r.find_text_element
+                local saved_mc_pop2 = Auto_r.mouse_click
+                local saved_sl_pop2 = Auto_r.sleep
+                local pop_clicks = {}
+                Auto_r.mouse_click = function(pt)
+                    pop_clicks[#pop_clicks + 1] = { pt[1], pt[2] }
+                end
+                Auto_r.sleep = function() end
+                Auto_r.find_text_element = function(terms)
+                    if type(terms) == "table" and terms[1] == "探索结束奖励" then
+                        return { 960, 182 }
+                    end
+                    if type(terms) == "table" and terms[1] == "领取" then
+                        return { 1291, 818 }
+                    end
+                    return false
+                end
+                local claim_mod_t = require("shared.mirror.claim")
+                check(claim_mod_t._click_explore_end_reward_popup() == true and #pop_clicks == 1
+                    and pop_clicks[1][1] == 1291 and pop_clicks[1][2] == 818,
+                    "explore end reward popup clicks OCR-detected 领取 button")
+                pop_clicks = {}
+                Auto_r.find_text_element = function(terms)
+                    if type(terms) == "table" and terms[1] == "探索结束奖励" then
+                        return { 960, 182 }
+                    end
+                    return false
+                end
+                local pop_h = tonumber(cfg_mod.cfg.set_win_size) or 1080
+                local pop_w = math.floor(pop_h * 16 / 9)
+                check(claim_mod_t._click_explore_end_reward_popup() == true and #pop_clicks == 1
+                    and pop_clicks[1][1] == math.floor(pop_w * 0.672)
+                    and pop_clicks[1][2] == math.floor(pop_h * 0.757),
+                    "explore end reward popup falls back to coordinate click when button OCR misses")
+                pop_clicks = {}
+                Auto_r.find_text_element = function() return false end
+                check(claim_mod_t._click_explore_end_reward_popup() == false and #pop_clicks == 0,
+                    "explore end reward popup handler ignores non-popup screens")
+                Auto_r.find_text_element = saved_fte_pop2
+                Auto_r.mouse_click = saved_mc_pop2
+                Auto_r.sleep = saved_sl_pop2
+
+                check(mrd._detect_risky_event_keyword("你遇到了卡米拉") == "卡米拉"
+                    and mrd._detect_risky_event_keyword("Crown of Roses") == "crown of roses"
+                    and mrd._detect_risky_event_keyword("普通的休整房间") == nil,
+                    "road.detect_risky_event_keyword flags Camilla/Rose and ignores safe events")
+
+                -- Exercise real event_handling() path (catches unbound globals like is_enabled)
+                local saved_fe_eh = Auto_r.find_element
+                local saved_gt_eh = Auto_r.get_text_from_screenshot
+                local saved_ts_eh = Auto_r.take_screenshot
+                local saved_sm_eh = Auto_r.set_model
+                local ev_safe_clicked = false
+                local ev_steps = 0
+                Auto_r.set_model = function() end
+                Auto_r.take_screenshot = function() return {} end
+                Auto_r.get_text_from_screenshot = function() return { txts = { "你遇到了卡米拉" } } end
+                Auto_r.find_text_element = function(terms)
+                    if type(terms) == "table" and terms[1] == "拒绝" then return { 1300, 620 } end
+                    return nil
+                end
+                Auto_r.find_element = function(path)
+                    ev_steps = ev_steps + 1
+                    if path == "mirror/road_in_mir/legend_assets.png" and (ev_safe_clicked or ev_steps > 40) then
+                        return { 100, 100 }
+                    end
+                    if path == "event/choices_assets.png" then return { 1200, 400 } end
+                    return nil
+                end
+                Auto_r.mouse_click = function(pos)
+                    if pos and pos[1] == 1300 and pos[2] == 620 then ev_safe_clicked = true end
+                end
+                mrd.event_handling(m15)
+                check(ev_safe_clicked == true,
+                    "road.event_handling runs risky-event safe exit end-to-end without nil global errors")
+
+                -- Mid-run resume: team_page gate warns instead of aborting when not entered_prepare,
+                -- while a fresh run that skipped observe still fails closed.
+                local mid_resume_ok, mid_resume_err = pcall(function()
+                    return m15:ensure_spiderweb_confirmed("team_page")
+                end)
+                check(mid_resume_ok == true and mid_resume_err == true,
+                    "ensure_spiderweb_confirmed allows mid-run resume without aborting")
+                m15.entered_prepare = true
+                local fresh_ok = pcall(function()
+                    return m15:ensure_spiderweb_confirmed("team_page")
+                end)
+                check(fresh_ok == false,
+                    "ensure_spiderweb_confirmed still aborts a fresh run that skipped observe")
+                Auto_r.find_element = saved_fe_eh
+                Auto_r.get_text_from_screenshot = saved_gt_eh
+                Auto_r.take_screenshot = saved_ts_eh
+                Auto_r.set_model = saved_sm_eh
+
+                Auto_r.get_bbox = saved_gb
+                Auto_r.find_text_element = saved_fte
+                Auto_r.click_element = saved_ce
+                Auto_r.mouse_click = saved_mc
+                Auto_r.sleep = saved_sl
+                rawset(cfg_mod.cfg, "hard_mirror", saved_hm)
+            end)()
         end)
         rpc_responder = saved_resp
         Auto_r.find_element = saved_find

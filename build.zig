@@ -401,6 +401,77 @@ pub fn build(b: *std.Build) void {
     const cp_test_step = b.step("test-catalog-pack", "Run unit tests for games/limbus/core/catalog_pack.zig");
     cp_test_step.dependOn(&cp_test_run.step);
 
+    // Pure-Zig E.G.O Gift icon fetcher, packer (`limbus_gifts.bin` / NLGIFT01), and masked NCC tests.
+    const fetch_gifts_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/fetch_gifts.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const fetch_gifts_exe = b.addExecutable(.{ .name = "limbus-fetch-gifts", .root_module = fetch_gifts_mod });
+    const fetch_gifts_run = b.addRunArtifact(fetch_gifts_exe);
+    fetch_gifts_run.addPassthruArgs();
+    const fetch_gifts_step = b.step("fetch-gifts", "Fetch E.G.O Gift metadata TSV and transparent 256x256 WebP icons");
+    fetch_gifts_step.dependOn(&fetch_gifts_run.step);
+
+    const bgp_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/build_gifts_pack.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "neo_automation", .module = auto_mod }},
+    });
+    const bgp_exe = b.addExecutable(.{ .name = "limbus-build-gifts-pack", .root_module = bgp_mod });
+    const bgp_run = b.addRunArtifact(bgp_exe);
+    bgp_run.step.dependOn(&install_stb.step);
+    bgp_run.addPassthruArgs();
+    const bgp_step = b.step("build-gifts-pack", "Pack E.G.O Gift WebP icons into limbus_gifts.bin (NLGIFT01)");
+    bgp_step.dependOn(&bgp_run.step);
+
+    const bpp_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/build_portraits_pack.zig"),
+        .target = target,
+        .optimize = .ReleaseFast,
+        .imports = &.{.{ .name = "neo_automation", .module = auto_mod }},
+    });
+    const bpp_exe = b.addExecutable(.{ .name = "limbus-build-portraits-pack", .root_module = bpp_mod });
+    const bpp_run = b.addRunArtifact(bpp_exe);
+    bpp_run.step.dependOn(&install_stb.step);
+    bpp_run.addPassthruArgs();
+    const bpp_step = b.step("build-portraits-pack", "Pack identity/sinner WebP portraits into limbus_portraits.bin (NLGIFT01)");
+    bpp_step.dependOn(&bpp_run.step);
+
+    const gen_dict_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_ocr_dict.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gen_dict_exe = b.addExecutable(.{ .name = "limbus-gen-ocr-dict", .root_module = gen_dict_mod });
+    const gen_dict_run = b.addRunArtifact(gen_dict_exe);
+    gen_dict_run.addPassthruArgs();
+    const gen_dict_step = b.step("gen-ocr-dict", "Generate games/limbus/shared/mirror/ocr_dict_data.lua from TSV metadata");
+    gen_dict_step.dependOn(&gen_dict_run.step);
+
+    const gen_rec_mod = b.createModule(.{
+        .root_source_file = b.path("games/limbus/tools/gen_recipes_lua.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gen_rec_exe = b.addExecutable(.{ .name = "limbus-gen-recipes-lua", .root_module = gen_rec_mod });
+    const gen_rec_run = b.addRunArtifact(gen_rec_exe);
+    gen_rec_run.addPassthruArgs();
+    const gen_rec_step = b.step("gen-recipes-lua", "Generate games/limbus/shared/mirror/recipes_data.lua from tables/ego_gift_recipes.tsv");
+    gen_rec_step.dependOn(&gen_rec_run.step);
+
+    const gifts_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("framework/vision/gifts.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const gifts_test_run = b.addRunArtifact(gifts_tests);
+    const gifts_test_step = b.step("test-gifts", "Run unit tests for framework/vision/gifts.zig");
+    gifts_test_step.dependOn(&gifts_test_run.step);
+
     const run_step = b.step("run", "Run the agent");
     const run_cmd = b.addRunArtifact(agent);
     run_step.dependOn(&run_cmd.step);

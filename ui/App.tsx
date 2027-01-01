@@ -29,6 +29,7 @@ import { initAppUpdater } from "./src/updater";
 import type { AgentLogPayload, AgentStatusPayload, NavPage } from "./src/types";
 import {
   activePage,
+  ambientMotionLevel,
   childStage,
   dataMode,
   exitRequested,
@@ -285,26 +286,43 @@ function ShowcaseArtLayer(props: {
   src: string | ImageAsset;
   position: string;
   animate: boolean;
+  glint: boolean;
   onError: () => void;
 }) {
   // Mounted fresh per keyed art change so opacity starts at 0 on frame zero (zero flash).
   const enterMotion = createMotion(
     props.animate
       ? {
-          initial: { opacity: 0, scale: 1.045 },
+          initial: { opacity: 0, scale: 1.08 },
           enter: {
             keyframes: {
               opacity: [0, 1],
-              scale: [1.045, 1.0],
+              scale: [1.08, 1.0],
             },
-            duration: 420,
+            duration: 520,
             easing: "easeOut",
           },
         }
       : undefined,
   );
+  const glintMotion = createMotion(
+    props.glint
+      ? {
+          initial: { opacity: 0, translateX: -520, rotate: -22 },
+          enter: {
+            keyframes: {
+              opacity: [0, 0.44, 0],
+              translateX: [-520, 920],
+              rotate: [-22, -22],
+            },
+            duration: 760,
+            easing: "easeInOut",
+          },
+        }
+      : undefined,
+  );
   return (
-    <View class="absolute inset-0" style={enterMotion.style}>
+    <View class="absolute inset-0 overflow-hidden" style={enterMotion.style}>
       <Image
         src={props.src}
         class="w-full h-full"
@@ -315,6 +333,18 @@ function ShowcaseArtLayer(props: {
         fadeDuration={0}
         onError={props.onError}
       />
+      <If when={props.glint}>
+        <View
+          class="absolute -top-24 -bottom-24 w-[180px]"
+          style={{
+            left: 0,
+            backgroundImage:
+              "linear-gradient(90deg, rgba(255,232,188,0) 0%, rgba(255,236,196,0.62) 48%, rgba(255,250,236,0.86) 52%, rgba(244,196,120,0) 100%)",
+            pointerEvents: "none",
+            ...glintMotion.style,
+          }}
+        />
+      </If>
     </View>
   );
 }
@@ -339,14 +369,16 @@ function LimbusShellBackdrop() {
 
   effect(() => {
     const onHome = activePage() === "home";
-    if (onHome) {
+    const level = ambientMotionLevel();
+    if (onHome && level !== "off") {
+      const rich = level === "rich";
       void ambientMotion.play({
         keyframes: {
-          scale: [1.04, 1.09],
-          translateX: [-7, 7],
-          translateY: [-4, 4],
+          scale: rich ? [1.07, 1.19] : [1.06, 1.15],
+          translateX: rich ? [-26, 26] : [-18, 18],
+          translateY: rich ? [-12, 12] : [-8, 8],
         },
-        duration: 18000,
+        duration: rich ? 9500 : 12000,
         easing: "easeInOut",
         iterations: "infinite",
         direction: "alternate",
@@ -390,7 +422,8 @@ function LimbusShellBackdrop() {
             <ShowcaseArtLayer
               src={item().src}
               position={item().pos}
-              animate={prevSnapshot() !== null}
+              animate={prevSnapshot() !== null && ambientMotionLevel() !== "off"}
+              glint={prevSnapshot() !== null && ambientMotionLevel() !== "off"}
               onError={() => artFailedKey.set(item().key)}
             />
           )}

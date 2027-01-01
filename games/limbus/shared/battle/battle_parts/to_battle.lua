@@ -64,6 +64,11 @@ local function confirm_underleveled_battle_popup()
     }
     local enter_pt = Auto.find_language_text("进入", "enter", btn_crop)
     log.info("检测到编队平均等级低于推荐等级确认框，自动点击进入继续战斗")
+    -- @debug-begin
+    if type(Auto.debug_capture) == "function" then
+        Auto.debug_capture("ocr", "ocr_need_low_lvl_enter", btn_crop, { slot = "low_lvl_enter" }, nil)
+    end
+    -- @debug-end
     Auto.mouse_click(enter_pt or { util.to_int(w * 0.602), util.to_int(h * 0.676) })
     Auto.sleep(1.5)
     return true

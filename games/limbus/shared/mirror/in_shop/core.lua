@@ -109,6 +109,14 @@ function Shop:get_protected_gift_names(floor)
     return { zh = zh, en = en, raw = list }
 end
 
+function Shop:get_protected_gift_ids(floor)
+    return routes_data.get_protected_gift_ids(self.route_id, floor or self.current_floor)
+end
+
+function Shop:get_priority_gift_ids(floor)
+    return routes_data.get_priority_gift_ids(self.route_id, floor or self.current_floor)
+end
+
 function Shop:get_active_fusion_recipes(floor)
     return routes_data.get_active_fusion_recipes(self.route_id, floor or self.current_floor)
 end

@@ -5,6 +5,7 @@ local log = auto_mod.log_obj
 local util = require("shared.runtime.limbus_util")
 local cfg = require("shared.runtime.limbus_cfg").cfg
 local K = require("shared.mirror.mirror_const")
+local ocr_dict = require("shared.mirror.ocr_dict_data")
 local retry_mod = require("shared.system.retry")
 local core = require("shared.mirror.in_shop.core")
 local Shop = core.Shop
@@ -130,9 +131,22 @@ function Shop:_replace_selected_skill()
             self._skill_last_confirmed = true
             apply_mode_to_deck(self.skill_deck, mode)
             log.info(string.format(
-                "[shop:skill] 执行替换 mode=%d 当前配比=%d/%d/%d",
-                mode, self.skill_deck.s1, self.skill_deck.s2, self.skill_deck.s3
+                "[shop:skill] 执行替换 mode=%d %s=%d/%d/%d",
+                mode, plan ~= nil and "当前配比" or "累计配比",
+                self.skill_deck.s1, self.skill_deck.s2, self.skill_deck.s3
             ))
+            -- Wait for skill replacement modal to finish closing so caller doesn't OCR the modal header.
+            local close_deadline = Auto.now_s() + 2.5
+            for _ = 1, 13 do
+                Auto.sleep(0.2)
+                if Auto.find_element("mirror/shop/shop_coins_assets.png", { take_screenshot = true }) then
+                    break
+                end
+                if Auto.now_s() >= close_deadline then
+                    break
+                end
+            end
+            break
         end
         if retry_mod.retry() == false then
             error(RestartGame, 0)
@@ -144,47 +158,93 @@ end
 Shop._parse_skill_plan = parse_skill_plan
 Shop._pick_modes_for_plan = pick_modes_for_plan
 
+local BASE_PORTRAIT_IDS = {
+    "10101", "10201", "10301", "10401", "10501", "10601",
+    "10701", "10801", "10901", "11001", "11101", "11201",
+}
+
 function Shop:id_skill_replacement(image_path)
     -- 处理普通技能替换选项。
     local module_position = Auto.find_element(image_path)
     if module_position then
         local my_scale = cfg.set_win_size / 1440
+        local sc1080 = (tonumber(cfg.set_win_size) or 1080) / 1080
+        local h = tonumber(cfg.set_win_size) or 1080
+        local w = math.floor(h * 16 / 9)
         local bbox = {
             module_position[1] - 150 * my_scale,
             module_position[2] + 20 * my_scale,
             module_position[1] + 150 * my_scale,
             module_position[2] + 100 * my_scale,
         }
+        local target_ids = self:_target_sinner_ids()
+        local target_set = {}
         local sinner_en = {}
         local sinner_zh = {}
-        for _, sinner_id in ipairs(self:_target_sinner_ids()) do
+        for _, sinner_id in ipairs(target_ids) do
+            target_set[sinner_id] = true
             sinner_en[#sinner_en + 1] = K.all_sinners_name[sinner_id]
             sinner_zh[#sinner_zh + 1] = K.all_sinners_name_zh[sinner_id]
         end
-        local hit = Auto.find_language_text(sinner_zh, sinner_en, bbox)
-        local raw_text = ""
-        if not hit and type(Auto.get_text_from_screenshot) == "function" then
-            local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, bbox, { only_text = true })
-            if not ok_r then
-                if util.is_cancel(raw_items) then error(raw_items, 0) end
-            elseif type(raw_items) == "table" then
-                raw_text = table.concat(raw_items.txts or raw_items, " ")
-            elseif type(raw_items) == "string" then
-                raw_text = raw_items
-            end
-            local compact = string.lower((string.gsub(raw_text, "%s+", "")))
-            if compact ~= "" then
-                for _, name in ipairs(sinner_zh) do
-                    if name ~= "" and string.find(compact, string.lower(name), 1, true) then
-                        hit = true
-                        break
-                    end
+        local hit = false
+        local portrait_decided = false
+        if type(Auto.match_portrait) == "function" then
+            local all_ids = (ocr_dict and type(ocr_dict.IDENTITY_IDS) == "table" and #ocr_dict.IDENTITY_IDS > 0)
+                and ocr_dict.IDENTITY_IDS
+                or BASE_PORTRAIT_IDS
+            local portrait_crop = {
+                math.max(0, math.floor(module_position[1] - 75 * sc1080)),
+                math.max(0, math.floor(module_position[2] - 140 * sc1080)),
+                math.min(w, math.ceil(module_position[1] + 75 * sc1080)),
+                math.min(h, math.ceil(module_position[2] - 10 * sc1080)),
+            }
+            local p_hits = Auto.match_portrait({
+                crop = portrait_crop,
+                sizes = { math.max(16, math.floor(72 * sc1080 + 0.5)) },
+                candidate_ids = all_ids,
+                margin = 0.15,
+                min_score = 0.80,
+                top_k = 1,
+            })
+            if type(p_hits) == "table" and p_hits[1] ~= nil then
+                local pid = tonumber(p_hits[1].id)
+                local matched_sinner = pid and math.floor((pid - 10000) / 100) or nil
+                if matched_sinner and matched_sinner >= 1 and matched_sinner <= 12 then
+                    portrait_decided = true
+                    hit = target_set[matched_sinner] == true
+                    log.info(string.format(
+                        "[portrait_match] slot=skill_replace id=%s sinner=%d score=%.3f hit=%s",
+                        tostring(p_hits[1].id), matched_sinner, tonumber(p_hits[1].score) or 0, tostring(hit)
+                    ))
                 end
-                if not hit then
-                    for _, name in ipairs(sinner_en) do
+            end
+        end
+        local raw_text = ""
+        if not portrait_decided then
+            hit = Auto.find_language_text(sinner_zh, sinner_en, bbox)
+            if not hit and type(Auto.get_text_from_screenshot) == "function" then
+                local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, bbox, { only_text = true })
+                if not ok_r then
+                    if util.is_cancel(raw_items) then error(raw_items, 0) end
+                elseif type(raw_items) == "table" then
+                    raw_text = table.concat(raw_items.txts or raw_items, " ")
+                elseif type(raw_items) == "string" then
+                    raw_text = raw_items
+                end
+                local compact = string.lower((string.gsub(raw_text, "%s+", "")))
+                if compact ~= "" then
+                    for _, name in ipairs(sinner_zh) do
                         if name ~= "" and string.find(compact, string.lower(name), 1, true) then
                             hit = true
                             break
+                        end
+                    end
+                    if not hit then
+                        for _, name in ipairs(sinner_en) do
+                            if name ~= "" and string.find(compact, string.lower(name), 1, true) then
+                                hit = true
+                                break
+                            end
                         end
                     end
                 end
@@ -194,13 +254,25 @@ function Shop:id_skill_replacement(image_path)
             log.info(string.format("[shop:skill] 命中目标罪人替换槽位 (%s)，执行替换", table.concat(sinner_zh, "/")))
             Auto.mouse_click({ module_position[1], module_position[2] - 100 * my_scale })
             Auto.sleep(0.2)
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.take_screenshot()
+                Auto.debug_capture("shop", "shop_skill_modal_f" .. tostring(self.current_floor), nil, { floor = self.current_floor, mode = self.skill_replacement_mode }, self.current_floor)
+            end
+            -- @debug-end
             self:_replace_selected_skill()
         else
             log.info(string.format(
-                "[shop:skill] 槽位罪人不在目标列表中 (期望=%s raw='%s' bbox=[%.0f,%.0f,%.0f,%.0f])",
-                table.concat(sinner_zh, "/"), string.sub(raw_text, 1, 48),
+                "[shop:skill] 槽位罪人不在目标列表中 (期望=%s src=%s raw='%s' bbox=[%.0f,%.0f,%.0f,%.0f])",
+                table.concat(sinner_zh, "/"), portrait_decided and "portrait" or "ocr",
+                util.utf8_trunc(raw_text, 48),
                 bbox[1], bbox[2], bbox[3], bbox[4]
             ))
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("shop", "shop_skill_miss_f" .. tostring(self.current_floor), nil, { raw = util.utf8_trunc(raw_text, 64), bbox = bbox }, self.current_floor)
+            end
+            -- @debug-end
         end
     else
         log.info("[shop:skill] 未识别到技能替换入口: " .. tostring(image_path))
@@ -231,6 +303,14 @@ function Shop:selected_id_skill_replacement(image_path)
     Auto.click_element("mirror/shop/ID_skill_replace_search_return_assets.png")
 end
 
+function Shop:_should_recheck_skill_after_refresh()
+    return not (
+        self._skill_checked_floor == self.current_floor
+        and self._skill_is_super_shop == false
+        and self._skill_replaced_floor == self.current_floor
+    )
+end
+
 function Shop:replacement_skill()
     log.info(string.format(
         "[shop:skill] 开始技能替换 select=%s mode=%s",
@@ -240,6 +320,8 @@ function Shop:replacement_skill()
     self._skill_last_confirmed = false
     -- 检查是否在超级商店
     local is_super_shop = Auto.find_element("mirror/shop/super_shop_assets.png")
+    self._skill_checked_floor = self.current_floor
+    self._skill_is_super_shop = is_super_shop ~= nil
     if is_super_shop then
         log.info("[shop:skill] 检测到超级商店")
 

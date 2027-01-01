@@ -7,24 +7,59 @@ local core = require("shared.mirror.in_shop.core")
 local Shop = core.Shop
 local is_enabled = core.is_enabled
 
-function Shop:enter_fuse()
+function Shop:enter_fuse(keyword_override)
     local loop_count = 20
     Auto.set_model("clam")
     Auto.mouse_to_blank()
-    log.info("[shop:fuse] 进入合成界面 (sys=" .. tostring(self.system) .. ")")
+    local target_kw = keyword_override
+    if not target_kw or target_kw == "" then
+        local use_second = self.fuse_IV
+            and is_enabled(self.second_system)
+            and not self.fuse_second_IV
+            and is_enabled(self.second_system_action[1])
+            and self.fuse_aggressive_switch
+        target_kw = use_second and self.second_system_select or self.system
+    end
+    log.info("[shop:fuse] 进入合成界面 (sys=" .. tostring(target_kw) .. ")")
     while true do
         if Auto.take_screenshot() ~= nil then
-            local use_second = self.fuse_IV
-                and is_enabled(self.second_system)
-                and not self.fuse_second_IV
-                and is_enabled(self.second_system_action[1])
-                and self.fuse_aggressive_switch
-            local keyword = use_second and self.second_system_select or self.system
-            if Auto.click_element("mirror/shop/keyword/keyword_" .. keyword .. ".png") then
+            local kw_path = "mirror/shop/keyword/keyword_" .. target_kw .. ".png"
+            if Auto.click_element(kw_path) then
                 while Auto.take_screenshot() == nil do end
                 if Auto.click_element("mirror/shop/fuse_gift_confirm_assets.png", { model = "normal" }) then
-                    Auto.sleep(0.22)
-                    break
+                    -- Do NOT check fuse_gift_confirm_assets.png directly to detect modal close:
+                    -- it is the same tiny white checkmark as enhance_and_fuse_and_sell_confirm_assets.png
+                    -- ("✓ 合成") right underneath (~19px apart), so checking it causes a false match
+                    -- and re-clicks "✓ 合成" on empty slots ("至少需要2件E.G.O饰品").
+                    local c_t0 = Auto.now_s()
+                    local deadline = c_t0 + 2.5
+                    local reclicked = false
+                    local modal_closed = false
+                    while Auto.now_s() < deadline do
+                        Auto.sleep(0.20)
+                        if Auto.take_screenshot() ~= nil then
+                            local kw_still = Auto.find_element(kw_path)
+                            if not kw_still then
+                                local list_ready = Auto.find_element("mirror/shop/fuse_to_select_keyword_assets.png")
+                                    or Auto.find_element("mirror/shop/gifts_list_block.png")
+                                if list_ready then
+                                    modal_closed = true
+                                    break
+                                end
+                            elseif (not reclicked) and (Auto.now_s() - c_t0) >= 1.0 then
+                                reclicked = true
+                                log.debug("[shop:fuse] 关键词确认弹窗仍未关闭，补点一次确认 (sys=" .. tostring(target_kw) .. ")")
+                                Auto.click_element("mirror/shop/fuse_gift_confirm_assets.png", { model = "normal" })
+                            end
+                        end
+                    end
+                    log.info(string.format(
+                        "[shop:fuse] 确认关键词结果 sys=%s closed=%s reclicked=%s dt=%.2fs",
+                        tostring(target_kw), tostring(modal_closed), tostring(reclicked), Auto.now_s() - c_t0
+                    ))
+                    if modal_closed then
+                        break
+                    end
                 end
             end
             if not Auto.click_element("mirror/shop/fuse_to_select_keyword_assets.png") then
@@ -65,14 +100,19 @@ function Shop:fuse_gift()
     end
 
     local do_system_fuse = not is_enabled(self.only_aggressive_fuse) and not is_enabled(self.do_not_system_fuse)
+    local normal_fused = false
     if not is_enabled(self.only_aggressive_fuse) and not is_enabled(self.only_system_fuse) then
         log.debug("开始执行普通合成")
         if self:enter_fuse() == false then return false end
-        self:fuse_useless_gifts()
+        normal_fused = self:fuse_useless_gifts() == true
         Auto.mouse_click_blank({ times = 1 })
     end
 
-    if self.fuse_aggressive_switch and not self.fuse_IV and not is_enabled(self.only_system_fuse) then
+    -- The first aggressive pass already exhausted 90% fusions. Only re-run it if normal
+    -- fusion actually changed the inventory; otherwise it is a guaranteed no-op scan.
+    if self.fuse_aggressive_switch and not self.fuse_IV and not is_enabled(self.only_system_fuse)
+        and normal_fused
+    then
         log.debug("开始执行第二次激进合成")
         if self:enter_fuse() == false then return false end
         self:fuse_useless_gifts_aggressive()

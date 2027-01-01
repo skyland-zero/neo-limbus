@@ -34,6 +34,7 @@ export interface MirrorTeamStartPayload {
   difficulty_limit: "all" | "normal" | "hard";
   strategy_id: string;
   route_id: string;
+  floor_count?: number;
   defense_for_solo: boolean;
   defense_for_solo_turns: number;
   normal_defense_turns: number;
@@ -153,6 +154,7 @@ export function teamRecordToMirrorPayload(
     difficulty_limit: team.difficultyLimit === "normal" || team.difficultyLimit === "hard" ? team.difficultyLimit : "all",
     strategy_id: strategyId,
     route_id: m.routeId || "",
+    floor_count: m.floorCount === 15 ? 15 : 5,
     defense_for_solo: defenseForSolo,
     defense_for_solo_turns: Math.max(0, Math.floor(st.soloFallbackTurns ?? 5)),
     normal_defense_turns: Math.max(0, Math.floor(st.normalDefenseTurns ?? 0)),

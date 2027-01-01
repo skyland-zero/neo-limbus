@@ -171,6 +171,11 @@ local function _search_road_impl(self)
         end
         road_info.src = "plan_empty"
         log.info("未能构建路线图，尝试使用最近节点法重新寻路")
+        -- @debug-begin
+        if type(Auto.debug_capture) == "function" then
+            Auto.debug_capture("misc", "road_plan_empty_f" .. tostring(self.floor), nil, { floor = self.floor }, self.floor)
+        end
+        -- @debug-end
     end)
     if ok and not routed and routed_src == "not_on_map" then
         Auto.mouse_to_blank()
@@ -203,14 +208,21 @@ local function _search_road_impl(self)
                     left_map = true
                     break
                 end
-                if i % 4 == 0 and reclick_count < 2
-                    and Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true })
-                then
-                    reclick_count = reclick_count + 1
-                    log.debug(string.format(
-                        "等待离开路线图期间补点进入按钮 (%d/2): dir=%s src=%s",
-                        reclick_count, tostring(routed_dir), tostring(routed_src)
-                    ))
+                if i % 4 == 0 then
+                    if Auto.find_element("base/retry_countdown.png")
+                        or Auto.find_element("base/retry.png", { threshold = 0.85 })
+                    then
+                        log.info(string.format("等待离开路线图期间检测到网络重试弹窗，执行 retry (dir=%s)", tostring(routed_dir)))
+                        call_retry()
+                    elseif reclick_count < 2
+                        and Auto.click_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true })
+                    then
+                        reclick_count = reclick_count + 1
+                        log.debug(string.format(
+                            "等待离开路线图期间补点进入按钮 (%d/2): dir=%s src=%s",
+                            reclick_count, tostring(routed_dir), tostring(routed_src)
+                        ))
+                    end
                 end
                 Auto.sleep(0.25)
             end
@@ -223,6 +235,11 @@ local function _search_road_impl(self)
                 self.mirror_map:consume_next_step()
             elseif has_peek and not left_map then
                 road_info.res = "wait_timeout"
+                -- @debug-begin
+                if type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("misc", "road_wait_timeout_f" .. tostring(self.floor), nil, { dir = tostring(routed_dir), src = tostring(routed_src), waited = road_info.wait_s }, self.floor)
+                end
+                -- @debug-end
                 self._road_wait_timeout_streak = (tonumber(self._road_wait_timeout_streak) or 0) + 1
                 if self._road_wait_timeout_streak >= 2 then
                     log.warning(string.format(
@@ -457,6 +474,28 @@ local function re_start(self)
 end
 M.re_start = re_start
 
+local RISKY_EVENT_KEYWORDS = {
+    "卡米拉", "圣诞", "聖誕", "小金", "玫瑰", "愤怒玫瑰", "憤怒玫瑰",
+    "camilla", "santa", "crown of roses", "rose", "white gossypium", "白棉花",
+}
+
+local SAFE_EVENT_EXIT_TERMS = {
+    "拒绝", "拒絕", "离开", "離開", "放弃", "放棄", "忽略", "跳过", "跳過", "无视", "無視", "转身", "轉身",
+    "refuse", "leave", "ignore", "pass", "walk away", "decline", "skip",
+}
+
+local function detect_risky_event_keyword(text)
+    local low = string.lower(tostring(text or ""))
+    if low == "" then return nil end
+    for _, kw in ipairs(RISKY_EVENT_KEYWORDS) do
+        if string.find(low, string.lower(kw), 1, true) then
+            return kw
+        end
+    end
+    return nil
+end
+M._detect_risky_event_keyword = detect_risky_event_keyword
+
 local function event_handling(self)
     log.info("开始执行 镜牢事件")
     -- 遇到有SKIP的情况
@@ -467,6 +506,9 @@ local function event_handling(self)
     local exit_reason = "unknown"
     local picked_branch = "none"
     local check_count = 0
+    local risky_checked = false
+    local solo_15f_guard = util.is_enabled(self.defense_for_solo)
+        and (util.is_enabled(self.parallel_mode) or self.route_id == "hos_ryoshu_solo_15f_low_starlight_route")
 
     local function step()
         -- 自动截图
@@ -494,7 +536,19 @@ local function event_handling(self)
         end
 
         if event_chance == 0 then
-            local key_word_position = Auto.find_language_text("判定", "check")
+            local key_word_position = Auto.find_element("event/advantage_check.png", { threshold = 0.78 })
+            if key_word_position ~= nil then
+                log.info("[ocr_tpl] hit=event/advantage_check.png slot=road_check")
+            else
+                key_word_position = Auto.find_language_text("判定", "check")
+                local chk_hit = key_word_position ~= false and key_word_position ~= nil
+                log.info("[ocr_tpl] fallback=road_check hit=" .. tostring(chk_hit))
+                -- @debug-begin
+                if chk_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_road_check", nil, { slot = "road_check", ocr_hit = chk_hit }, self.floor)
+                end
+                -- @debug-end
+            end
             if key_word_position ~= false and key_word_position ~= nil then
                 Auto.mouse_action_with_pos(key_word_position, { offset = false })
                 event_chance = event_chance + 5
@@ -518,16 +572,40 @@ local function event_handling(self)
         end
         if event_chance < 0 then
             local finishes_bbox = Auto.get_bbox("event/continue_assets.png")
-            if Auto.find_text_element({
-                "continue",
-                "proceed",
-                "commence",
-                "choices",
-                "confirm",
-                "行判",
-                "始战",
-                "继续",
-            }, finishes_bbox) then
+            local ev_fin_tpl = nil
+            for _, tpl in ipairs({
+                "event/continue_assets.png",
+                "event/proceed_assets.png",
+                "event/commence_assets.png",
+                "event/commence_battle_assets.png",
+            }) do
+                if Auto.find_element(tpl, { my_crop = finishes_bbox, threshold = 0.78 }) then
+                    ev_fin_tpl = tpl
+                    break
+                end
+            end
+            local ev_fin_hit = ev_fin_tpl ~= nil
+            if ev_fin_hit then
+                log.info("[ocr_tpl] hit=" .. tostring(ev_fin_tpl) .. " slot=road_event_finish")
+            else
+                ev_fin_hit = Auto.find_text_element({
+                    "continue",
+                    "proceed",
+                    "commence",
+                    "choices",
+                    "confirm",
+                    "行判",
+                    "始战",
+                    "继续",
+                }, finishes_bbox) and true or false
+                log.info("[ocr_tpl] fallback=road_event_finish hit=" .. tostring(ev_fin_hit))
+                -- @debug-begin
+                if ev_fin_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_road_ev_fin", finishes_bbox, { slot = "road_event_finish", ocr_hit = ev_fin_hit }, self.floor)
+                end
+                -- @debug-end
+            end
+            if ev_fin_hit then
                 Auto.mouse_click({
                     math.floor((finishes_bbox[1] + finishes_bbox[3]) / 2),
                     math.floor((finishes_bbox[2] + finishes_bbox[4]) / 2),
@@ -544,6 +622,52 @@ local function event_handling(self)
                         Auto.mouse_click({ coordinate[1], coordinate[2] })
                     end
                     call_retry()
+                end
+            end
+        end
+
+        -- 15F 省星光伪单通高危事件保护：命中卡米拉/圣诞/玫瑰/白棉花时优先安全退出选项。
+        if solo_15f_guard and not risky_checked and Auto.find_element("event/choices_assets.png") then
+            risky_checked = true
+            local h = tonumber(cfg.set_win_size) or 1080
+            local w = math.floor(h * 16 / 9)
+            local ev_crop = { math.floor(w * 0.06), math.floor(h * 0.14), math.ceil(w * 0.56), math.ceil(h * 0.85) }
+            local ok_ev, ev_res = pcall(Auto.get_text_from_screenshot, ev_crop, { only_text = true })
+            local ev_text = ""
+            if ok_ev then
+                if type(ev_res) == "table" then
+                    ev_text = table.concat(ev_res.txts or ev_res, " ")
+                elseif type(ev_res) == "string" then
+                    ev_text = ev_res
+                end
+            elseif util.is_cancel(ev_res) then
+                error(ev_res, 0)
+            end
+            local risky_kw = detect_risky_event_keyword(ev_text)
+            if risky_kw then
+                log.warning(string.format("[event:guard] F%s 命中高危事件关键词='%s'，尝试选择安全退出选项", tostring(self.floor or 0), risky_kw))
+                local opt_crop = { math.floor(w * 0.45), math.floor(h * 0.18), math.ceil(w * 0.96), math.ceil(h * 0.88) }
+                local ok_s, safe_pos = pcall(Auto.find_text_element, SAFE_EVENT_EXIT_TERMS, opt_crop)
+                if not ok_s then
+                    if util.is_cancel(safe_pos) then error(safe_pos, 0) end
+                    safe_pos = nil
+                end
+                if safe_pos and type(safe_pos) == "table" and safe_pos[1] and safe_pos[2] then
+                    picked_branch = "risky_safe_exit"
+                    Auto.mouse_click({ safe_pos[1], safe_pos[2] })
+                    event_chance = event_chance - 1
+                    return "continue"
+                end
+                local opts = Auto.find_element("event/select_first_option_assets.png", {
+                    find_type = "image_with_multiple_targets",
+                    threshold = 0.75,
+                })
+                if opts and #opts >= 2 then
+                    util.sort_inplace(opts, function(c) return c[2] end)
+                    picked_branch = "risky_last_opt"
+                    Auto.mouse_click({ opts[#opts][1], opts[#opts][2] })
+                    event_chance = event_chance - 1
+                    return "continue"
                 end
             end
         end
@@ -657,7 +781,7 @@ local function event_handling(self)
     local event_elapsed_time = event_end_time - event_start_time
     self.event_total_time = self.event_total_time + event_elapsed_time
     self.event_times = self.event_times + 1
-    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 15 then
         if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
         if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
         self._floor_phase_s.event = (tonumber(self._floor_phase_s.event) or 0) + event_elapsed_time

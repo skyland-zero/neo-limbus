@@ -100,6 +100,16 @@ function Mirror.new(team_setting, team_num)
     local strat = strategies.resolve(ts)
     local hard_mode = cfg.hard_mirror
     if hard_mode == nil then hard_mode = false end
+    local raw_fc = tonumber(ts.floor_count)
+    if raw_fc == nil and type(ts.mirror) == "table" then
+        raw_fc = tonumber(ts.mirror.floorCount)
+    end
+    local floor_count = (raw_fc ~= nil and raw_fc >= 10) and 15 or 5
+    local parallel_mode = floor_count >= 10
+    if parallel_mode and not hard_mode then
+        hard_mode = true
+        log.info("[parallel] 15层平行叠加模式自动启用困难模式(hard_mode=true)")
+    end
     local defense_for_solo_state = nil
     if is_enabled(strat.defense_for_solo) then
         local base = battle_mod.DefenseForSoloState.new(strat.solo_fallback_turns)
@@ -158,6 +168,8 @@ function Mirror.new(team_setting, team_num)
         system = K.all_systems[ts.team_system + 1],
         strategy_id = strat.id,
         route_id = route_id,
+        floor_count = floor_count,
+        parallel_mode = parallel_mode,
         trial_strategy = (trial_strategy ~= nil and trial_strategy ~= "") and tostring(trial_strategy) or "auto",
         achievement_mode = trials.normalize_achievement_mode(achievement_mode),
         allow_coin_power_trial = is_enabled(allow_coin_power_trial),
@@ -248,7 +260,7 @@ function Mirror:apply_team_setting(team_setting, team_num)
     local fresh = Mirror.new(team_setting, team_num or self.team_order)
     local fields = {
         "team_order", "sinner_team", "team_number", "shop", "system",
-        "strategy_id", "route_id", "trial_strategy", "achievement_mode",
+        "strategy_id", "route_id", "floor_count", "parallel_mode", "trial_strategy", "achievement_mode",
         "allow_coin_power_trial", "use_damage_p", "avoid_skill_3", "prioritize_skill_3",
         "defense_all_time", "normal_defense_turns", "focused_defense_turns", "defeat_limit",
         "opening_bonus", "use_starlight", "starlight_auto_tier", "fallback_strategy_id",
@@ -318,7 +330,7 @@ function Mirror:_add_phase_time(key, elapsed, count_inc)
     if inc > 0 then
         self._phase_n[key] = (tonumber(self._phase_n[key]) or 0) + inc
     end
-    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 15 then
         if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
         if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
         self._floor_phase_s[key] = (tonumber(self._floor_phase_s[key]) or 0) + dt
@@ -498,6 +510,18 @@ function Mirror:ensure_spiderweb_confirmed(stage_label)
     if not self.require_spiderweb or self.spiderweb_confirmed then
         return true
     end
+    -- Mid-run resume: the observe/initial-gift flow ran in an earlier task instance
+    -- (or the user entered the dungeon manually). Fresh runs must still pass the
+    -- observe confirmation in prepare.lua/observe.lua before reaching these stages;
+    -- do not abort an already-running dungeon. Keep no_revive=false so the dynamic
+    -- surviving-sinner detection (designed for mid-run resumes) tracks revivals.
+    if not self.entered_prepare then
+        log.warning(string.format(
+            "[%s] 中途接手镜牢，未能确认本局观测饰品「赤红纠缠的蜘蛛巢」，沿用动态存活识别继续（未启用整局不复活缓存）",
+            tostring(stage_label or "spiderweb_gate")
+        ))
+        return true
+    end
     if type(Auto.save_debug_crop) == "function" then
         local h = tonumber(cfg.set_win_size) or 1080
         local w = math.floor(h * 16 / 9)
@@ -536,7 +560,7 @@ function Mirror:_fight()
     self.battle_turns_total = (tonumber(self.battle_turns_total) or 0) + turns
     self.battle_total_time = self.battle_total_time + elapsed
     self.battle_count = (tonumber(self.battle_count) or 0) + 1
-    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+    if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 15 then
         if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
         if type(self._floor_phase_n) ~= "table" then self._floor_phase_n = {} end
         self._floor_phase_s.battle = (tonumber(self._floor_phase_s.battle) or 0) + elapsed
@@ -556,8 +580,44 @@ function Mirror:_enter_hard_mode_if_needed()
     end
 end
 
+local function ensure_parallel_toggle(want_parallel, already_toggled)
+    local infinity_bbox = Auto.get_bbox("mirror/road_to_mir/infinity_mirror_bbox.png")
+    if not infinity_bbox then return already_toggled, false end
+    infinity_bbox = {
+        infinity_bbox[3] - 70,
+        infinity_bbox[2],
+        infinity_bbox[3] + 100,
+        infinity_bbox[4],
+    }
+    if not want_parallel then
+        if not Auto.find_text_element({ "off", "ff", "of" }, infinity_bbox) then
+            Auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png", { take_screenshot = true })
+            return true, true
+        end
+        return already_toggled, false
+    end
+    local is_off = Auto.find_text_element({ "off", "ff", "of", "关", "關" }, infinity_bbox)
+    local is_on = Auto.find_text_element({ "on", "开", "開", "极限", "極限", "extreme" }, infinity_bbox)
+    if (is_off or not is_on) and not already_toggled then
+        local clicked = Auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png", { take_screenshot = true })
+        if clicked then
+            Auto.sleep(0.45)
+            Auto.take_screenshot()
+            log.info("[parallel] 检测到平行叠加开关未开启，已点击切换 (want=15F)")
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("misc", "parallel_toggle", nil, { want = 15, was_off = is_off ~= nil and is_off ~= false }, 0)
+            end
+            -- @debug-end
+            return true, true
+        end
+    end
+    return already_toggled, false
+end
+
 function Mirror:road_to_mir()
     local loop_count = 30
+    local parallel_toggled = false
     Auto.set_model("clam")
     self.first_battle = true
 
@@ -587,16 +647,8 @@ function Mirror:road_to_mir()
         then
             return BREAK
         end
-        local infinity_bbox = Auto.get_bbox("mirror/road_to_mir/infinity_mirror_bbox.png")
-        infinity_bbox = {
-            infinity_bbox[3] - 70,
-            infinity_bbox[2],
-            infinity_bbox[3] + 100,
-            infinity_bbox[4],
-        }
-        if not Auto.find_text_element({ "off", "ff", "of" }, infinity_bbox) then
-            Auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png", { take_screenshot = true })
-        end
+        local want_parallel = is_enabled(self.parallel_mode) or (tonumber(self.floor_count) or 5) >= 10
+        parallel_toggled = ensure_parallel_toggle(want_parallel, parallel_toggled)
         if Auto.click_element("mirror/road_to_mir/enter_assets.png") then
             Auto.sleep(0.5)
             return nil
@@ -658,5 +710,6 @@ function Mirror:road_to_mir()
         if action == BREAK then break end
     end
 end
+M._ensure_parallel_toggle = ensure_parallel_toggle
 
 return M

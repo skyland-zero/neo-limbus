@@ -571,6 +571,31 @@ int nlc_capture_window_client_bgra_ex(void *hwnd_v, uint8_t *dst_bgra, size_t ds
     return rc;
 }
 
+int nlc_capture_window_client_bgra_pw(void *hwnd_v, uint8_t *dst_bgra, size_t dst_cap,
+                                      int *w_out, int *h_out) {
+    HWND hwnd = (HWND)hwnd_v;
+    if (!hwnd || !dst_bgra || !w_out || !h_out) return 0;
+    ensure_not_minimized_unlocked(hwnd);
+    lock_capture();
+    RECT cr;
+    int rc = 0;
+    if (GetClientRect(hwnd, &cr)) {
+        int w = cr.right - cr.left;
+        int h = cr.bottom - cr.top;
+        if (w > 0 && h > 0 && dst_cap >= (size_t)w * (size_t)h * 4) {
+            uint64_t sig = 0;
+            int pw_rc = printwindow_client_into_ex(hwnd, dst_bgra, w, h, 0, &sig);
+            if (pw_rc == 1) {
+                *w_out = w;
+                *h_out = h;
+                rc = 1;
+            }
+        }
+    }
+    unlock_capture();
+    return rc;
+}
+
 int nlc_capture_window_client_bgra(void *hwnd_v, uint8_t *dst_bgra, size_t dst_cap,
                                    int *w_out, int *h_out, int *backend_out) {
     return nlc_capture_window_client_bgra_ex(hwnd_v, dst_bgra, dst_cap, 0, w_out, h_out, backend_out, NULL) == 1;

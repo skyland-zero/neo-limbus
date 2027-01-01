@@ -253,6 +253,12 @@ Neo Limbus v$Version (Windows x64)
   } elseif (Test-Path $catalogSrc) {
     Invoke-Robocopy $catalogSrc (Join-Path $dstAssets 'catalog') @('/XD', '_meta')
   }
+  foreach ($packName in @('limbus_gifts.bin', 'limbus_portraits.bin')) {
+    $packFile = Join-Path $srcAssets $packName
+    if (Test-Path $packFile) {
+      Copy-Item -Force $packFile (Join-Path $dstAssets $packName)
+    }
+  }
 
   # 3. File manifest + hash cache of staged tree
   Write-Host "[release] hashing staged files..."

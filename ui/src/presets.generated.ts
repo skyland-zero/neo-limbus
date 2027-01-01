@@ -171,7 +171,11 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
           "automated",
           "自动",
           "unloving",
-          "无慈悲"
+          "无慈悲",
+          "forgot",
+          "遗忘",
+          "gambl",
+          "赌徒"
         ]
       },
       {
@@ -179,7 +183,13 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "endFloor": 2,
         "packs": [
           "chick",
-          "地狱鸡"
+          "地狱鸡",
+          "gambl",
+          "赌徒",
+          "forgot",
+          "遗忘",
+          "automated",
+          "自动"
         ]
       },
       {
@@ -189,7 +199,13 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
           "bullet",
           "句点",
           "certain",
-          "某个世界"
+          "某个世界",
+          "chick",
+          "地狱鸡",
+          "gambl",
+          "赌徒",
+          "forgot",
+          "遗忘"
         ]
       },
       {
@@ -199,7 +215,11 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
           "Hatred",
           "憎恶与绝望",
           "bullet",
-          "句点"
+          "句点",
+          "certain",
+          "某个世界",
+          "chick",
+          "地狱鸡"
         ]
       },
       {
@@ -209,7 +229,13 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
           "line2",
           "2号线",
           "miracle",
-          "第20区的奇迹"
+          "第20区的奇迹",
+          "time",
+          "时间杀人",
+          "certain",
+          "某个世界",
+          "bullet",
+          "句点"
         ]
       },
       {
@@ -299,7 +325,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "charge_type_gloves",
-        "nameZh": "充能用手套",
+        "nameZh": "充能式手套",
         "nameEn": "Charge-type Gloves",
         "startFloor": 1,
         "endFloor": 15,
@@ -309,7 +335,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "darkflame_smoking_pipe",
-        "nameZh": "暗焰烟斗",
+        "nameZh": "黑焰烟斗",
         "nameEn": "Darkflame Smoking Pipe",
         "startFloor": 3,
         "endFloor": 15,
@@ -329,8 +355,8 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "chicken_sauce",
-        "nameZh": "鸡酱",
-        "nameEn": "Chicken Sauce",
+        "nameZh": "探戈鸡酱料",
+        "nameEn": "Tango Marinade",
         "startFloor": 2,
         "endFloor": 15,
         "priority": 40,
@@ -348,11 +374,38 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "required": false
       }
     ],
-    "fusionRecipes": [],
+    "fusionRecipes": [
+      {
+        "resultId": "perpetual_motion_i",
+        "resultNameZh": "第一类永动机",
+        "materials": [
+          "护腕",
+          "物理屏蔽力场",
+          "1B型八角螺栓"
+        ],
+        "startFloor": 1,
+        "endFloor": 15,
+        "keyword": "charge",
+        "skipIfPseudoSolo": false
+      },
+      {
+        "resultId": "coupled_oscillation",
+        "resultNameZh": "震颤耦合",
+        "materials": [
+          "辉光变动仪",
+          "真理之钟",
+          "啮合的齿轮"
+        ],
+        "startFloor": 2,
+        "endFloor": 15,
+        "keyword": "tremor",
+        "skipIfPseudoSolo": false
+      }
+    ],
     "skillReplacement": {
       "enabled": true,
       "targetOrder": 2,
-      "mode": 3
+      "mode": 1
     },
     "shopDefaults": {
       "shopStrategy": "balanced",
@@ -587,7 +640,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "darkflame_smoking_pipe",
-        "nameZh": "暗焰烟斗",
+        "nameZh": "黑焰烟斗",
         "nameEn": "Darkflame Smoking Pipe",
         "startFloor": 1,
         "endFloor": 5,
@@ -776,7 +829,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "darkflame_smoking_pipe",
-        "nameZh": "暗焰烟斗",
+        "nameZh": "黑焰烟斗",
         "nameEn": "Darkflame Smoking Pipe",
         "startFloor": 4,
         "endFloor": 5,
@@ -786,7 +839,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "bridle",
-        "nameZh": "马勒",
+        "nameZh": "枷锁",
         "nameEn": "Bridle",
         "startFloor": 6,
         "endFloor": 10,
@@ -796,7 +849,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "piece_of_relationship",
-        "nameZh": "关系的一部分",
+        "nameZh": "缘分残片",
         "nameEn": "Piece of Relationship",
         "startFloor": 6,
         "endFloor": 10,
@@ -816,7 +869,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "mid_range_k_corp_ampule",
-        "nameZh": "中程 K 公司安瓿",
+        "nameZh": "量产型K公司安瓿",
         "nameEn": "Mid-range K Corp. Ampule",
         "startFloor": 11,
         "endFloor": 15,
@@ -830,7 +883,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "resultId": "hoarfrost_footprint",
         "resultNameZh": "霜冻足迹",
         "materials": [
-          "闹鬼的鞋",
+          "鬼附鞋",
           "冰封的哀嚎"
         ],
         "startFloor": 1,
@@ -842,7 +895,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "resultId": "unmailed_letter",
         "resultNameZh": "未寄出的信",
         "materials": [
-          "破旧的雨伞",
+          "破损的雨伞",
           "破碎的眼镜"
         ],
         "startFloor": 5,
@@ -852,9 +905,9 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "resultId": "spicebush_glasses_mailed_letter",
-        "resultNameZh": "香料灌木、眼镜与寄出的信",
+        "resultNameZh": "山茶花、眼镜和送达的信",
         "materials": [
-          "香料灌木枝",
+          "山茶花枝",
           "破碎的眼镜",
           "未寄出的信"
         ],
@@ -886,6 +939,404 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       "onlySystemFuse": false,
       "maxKeywordRefresh": 2,
       "maxNormalRefresh": 3
+    }
+  },
+  {
+    "routeId": "hos_ryoshu_solo_15f_low_starlight_route",
+    "nameZh": "小指良伪单通（15F 省星光回血路线）",
+    "nameEn": "Pinky Ryoshu Pseudo-Solo (15F Low-Starlight Route)",
+    "summaryZh": "面向 70–150 星芒的省流 15F：保留蜘蛛巢观测(70)、开局恩惠置零（observe_only 护航）；1–4F 信仰/地狱鸡/落花/句点 → 5F 无改变 → 6–7F 早拿体检(手套/火花塞)/肉斩骨断(本国剑谱前置) → 8–10F 禁体检防反伤，改走肉斩骨断/经验记忆/时间杀人/1-2号线 → 11–15F 3号线/K公司(火种/安瓿)/紫色编码/5号线；10F+ 自动避开电羊/不思观望。",
+    "floorCounts": [
+      15
+    ],
+    "floorThemePacks": [
+      {
+        "startFloor": 1,
+        "endFloor": 1,
+        "packs": [
+          "faith",
+          "信仰",
+          "gambl",
+          "赌徒",
+          "automated",
+          "自动",
+          "unloving",
+          "无法去爱",
+          "无慈悲"
+        ]
+      },
+      {
+        "startFloor": 2,
+        "endFloor": 2,
+        "packs": [
+          "chick",
+          "地狱鸡",
+          "gambl",
+          "赌徒"
+        ]
+      },
+      {
+        "startFloor": 3,
+        "endFloor": 3,
+        "packs": [
+          "flowers",
+          "落花",
+          "bullet",
+          "句点",
+          "certain",
+          "某个世界"
+        ]
+      },
+      {
+        "startFloor": 4,
+        "endFloor": 4,
+        "packs": [
+          "bullet",
+          "句点",
+          "flowers",
+          "落花",
+          "certain",
+          "某个世界"
+        ]
+      },
+      {
+        "startFloor": 5,
+        "endFloor": 5,
+        "packs": [
+          "unchanging",
+          "无改变",
+          "line2",
+          "2号线"
+        ]
+      },
+      {
+        "startFloor": 6,
+        "endFloor": 7,
+        "packs": [
+          "体检",
+          "LCB定期体检",
+          "bones",
+          "肉斩骨断",
+          "line2",
+          "2号线",
+          "time",
+          "时间杀人",
+          "miracle",
+          "20区的奇迹",
+          "Text",
+          "教材"
+        ]
+      },
+      {
+        "startFloor": 8,
+        "endFloor": 10,
+        "packs": [
+          "bones",
+          "肉斩骨断",
+          "经验记忆",
+          "time",
+          "时间杀人",
+          "line2",
+          "2号线",
+          "line1",
+          "1号线",
+          "Text",
+          "教材"
+        ]
+      },
+      {
+        "startFloor": 11,
+        "endFloor": 15,
+        "packs": [
+          "line3",
+          "3号线",
+          "k corp",
+          "K公司",
+          "codepurple",
+          "紫色编码",
+          "line5",
+          "5号线",
+          "Text",
+          "教材"
+        ]
+      }
+    ],
+    "targetGifts": [
+      {
+        "id": "sharp_needle_and_thread",
+        "nameZh": "锐利的针与线",
+        "nameEn": "Sharp Needle & Thread",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 10,
+        "protected": true,
+        "required": true
+      },
+      {
+        "id": "darkflame_smoking_pipe",
+        "nameZh": "黑焰烟斗",
+        "nameEn": "Darkflame Smoking Pipe",
+        "startFloor": 3,
+        "endFloor": 15,
+        "priority": 15,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "gear_shrapnel",
+        "nameZh": "齿轮碎片",
+        "nameEn": "Gear Shrapnel",
+        "startFloor": 3,
+        "endFloor": 15,
+        "priority": 20,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "clear_mirror_calm_water",
+        "nameZh": "明镜止水",
+        "nameEn": "Clear Mirror, Calm Water",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 22,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "cigarette_holder",
+        "nameZh": "烟斗",
+        "nameEn": "Cigarette Holder",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 24,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "nebulizer",
+        "nameZh": "雾化吸入器",
+        "nameEn": "Nebulizer",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 26,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "chicken_sauce",
+        "nameZh": "探戈鸡酱料",
+        "nameEn": "Tango Marinade",
+        "startFloor": 2,
+        "endFloor": 15,
+        "priority": 28,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "prestige_card",
+        "nameZh": "贵宾卡",
+        "nameEn": "Prestige Card",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 30,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "emergency_investigator_badge",
+        "nameZh": "紧急授予型搜查官徽章",
+        "nameEn": "Emergency Investigator Badge",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 32,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "ashen_constellation_blessing",
+        "nameZh": "灰色星座的加护",
+        "nameEn": "Ashen Constellation's Blessing",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 34,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "downpour",
+        "nameZh": "暴雨",
+        "nameEn": "Downpour",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 36,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "bell_of_truth",
+        "nameZh": "真理之钟",
+        "nameEn": "Bell of Truth",
+        "startFloor": 1,
+        "endFloor": 15,
+        "priority": 38,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "bridle",
+        "nameZh": "枷锁",
+        "nameEn": "Bridle",
+        "startFloor": 6,
+        "endFloor": 15,
+        "priority": 40,
+        "protected": true,
+        "required": true
+      },
+      {
+        "id": "piece_of_relationship",
+        "nameZh": "缘分残片",
+        "nameEn": "Piece of Relationship",
+        "startFloor": 6,
+        "endFloor": 15,
+        "priority": 45,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "lunar_memory",
+        "nameZh": "月之记忆",
+        "nameEn": "Lunar Memory",
+        "startFloor": 6,
+        "endFloor": 15,
+        "priority": 50,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "the_book_of_the_homeland_swordplay",
+        "nameZh": "本国剑谱",
+        "nameEn": "The Book of the Homeland Swordplay",
+        "startFloor": 6,
+        "endFloor": 15,
+        "priority": 52,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "combustion_gloves",
+        "nameZh": "点火手套",
+        "nameEn": "Combustion Gloves",
+        "startFloor": 6,
+        "endFloor": 10,
+        "priority": 55,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "re_ignition_plug",
+        "nameZh": "重燃火花塞",
+        "nameEn": "Re-ignition Plug",
+        "startFloor": 6,
+        "endFloor": 10,
+        "priority": 56,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "unhatched_embers",
+        "nameZh": "未孵化的火种",
+        "nameEn": "Unhatched Embers",
+        "startFloor": 11,
+        "endFloor": 15,
+        "priority": 65,
+        "protected": true,
+        "required": false
+      },
+      {
+        "id": "mid_range_k_corp_ampule",
+        "nameZh": "量产型K公司安瓿",
+        "nameEn": "Mid-range K Corp. Ampule",
+        "startFloor": 11,
+        "endFloor": 15,
+        "priority": 70,
+        "protected": true,
+        "required": true
+      }
+    ],
+    "fusionRecipes": [
+      {
+        "resultId": "hoarfrost_footprint",
+        "resultNameZh": "霜冻足迹",
+        "materials": [
+          "鬼附鞋",
+          "冰封的哀嚎"
+        ],
+        "startFloor": 1,
+        "endFloor": 10,
+        "keyword": "sinking",
+        "skipIfPseudoSolo": false
+      },
+      {
+        "resultId": "unmailed_letter",
+        "resultNameZh": "未寄出的信",
+        "materials": [
+          "破损的雨伞",
+          "破碎的眼镜"
+        ],
+        "startFloor": 3,
+        "endFloor": 15,
+        "keyword": "rupture",
+        "skipIfPseudoSolo": false
+      },
+      {
+        "resultId": "spicebush_glasses_mailed_letter",
+        "resultNameZh": "山茶花、眼镜和送达的信",
+        "materials": [
+          "山茶花枝",
+          "破碎的眼镜",
+          "未寄出的信"
+        ],
+        "startFloor": 4,
+        "endFloor": 15,
+        "keyword": "rupture",
+        "skipIfPseudoSolo": true
+      },
+      {
+        "resultId": "the_book_of_the_homeland_swordplay",
+        "resultNameZh": "本国剑谱",
+        "materials": [
+          "磨损的砥石",
+          "红色流苏",
+          "无纹的刀镡"
+        ],
+        "startFloor": 6,
+        "endFloor": 15,
+        "keyword": "slash",
+        "skipIfPseudoSolo": false
+      }
+    ],
+    "skillReplacement": {
+      "enabled": true,
+      "targetOrder": 0,
+      "mode": 3
+    },
+    "shopDefaults": {
+      "shopStrategy": "aggressive_fuse",
+      "ignoreShop": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "doNotBuy": false,
+      "doNotFuse": false,
+      "doNotEnhance": false,
+      "doNotSell": true,
+      "doNotHeal": true,
+      "onlySystemFuse": false,
+      "maxKeywordRefresh": 1,
+      "maxNormalRefresh": 2
     }
   },
   {
@@ -959,7 +1410,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
       },
       {
         "id": "darkflame_smoking_pipe",
-        "nameZh": "暗焰烟斗",
+        "nameZh": "黑焰烟斗",
         "nameEn": "Darkflame Smoking Pipe",
         "startFloor": 3,
         "endFloor": 5,
@@ -1194,7 +1645,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "resultNameZh": "血雾",
         "materials": [
           "烟霾与铁丝网",
-          "生锈的嘴套"
+          "锈蚀的笼头"
         ],
         "startFloor": 1,
         "endFloor": 5,
@@ -1796,7 +2247,7 @@ export const MIRROR_ROUTES: readonly MirrorRouteDef[] = [
         "resultId": "hoarfrost_footprint",
         "resultNameZh": "霜冻足迹",
         "materials": [
-          "闹鬼的鞋",
+          "鬼附鞋",
           "冰封的哀嚎"
         ],
         "startFloor": 1,
@@ -2083,4 +2534,4 @@ export const OBSERVE_GIFTS: readonly ObserveGiftDef[] = [
   }
 ];
 
-export const GENERATED_TEAM_PRESETS: readonly GeneratedTeamPreset[] = [{"id": "hos_ryoshu_solo_normal", "tier": "S", "name": "小指良伪单通（普牢零商店 7人）", "description": "锁定 7 人后备留空，T1 一刀献祭 6 队友，全跳商店纯 P 速刷。", "requirements": "良秀 10415 拉满 4 破；2–7 号位推荐 1 级 0 破蜘蛛巢或脆皮；8–12 号位必须留空。", "timeHint": "8–10m", "purpose": "mirror", "system": "poise", "difficultyLimit": "normal", "floorCount": 5, "routeId": "hos_ryoshu_solo_normal_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAACCnMxckx3BAInR2cQ5ejq6AmiXCpQhU3KwcKubijCTk5Q1cYQ4QBPFEMcHW1tAbw5AbVgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 3, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 4, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 7, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"skip_shop","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"slash","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":false,"secondSystemReward":false,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[0,0,1,0,0,0,0,0,0,0],"ignoreShop":[1,1,1,1,1],"doNotBuy":true,"doNotFuse":true,"doNotEnhance":true,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":false,"maxKeywordRefresh":0,"maxNormalRefresh":0,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":"星光永动配法：星际旅行(20) + 赤红纠缠的蜘蛛巢(70) = 90 星光；避开慢卡包与无慈悲者小怪海。"}}, {"id": "spiderweb_family_normal_farm", "tier": "S", "name": "蜘蛛巢全家桶（普牢速刷 10人）", "description": "10 人全蜘蛛巢，1–3 层进商店换良秀 S3 与明镜止水/斩击四级，4–5 层跳过商店。", "requirements": "全员已内置真实编队码；需在游戏内保持默认队名（或按序号选队）。", "timeHint": "18–20m", "purpose": "mirror", "system": "poise", "difficultyLimit": "normal", "floorCount": 5, "routeId": "spiderweb_family_normal_farm_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACg3MQRJAMAxA0UthZ/HTFGE6ZKx6gtS4ALfnHeDpq0QERyQVCXqs5hV9aOE3hTTLBb2bn0ZeuNwr+52yiguPlW1GB6LZn9QzpxZ0eLUJGMcPt8GoUGAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 2, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 8, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 4, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 5, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 7, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 9, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 3, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 10, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 6, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":["sinking"],"secondSystemEnabled":false,"secondSystem":"slash","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":0,"maxNormalRefresh":1,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":3,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":""}}, {"id": "hos_ryoshu_solo_hard", "tier": "S", "name": "小指良伪单通（困牢 15层 12人）", "description": "困难 15 层平行叠加高难配置，含十个 ++ 星光与 1–15 层全分段过程饰品保护。", "requirements": "已内置真实 12 人编队码；推荐良秀拉满并携带默认 ZAYIN。", "timeHint": "15F 高难", "purpose": "mirror", "system": "poise", "difficultyLimit": "hard", "floorCount": 15, "routeId": "hos_ryoshu_solo_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACnMxcUwvD8x2DAh0dgQBc0dPEOVS4ZgOop0iIcKm5WBhVxeIsH8xWNjJORCiuhIiHJAPUe0GEXZ0tLUFAH9Z+5NgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 8, "egos": ["20101", "20103", "20102", "20109", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 4, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 12, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 6, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 7, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 3, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 11, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 9, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 2, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 10, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 5, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"rupture","secondSystemStartFloor":6,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[3,3,3,3,3,3,3,3,3,3],"ignoreShop":[0,0,0,0,0],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":false,"maxKeywordRefresh":2,"maxNormalRefresh":3,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":""}}, {"id": "fullstop_pierce_fast", "tier": "S", "name": "双句点 · 突刺纯 P 极速", "description": "短动画突刺菜刀，句点宝首位 + 句点夫联动，伤害 P 一路平推。", "requirements": "推荐 6 人全高练突刺输出；主体系突刺，二体系呼吸。", "timeHint": "6–15m", "purpose": "mirror", "system": "pierce", "difficultyLimit": "normal", "floorCount": 5, "routeId": "fullstop_pierce_route", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAACCnMOcUx3BAInR2cQ5VgQ6AmiXMJRhYshws6VqMIljmBhx0BUYVeosKOtLQBdKeKXYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10109", "order": 3, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10310", "order": 5, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10413", "order": 6, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10611", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10711", "order": 2, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10911", "order": 4, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"pierce","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"poise","secondSystemStartFloor":2,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"齿轮碎片","restartRuleHint":""}}, {"id": "burn_glimpse_speed", "tier": "S", "name": "烧伤 · 炎鳞镇魂速刷", "description": "1F 拿烧伤散件，2F 地狱鸡强合「炎鳞」，3F 合「镇魂」，DOT 融怪极速清图。", "requirements": "菲辛建议 4 破，红艳煞浮士德放 3/4 号位防过热；后备可挂理智拐。", "timeHint": "15–20m", "purpose": "mirror", "system": "burn", "difficultyLimit": "all", "floorCount": 5, "routeId": "burn_glimpse_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnNxd0x3BAIfX2cQ5ejq6AmmAyHCTo5Yhd0DIcIZgWBh5yCIsIcnqmpHW1sAuOzrwmAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10112", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10211", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10806", "order": 4, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10908", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11009", "order": 1, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11107", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"burn","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"tremor","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":false,"secondSystemReward":false,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["ashes_to_ashes","dust_to_dust"],"openingGiftQuery":"土归土","restartRuleHint":"进阶：第 2 层商店未合出「炎鳞」可考虑重开（待后端接入自动重开）。"}}, {"id": "bloodfiend_bleed_mist", "tier": "A", "name": "血魔流血 · 血雾菜刀", "description": "走拉·曼却领系列包与快车复刻包，强合「血雾」后全员高面板碾压且吸血免治疗。", "requirements": "建议带总督堂 + 公主罗 + 理发师奥 + 神父格里高尔凑血宴循环。", "timeHint": "16–22m", "purpose": "mirror", "system": "bleed", "difficultyLimit": "all", "floorCount": 5, "routeId": "bloodfiend_bleed_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMOd0x3BAInR2cQ5Zgf6AmmAyHCfqEQYVdHFGGY6uJ0FGEfX4hwAVS1o60tAHHmmOtgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10109", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10310", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10513", "order": 5, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10911", "order": 2, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11111", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11210", "order": 4, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"bleed","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["smokes_and_wires"],"openingGiftQuery":"血雾","restartRuleHint":""}}, {"id": "heishou_lord_poise_rupture", "tier": "A", "name": "黑兽呼破 · 君主鸿璐双核", "description": "主破裂副呼吸，君主鸿璐首位联动黑兽巳罗/卯浮；1F 无慈悲 → 2F 鸡胸肉 → 3F 句点。", "requirements": "建议君主鸿璐放顺位 #1，可按需切「首回合守备」或成型「优先三技能」。", "timeHint": "16–24m", "purpose": "mirror", "system": "rupture", "difficultyLimit": "all", "floorCount": 5, "routeId": "heishou_poise_rupture_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMMdEx3BAJfX2cQ5ejq6AmiXEIhwk6OEGGDQLCwI0x1KES4PB1FGKa6AirsaGsLAK4ZV8NgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10212", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10413", "order": 4, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10613", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10812", "order": 5, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10912", "order": 2, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11212", "order": 6, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"rupture","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"poise","secondSystemStartFloor":2,"secondSystemFuseIV":true,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["thunderbranch"],"openingGiftQuery":"明镜止水","restartRuleHint":""}}, {"id": "rupture_thrill_speed", "tier": "A", "name": "破裂 · 快感纯 P 速刷", "description": "1F 无归属者多走 ? 拿黑檀胸针，2F 地狱鸡 3+3+2 强合「快感」后全程纯 P。", "requirements": "推荐高频多段破裂手；可选伤害 P 进一步提速。", "timeHint": "15–20m", "purpose": "mirror", "system": "rupture", "difficultyLimit": "normal", "floorCount": 5, "routeId": "rupture_thrill_route", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAACCnMMdEx3BAJfV2cQ5WiY7gminCshwk6OUGFHsLBjIKpwRSCKsK8vRNgVqtrR1hYA031sWmAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10212", "order": 1, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10313", "order": 6, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10411", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10613", "order": 4, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10912", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11112", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"rupture","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["ebony_brooch"],"openingGiftQuery":"黑檀胸针","restartRuleHint":"进阶：第 1 层未拿到「黑檀胸针」可考虑重开（待后端接入自动重开）。"}}, {"id": "blade_lineage_poise_pouch", "tier": "A", "name": "呼吸剑契 · 福袋明镜斩击", "description": "剑契头领默尔索核心，主呼吸副斩击，商店洗 S3 并优先三技能暴击爆发。", "requirements": "推荐带剑契头领默 + 至少 2 名剑契触发被动，可在 6×2 面板混搭斩击呼吸。", "timeHint": "18–24m", "purpose": "mirror", "system": "poise", "difficultyLimit": "all", "floorCount": 5, "routeId": "blade_lineage_poise_route", "strategyId": "prioritize_s3", "teamCode": "H4sIAAAAAAACCnOsdEx3BAJPX2cQ5ZgR6AmmA6HCrhBhV0cUYSdHVOFsiLBzJKqwo60tAGw54a5gAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10103", "order": 2, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10208", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10308", "order": 5, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10508", "order": 1, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11002", "order": 4, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11102", "order": 6, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"slash","secondSystemStartFloor":2,"secondSystemFuseIV":true,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":3,"observeGifts":["clear_mirror_calm_water"],"openingGiftQuery":"福袋","restartRuleHint":""}}, {"id": "charge_wcorp_auto", "tier": "A", "name": "充能 · W社/多裂纹全自动", "description": "拼点硬、无负面断层烦恼，走 WRAP 快车复刻合第五类永动机，挂机最省心。", "requirements": "W 社清扫员搭配多裂纹浮士德；可按需切二体系破裂。", "timeHint": "18–25m", "purpose": "mirror", "system": "charge", "difficultyLimit": "all", "floorCount": 5, "routeId": "charge_warp_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnPKckx3BALvSGcQ5egZ6AminIIhwk6OEGFXR7CwSxhWYcdAqCGBqMKOtrYALLQo4WAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10106", "order": 3, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10210", "order": 6, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10302", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10405", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10713", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11110", "order": 4, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"charge","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"rupture","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,0,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"第五类永动机","restartRuleHint":""}}, {"id": "tremor_defense_true_dmg", "tier": "B", "name": "震颤 · 快感全程守备真伤", "description": "拿到快感与暴雨等震颤组件后全员守备触发真实伤害清场。", "requirements": "圣愚鸿璐建议放顺位 #1；成型前可先切「常规胜率 P」。", "timeHint": "18–25m", "purpose": "mirror", "system": "tremor", "difficultyLimit": "normal", "floorCount": 5, "routeId": "tremor_downpour_route", "strategyId": "all_defense", "teamCode": "H4sIAAAAAAACCnMMdEx3BAIPX2cQ5Zjj6AmmocK+kRDh7ECwsLMbRNjJESLsiqrazRNV2NHWFgA3fAQCYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10207", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10309", "order": 4, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 6, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10609", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10708", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11105", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"tremor","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"rupture","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"暴雨","restartRuleHint":""}}, {"id": "sinking_frost_auto", "tier": "B", "name": "沉沦 · 霜冻足迹压理智", "description": "1F 无慈悲 + 自动工厂合「霜冻足迹」，靠压理智打混乱推进（自动 P 不做泛滥对轴）。", "requirements": "常规挂机用胜率 P；Boss 需极限沉沦泛滥爆发时请手操。", "timeHint": "20–26m", "purpose": "mirror", "system": "sinking", "difficultyLimit": "all", "floorCount": 5, "routeId": "sinking_frost_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnPOcEx3BAInR2cQ5ejq6AmmA1GFM9LBws6ZqMIpgSiqPX0hwjlQQxxtbQEegYbMYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10110", "order": 1, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10608", "order": 6, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10710", "order": 2, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10907", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11108", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11209", "order": 4, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"sinking","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["manor_music_box"],"openingGiftQuery":"霜冻足迹","restartRuleHint":""}}, {"id": "despair_rodion_solo", "tier": "B", "name": "绝望罗 · 慢热单通模板", "description": "常规战首回合守备 1T、集中战守备 2T 启动，单次全灭重开，避开 ??? 诅咒饰品。", "requirements": "罗佳 10913 泪锋之剑单核；后备席建议挂回理智/护盾/降攻被动。", "timeHint": "单通向", "purpose": "mirror", "system": "sinking", "difficultyLimit": "all", "floorCount": 5, "routeId": "despair_solo_route", "strategyId": "opening_defense_split", "teamCode": "H4sIAAAAAAACCnMMdEx3BAInR2cQ5ejq6AmmiRM2CMSr2tHWFgDlkIjfYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10913", "order": 1, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"sinking","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"charge","secondSystemStartFloor":2,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":false,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["grey_constellation","manor_music_box"],"openingGiftQuery":"灰色星座的加护","restartRuleHint":""}}, {"id": "haute_couture_dual_template", "tier": "A", "name": "Season 8 黑派充震（12/31前 10816暂代）", "description": "黑唐/黑良/黑鸿璐/黑箱/改衣罗 + 红派以实玛利暂代，主充能副震颤；1F 自动工厂→2F 地狱鸡→3F 句点→4F 憎恶→5F 2号线/20区奇迹。12/31 后把 10816 换成 10817。", "requirements": "唐/良/鸿璐优先洗 S3，开启第二体系震颤购买与技能替换。", "timeHint": "18–24m", "purpose": "mirror", "system": "charge", "difficultyLimit": "all", "floorCount": 5, "routeId": "haute_couture_charge_tremor_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMNdUx3dHR0dHJ0BlGOFoGeIMrVGUXYybUcLOwYCBEOjIQIuwWiCMMMcXWECDva2gIAUkImn2AAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10117", "order": 4, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10315", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10416", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10617", "order": 3, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10816", "order": 6, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10917", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"charge","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"tremor","secondSystemStartFloor":2,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,0,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,0],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":true,"skillReplacementSelect":2,"skillReplacementMode":3,"observeGifts":[],"openingGiftQuery":"","restartRuleHint":""}}, {"id": "spiderweb_exp_lux", "tier": "DAILY", "name": "蜘蛛巢经验本（8人）", "description": "已修复编队码：拇指夫排顺位 2，确保鸿璐最先被天杀开断缘；适用 10 连战经验本。", "requirements": "建议游戏内槽位 #6 并保持默认队名。", "timeHint": "经验本", "purpose": "luxcavation", "system": "slash", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACg3MwQ2DMAxA0ZmoaG8cvu0UGRS1Vk6ZwEEMQMcvb4Bnk5GZfKuaSPK8vJcN+zEyTiq6ygEvPJpTlCOi8wktJiGI133FHuTwO6EVHclMdH8Dy/IHf2U4z2AAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 5, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 3, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 7, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 8, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 2, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 4, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 6, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}, {"id": "spiderweb_thread_lux", "tier": "DAILY", "name": "蜘蛛巢纽本（7人）", "description": "7 人严格蜘蛛巢，适用 Lv60 纽本三连战，按顺序献祭叠加增益。", "requirements": "建议游戏内槽位 #7 并保持默认队名。", "timeHint": "纽本", "purpose": "luxcavation", "system": "poise", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACgXBwQ2DMBBFwZYSCY4c3nodtCALVpxcwTdKAaH8zPjLkcQZxc3ErOh1wx+G8kujrHbD/Iu8ggp3ZudopbqlYdH2FX+jEeLkqmWIiezxAZblD9bzziNgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 4, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 2, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 6, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 7, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 0, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 3, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 5, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}, {"id": "ryoshu_only_thread", "tier": "DAILY", "name": "单核良秀（纽本备选）", "description": "仅良秀 1 人上阵，动画最少、槽位全给良秀，适合火蛾/黑檀女王速刷（伤害 P）。", "requirements": "需高练度蜘蛛巢之刃良秀。", "timeHint": "纽本备选", "purpose": "luxcavation", "system": "slash", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAAAChXMMQ6AIAxA0Uu5MvxSNNUYbZg4QTEeAI9vWN/wdCgRwU1WkWDBWtnRjx7+cpI3eZjs1SjwuDcuclFxQew8NnQQ3WZSS+4z8WYrkNIP4ejOdWAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 0, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 0, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 0, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 0, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 0, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 0, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 0, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}];
+export const GENERATED_TEAM_PRESETS: readonly GeneratedTeamPreset[] = [{"id": "hos_ryoshu_solo_normal", "tier": "S", "name": "小指良伪单通（普牢零商店 7人）", "description": "锁定 7 人后备留空，T1 一刀献祭 6 队友，全跳商店纯 P 速刷。", "requirements": "良秀 10415 拉满 4 破；2–7 号位推荐 1 级 0 破蜘蛛巢或脆皮；8–12 号位必须留空。", "timeHint": "8–10m", "purpose": "mirror", "system": "poise", "difficultyLimit": "normal", "floorCount": 5, "routeId": "hos_ryoshu_solo_normal_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAACCnMxckx3BAInR2cQ5ejq6AmiXCpQhU3KwcKubijCTk5Q1cYQ4QBPFEMcHW1tAbw5AbVgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 3, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 4, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 7, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"skip_shop","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"slash","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":false,"secondSystemReward":false,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[0,0,1,0,0,0,0,0,0,0],"ignoreShop":[1,1,1,1,1],"doNotBuy":true,"doNotFuse":true,"doNotEnhance":true,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":false,"maxKeywordRefresh":0,"maxNormalRefresh":0,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":"星光永动配法：星际旅行(20) + 赤红纠缠的蜘蛛巢(70) = 90 星光；避开慢卡包与无慈悲者小怪海。"}}, {"id": "spiderweb_family_normal_farm", "tier": "S", "name": "蜘蛛巢全家桶（普牢速刷 10人）", "description": "10 人全蜘蛛巢，1–3 层进商店换良秀 S3 与明镜止水/斩击四级，4–5 层跳过商店。", "requirements": "全员已内置真实编队码；需在游戏内保持默认队名（或按序号选队）。", "timeHint": "18–20m", "purpose": "mirror", "system": "poise", "difficultyLimit": "normal", "floorCount": 5, "routeId": "spiderweb_family_normal_farm_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACg3MQRJAMAxA0UthZ/HTFGE6ZKx6gtS4ALfnHeDpq0QERyQVCXqs5hV9aOE3hTTLBb2bn0ZeuNwr+52yiguPlW1GB6LZn9QzpxZ0eLUJGMcPt8GoUGAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 2, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 8, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 4, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 5, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 7, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 9, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 3, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 10, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 6, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":["sinking"],"secondSystemEnabled":false,"secondSystem":"slash","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":0,"maxNormalRefresh":1,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":3,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":""}}, {"id": "hos_ryoshu_solo_hard", "tier": "S", "name": "小指良伪单通（困牢 15层 12人）", "description": "困难 15 层平行叠加高难配置，含十个 ++ 星光与 1–15 层全分段过程饰品保护。", "requirements": "已内置真实 12 人编队码；推荐良秀拉满并携带默认 ZAYIN。", "timeHint": "15F 高难", "purpose": "mirror", "system": "poise", "difficultyLimit": "hard", "floorCount": 15, "routeId": "hos_ryoshu_solo_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACnMxcUwvD8x2DAh0dgQBc0dPEOVS4ZgOop0iIcKm5WBhVxeIsH8xWNjJORCiuhIiHJAPUe0GEXZ0tLUFAH9Z+5NgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 8, "egos": ["20101", "20103", "20102", "20109", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 4, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 12, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 6, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 7, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 3, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 11, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 9, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 2, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 10, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 5, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"rupture","secondSystemStartFloor":6,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[3,3,3,3,3,3,3,3,3,3],"ignoreShop":[0,0,0,0,0],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":false,"maxKeywordRefresh":2,"maxNormalRefresh":3,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":""}}, {"id": "hos_ryoshu_solo_15f_low_starlight", "tier": "S", "name": "小指良伪单通（15F 省星光回血 12人）", "description": "面向 70–150 星芒的 15 层省流回血配置：自动开平行叠加+困难+evade_solo，仅保留蜘蛛巢观测(70)零恩惠；6–7F 早拿手套/火花塞，8F+ 避开体检反伤与卡米拉/圣诞/玫瑰事件，10F+ 避开电羊/不思观望。", "requirements": "已内置真实 12 人编队码；推荐小指良 10415 满级 4 破。已内置自动切换平行叠加开关与确认极限模式弹窗（首轮建议留意日志/截图确认 Season 8 文案匹配）。", "timeHint": "15F 回星光", "purpose": "mirror", "system": "poise", "difficultyLimit": "hard", "floorCount": 15, "routeId": "hos_ryoshu_solo_15f_low_starlight_route", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACnMxcUwvD8x2DAh0dgQBc0dPEOVS4ZgOop0iIcKm5WBhVxeIsH8xWNjJORCiuhIiHJAPUe0GEXZ0tLUFAH9Z+5NgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 8, "egos": ["20101", "20103", "20102", "20109", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 4, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 12, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 6, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 7, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 3, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 11, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 9, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 2, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 10, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 5, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"rupture","secondSystemStartFloor":6,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[0,0,0,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,0],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":false,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":3,"observeGifts":["spiderweb_entangled_in_red"],"openingGiftQuery":"赤红纠缠的蜘蛛巢","restartRuleHint":"省星光 15F（约 70–150 星芒）：仅观测赤红纠缠的蜘蛛巢(70)，不开满星之恩惠与满制约；8F+ 避开体检反伤与电羊/不思观望。"}}, {"id": "fullstop_pierce_fast", "tier": "S", "name": "双句点 · 突刺纯 P 极速", "description": "短动画突刺菜刀，句点宝首位 + 句点夫联动，伤害 P 一路平推。", "requirements": "推荐 6 人全高练突刺输出；主体系突刺，二体系呼吸。", "timeHint": "6–15m", "purpose": "mirror", "system": "pierce", "difficultyLimit": "normal", "floorCount": 5, "routeId": "fullstop_pierce_route", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAACCnMOcUx3BAInR2cQ5VgQ6AmiXMJRhYshws6VqMIljmBhx0BUYVeosKOtLQBdKeKXYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10109", "order": 3, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10310", "order": 5, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10413", "order": 6, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10611", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10711", "order": 2, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10911", "order": 4, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"pierce","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"poise","secondSystemStartFloor":2,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"齿轮碎片","restartRuleHint":""}}, {"id": "burn_glimpse_speed", "tier": "S", "name": "烧伤 · 炎鳞镇魂速刷", "description": "1F 拿烧伤散件，2F 地狱鸡强合「炎鳞」，3F 合「镇魂」，DOT 融怪极速清图。", "requirements": "菲辛建议 4 破，红艳煞浮士德放 3/4 号位防过热；后备可挂理智拐。", "timeHint": "15–20m", "purpose": "mirror", "system": "burn", "difficultyLimit": "all", "floorCount": 5, "routeId": "burn_glimpse_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnNxd0x3BAIfX2cQ5ejq6AmmAyHCTo5Yhd0DIcIZgWBh5yCIsIcnqmpHW1sAuOzrwmAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10112", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10211", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10806", "order": 4, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10908", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11009", "order": 1, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11107", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"burn","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"tremor","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":false,"secondSystemReward":false,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["ashes_to_ashes","dust_to_dust"],"openingGiftQuery":"土归土","restartRuleHint":"进阶：第 2 层商店未合出「炎鳞」可考虑重开（待后端接入自动重开）。"}}, {"id": "bloodfiend_bleed_mist", "tier": "A", "name": "血魔流血 · 血雾菜刀", "description": "走拉·曼却领系列包与快车复刻包，强合「血雾」后全员高面板碾压且吸血免治疗。", "requirements": "建议带总督堂 + 公主罗 + 理发师奥 + 神父格里高尔凑血宴循环。", "timeHint": "16–22m", "purpose": "mirror", "system": "bleed", "difficultyLimit": "all", "floorCount": 5, "routeId": "bloodfiend_bleed_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMOd0x3BAInR2cQ5Zgf6AmmAyHCfqEQYVdHFGGY6uJ0FGEfX4hwAVS1o60tAHHmmOtgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10109", "order": 6, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10310", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10513", "order": 5, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10911", "order": 2, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11111", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11210", "order": 4, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"bleed","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["smokes_and_wires"],"openingGiftQuery":"血雾","restartRuleHint":""}}, {"id": "heishou_lord_poise_rupture", "tier": "A", "name": "黑兽呼破 · 君主鸿璐双核", "description": "主破裂副呼吸，君主鸿璐首位联动黑兽巳罗/卯浮；1F 无慈悲 → 2F 鸡胸肉 → 3F 句点。", "requirements": "建议君主鸿璐放顺位 #1，可按需切「首回合守备」或成型「优先三技能」。", "timeHint": "16–24m", "purpose": "mirror", "system": "rupture", "difficultyLimit": "all", "floorCount": 5, "routeId": "heishou_poise_rupture_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMMdEx3BAJfX2cQ5ejq6AmiXEIhwk6OEGGDQLCwI0x1KES4PB1FGKa6AirsaGsLAK4ZV8NgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10212", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10413", "order": 4, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10613", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10812", "order": 5, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10912", "order": 2, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11212", "order": 6, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"rupture","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"poise","secondSystemStartFloor":2,"secondSystemFuseIV":true,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["thunderbranch"],"openingGiftQuery":"明镜止水","restartRuleHint":""}}, {"id": "rupture_thrill_speed", "tier": "A", "name": "破裂 · 快感纯 P 速刷", "description": "1F 无归属者多走 ? 拿黑檀胸针，2F 地狱鸡 3+3+2 强合「快感」后全程纯 P。", "requirements": "推荐高频多段破裂手；可选伤害 P 进一步提速。", "timeHint": "15–20m", "purpose": "mirror", "system": "rupture", "difficultyLimit": "normal", "floorCount": 5, "routeId": "rupture_thrill_route", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAACCnMMdEx3BAJfV2cQ5WiY7gminCshwk6OUGFHsLBjIKpwRSCKsK8vRNgVqtrR1hYA031sWmAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10212", "order": 1, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10313", "order": 6, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10411", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10613", "order": 4, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10912", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11112", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"rupture","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":2,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["ebony_brooch"],"openingGiftQuery":"黑檀胸针","restartRuleHint":"进阶：第 1 层未拿到「黑檀胸针」可考虑重开（待后端接入自动重开）。"}}, {"id": "blade_lineage_poise_pouch", "tier": "A", "name": "呼吸剑契 · 福袋明镜斩击", "description": "剑契头领默尔索核心，主呼吸副斩击，商店洗 S3 并优先三技能暴击爆发。", "requirements": "推荐带剑契头领默 + 至少 2 名剑契触发被动，可在 6×2 面板混搭斩击呼吸。", "timeHint": "18–24m", "purpose": "mirror", "system": "poise", "difficultyLimit": "all", "floorCount": 5, "routeId": "blade_lineage_poise_route", "strategyId": "prioritize_s3", "teamCode": "H4sIAAAAAAACCnOsdEx3BAJPX2cQ5ZgR6AmmA6HCrhBhV0cUYSdHVOFsiLBzJKqwo60tAGw54a5gAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10103", "order": 2, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10208", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10308", "order": 5, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10508", "order": 1, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11002", "order": 4, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11102", "order": 6, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"poise","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"slash","secondSystemStartFloor":2,"secondSystemFuseIV":true,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":true,"skillReplacementSelect":0,"skillReplacementMode":3,"observeGifts":["clear_mirror_calm_water"],"openingGiftQuery":"福袋","restartRuleHint":""}}, {"id": "charge_wcorp_auto", "tier": "A", "name": "充能 · W社/多裂纹全自动", "description": "拼点硬、无负面断层烦恼，走 WRAP 快车复刻合第五类永动机，挂机最省心。", "requirements": "W 社清扫员搭配多裂纹浮士德；可按需切二体系破裂。", "timeHint": "18–25m", "purpose": "mirror", "system": "charge", "difficultyLimit": "all", "floorCount": 5, "routeId": "charge_warp_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnPKckx3BALvSGcQ5egZ6AminIIhwk6OEGFXR7CwSxhWYcdAqCGBqMKOtrYALLQo4WAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10106", "order": 3, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10210", "order": 6, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10302", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10405", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10713", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11110", "order": 4, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"charge","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"rupture","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,0,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"第五类永动机","restartRuleHint":""}}, {"id": "tremor_defense_true_dmg", "tier": "B", "name": "震颤 · 快感全程守备真伤", "description": "拿到快感与暴雨等震颤组件后全员守备触发真实伤害清场。", "requirements": "圣愚鸿璐建议放顺位 #1；成型前可先切「常规胜率 P」。", "timeHint": "18–25m", "purpose": "mirror", "system": "tremor", "difficultyLimit": "normal", "floorCount": 5, "routeId": "tremor_downpour_route", "strategyId": "all_defense", "teamCode": "H4sIAAAAAAACCnMMdEx3BAIPX2cQ5Zjj6AmmocK+kRDh7ECwsLMbRNjJESLsiqrazRNV2NHWFgA3fAQCYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10207", "order": 3, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10309", "order": 4, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 6, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10609", "order": 1, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10708", "order": 5, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10901", "order": 0, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11105", "order": 2, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"tremor","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"rupture","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,1,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":true,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":[],"openingGiftQuery":"暴雨","restartRuleHint":""}}, {"id": "sinking_frost_auto", "tier": "B", "name": "沉沦 · 霜冻足迹压理智", "description": "1F 无慈悲 + 自动工厂合「霜冻足迹」，靠压理智打混乱推进（自动 P 不做泛滥对轴）。", "requirements": "常规挂机用胜率 P；Boss 需极限沉沦泛滥爆发时请手操。", "timeHint": "20–26m", "purpose": "mirror", "system": "sinking", "difficultyLimit": "all", "floorCount": 5, "routeId": "sinking_frost_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnPOcEx3BAInR2cQ5ejq6AmmA1GFM9LBws6ZqMIpgSiqPX0hwjlQQxxtbQEegYbMYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10110", "order": 1, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10608", "order": 6, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10710", "order": 2, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10907", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11108", "order": 3, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11209", "order": 4, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"aggressive_fuse","rewardCardPriority":"system_first","customShopping":true,"openingItems":true,"openingItemsSystem":"sinking","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":false,"secondSystem":"poise","secondSystemStartFloor":3,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["manor_music_box"],"openingGiftQuery":"霜冻足迹","restartRuleHint":""}}, {"id": "despair_rodion_solo", "tier": "B", "name": "绝望罗 · 慢热单通模板", "description": "常规战首回合守备 1T、集中战守备 2T 启动，单次全灭重开，避开 ??? 诅咒饰品。", "requirements": "罗佳 10913 泪锋之剑单核；后备席建议挂回理智/护盾/降攻被动。", "timeHint": "单通向", "purpose": "mirror", "system": "sinking", "difficultyLimit": "all", "floorCount": 5, "routeId": "despair_solo_route", "strategyId": "opening_defense_split", "teamCode": "H4sIAAAAAAACCnMMdEx3BAInR2cQ5ejq6AmmiRM2CMSr2tHWFgDlkIjfYAAAAA==", "loadouts": [{"sinnerId": 1, "identityId": "10101", "order": 0, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10301", "order": 0, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10401", "order": 0, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10601", "order": 0, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10801", "order": 0, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10913", "order": 1, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"sinking","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"charge","secondSystemStartFloor":2,"secondSystemFuseIV":false,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,1,1,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,1],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":false,"maxKeywordRefresh":1,"maxNormalRefresh":1,"skillReplacement":false,"skillReplacementSelect":0,"skillReplacementMode":0,"observeGifts":["grey_constellation","manor_music_box"],"openingGiftQuery":"灰色星座的加护","restartRuleHint":""}}, {"id": "haute_couture_dual_template", "tier": "A", "name": "Season 8 黑派充震（12/31前 10816暂代）", "description": "黑唐/黑良/黑鸿璐/黑箱/改衣罗 + 红派以实玛利暂代，主充能副震颤；1F 自动工厂→2F 地狱鸡→3F 句点→4F 憎恶→5F 2号线/20区奇迹。12/31 后把 10816 换成 10817。", "requirements": "唐/良/鸿璐优先洗 S3，开启第二体系震颤购买与技能替换。", "timeHint": "18–24m", "purpose": "mirror", "system": "charge", "difficultyLimit": "all", "floorCount": 5, "routeId": "haute_couture_charge_tremor_route", "strategyId": "standard_winrate", "teamCode": "H4sIAAAAAAACCnMNdUx3dHR0dHJ0BlGOFoGeIMrVGUXYybUcLOwYCBEOjIQIuwWiCMMMcXWECDva2gIAUkImn2AAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10117", "order": 4, "egos": ["20101", "", "", "", ""]}, {"sinnerId": 2, "identityId": "10201", "order": 0, "egos": ["20201", "", "", "", ""]}, {"sinnerId": 3, "identityId": "10315", "order": 1, "egos": ["20301", "", "", "", ""]}, {"sinnerId": 4, "identityId": "10416", "order": 2, "egos": ["20401", "", "", "", ""]}, {"sinnerId": 5, "identityId": "10501", "order": 0, "egos": ["20501", "", "", "", ""]}, {"sinnerId": 6, "identityId": "10617", "order": 3, "egos": ["20601", "", "", "", ""]}, {"sinnerId": 7, "identityId": "10701", "order": 0, "egos": ["20701", "", "", "", ""]}, {"sinnerId": 8, "identityId": "10816", "order": 6, "egos": ["20801", "", "", "", ""]}, {"sinnerId": 9, "identityId": "10917", "order": 5, "egos": ["20901", "", "", "", ""]}, {"sinnerId": 10, "identityId": "11001", "order": 0, "egos": ["21001", "", "", "", ""]}, {"sinnerId": 11, "identityId": "11101", "order": 0, "egos": ["21101", "", "", "", ""]}, {"sinnerId": 12, "identityId": "11201", "order": 0, "egos": ["21201", "", "", "", ""]}], "mirror": {"shopStrategy":"balanced","rewardCardPriority":"system_first","customShopping":false,"openingItems":true,"openingItemsSystem":"charge","openingItemsSelect":0,"discardSystems":[],"secondSystemEnabled":true,"secondSystem":"tremor","secondSystemStartFloor":2,"secondSystemFuseIV":true,"secondSystemBuy":true,"secondSystemReward":true,"secondSystemUpgrade":false,"useStarlight":true,"starlightLevels":[1,1,0,0,0,0,0,0,0,0],"ignoreShop":[0,0,0,0,0],"doNotBuy":false,"doNotFuse":false,"doNotEnhance":false,"doNotSell":true,"doNotHeal":false,"onlySystemFuse":true,"maxKeywordRefresh":1,"maxNormalRefresh":2,"skillReplacement":true,"skillReplacementSelect":2,"skillReplacementMode":1,"observeGifts":[],"openingGiftQuery":"","restartRuleHint":""}}, {"id": "spiderweb_exp_lux", "tier": "DAILY", "name": "蜘蛛巢经验本（8人）", "description": "已修复编队码：拇指夫排顺位 2，确保鸿璐最先被天杀开断缘；适用 10 连战经验本。", "requirements": "建议游戏内槽位 #6 并保持默认队名。", "timeHint": "经验本", "purpose": "luxcavation", "system": "slash", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACg3MwQ2DMAxA0ZmoaG8cvu0UGRS1Vk6ZwEEMQMcvb4Bnk5GZfKuaSPK8vJcN+zEyTiq6ygEvPJpTlCOi8wktJiGI133FHuTwO6EVHclMdH8Dy/IHf2U4z2AAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 5, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 3, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 7, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 8, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 2, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 4, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 6, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}, {"id": "spiderweb_thread_lux", "tier": "DAILY", "name": "蜘蛛巢纽本（7人）", "description": "7 人严格蜘蛛巢，适用 Lv60 纽本三连战，按顺序献祭叠加增益。", "requirements": "建议游戏内槽位 #7 并保持默认队名。", "timeHint": "纽本", "purpose": "luxcavation", "system": "poise", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "ryoshu_pseudo_solo", "teamCode": "H4sIAAAAAAAACgXBwQ2DMBBFwZYSCY4c3nodtCALVpxcwTdKAaH8zPjLkcQZxc3ErOh1wx+G8kujrHbD/Iu8ggp3ZudopbqlYdH2FX+jEeLkqmWIiezxAZblD9bzziNgAAAA", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 4, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 2, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 6, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 7, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 0, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 3, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 5, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}, {"id": "ryoshu_only_thread", "tier": "DAILY", "name": "单核良秀（纽本备选）", "description": "仅良秀 1 人上阵，动画最少、槽位全给良秀，适合火蛾/黑檀女王速刷（伤害 P）。", "requirements": "需高练度蜘蛛巢之刃良秀。", "timeHint": "纽本备选", "purpose": "luxcavation", "system": "slash", "difficultyLimit": "all", "floorCount": 5, "routeId": "default", "strategyId": "fast_damage_p", "teamCode": "H4sIAAAAAAAAChXMMQ6AIAxA0Uu5MvxSNNUYbZg4QTEeAI9vWN/wdCgRwU1WkWDBWtnRjx7+cpI3eZjs1SjwuDcuclFxQew8NnQQ3WZSS+4z8WYrkNIP4ejOdWAAAAA=", "loadouts": [{"sinnerId": 1, "identityId": "10115", "order": 0, "egos": ["20106", "20102", "20104", "20108", ""]}, {"sinnerId": 2, "identityId": "10215", "order": 0, "egos": ["20201", "20203", "20202", "20206", ""]}, {"sinnerId": 3, "identityId": "10314", "order": 0, "egos": ["20301", "20306", "20302", "20309", ""]}, {"sinnerId": 4, "identityId": "10415", "order": 1, "egos": ["20401", "20406", "20402", "20409", ""]}, {"sinnerId": 5, "identityId": "10512", "order": 0, "egos": ["20501", "20506", "20503", "20508", ""]}, {"sinnerId": 6, "identityId": "10614", "order": 0, "egos": ["20601", "20604", "20609", "20608", ""]}, {"sinnerId": 7, "identityId": "10716", "order": 0, "egos": ["20701", "20709", "20702", "20706", ""]}, {"sinnerId": 8, "identityId": "10814", "order": 0, "egos": ["20801", "20804", "20806", "20805", ""]}, {"sinnerId": 9, "identityId": "10916", "order": 0, "egos": ["20909", "20903", "20905", "20906", ""]}, {"sinnerId": 10, "identityId": "11015", "order": 0, "egos": ["21001", "21002", "21009", "21008", ""]}, {"sinnerId": 11, "identityId": "11115", "order": 0, "egos": ["21109", "21104", "21105", "21106", ""]}, {"sinnerId": 12, "identityId": "11214", "order": 0, "egos": ["21202", "21206", "21204", "21205", ""]}]}];

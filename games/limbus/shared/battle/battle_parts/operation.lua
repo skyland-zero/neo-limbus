@@ -7,6 +7,7 @@ local util = require("shared.runtime.limbus_util")
 local common = require("shared.battle.battle_parts.common")
 local defense_part = require("shared.battle.battle_parts.defense")
 local strategies = require("shared.battle.strategies")
+local retry_mod = require("shared.system.retry")
 
 local M = {}
 
@@ -180,33 +181,79 @@ local function battle_operation(self, opts)
             local pos = Auto.find_element("battle/win_rate_card.png", { threshold = 0.75 })
             if pos then
                 Auto.mouse_click({ pos[1] + 50 * my_scale, pos[2] - 50 * my_scale })
-                Auto.click_element("battle/gear_right.png")
             end
-        else
-            local entered_combat = false
-            -- @debug-begin
-            local _dbg_p_t0 = Auto.wall_s()
-            -- @debug-end
-            local deadline = Auto.now_s() + 2.5
-            while Auto.now_s() < deadline do
+            Auto.click_element("battle/gear_right.png", { threshold = 0.75 })
+            local entered_cr = false
+            local cr_deadline = Auto.now_s() + 2.5
+            while Auto.now_s() < cr_deadline do
                 Auto.sleep(0.35)
                 if Auto.take_screenshot() ~= nil
                     and Auto.find_element("battle/pause_assets.png", { threshold = 0.75 })
                 then
-                    entered_combat = true
+                    entered_cr = true
                     break
                 end
             end
+            if not entered_cr then
+                local has_retry = Auto.find_element("base/retry_countdown.png") ~= nil
+                    or Auto.find_element("base/retry.png", { threshold = 0.85 }) ~= nil
+                if has_retry then
+                    log.info("[battle] click_rate 模式下检测到网络重试弹窗，执行 retry")
+                    retry_mod.retry()
+                else
+                    Auto.key_press("enter")
+                    Auto.sleep(0.6)
+                end
+            end
+        else
+            local entered_combat = false
+            local retried_enter = false
+            local saw_server_err = false
+            local p_t0 = Auto.wall_s()
+            local deadline = Auto.now_s() + 3.5
+            while Auto.now_s() < deadline do
+                Auto.sleep(0.35)
+                if Auto.take_screenshot() ~= nil then
+                    if Auto.find_element("battle/pause_assets.png", { threshold = 0.75 }) then
+                        entered_combat = true
+                        break
+                    end
+                    if Auto.find_element("base/retry_countdown.png")
+                        or Auto.find_element("base/retry.png", { threshold = 0.85 })
+                    then
+                        saw_server_err = true
+                        log.info("[battle] P+Enter等待期间检测到网络重试弹窗，优先执行 retry")
+                        retry_mod.retry()
+                        break
+                    end
+                end
+                if (not retried_enter) and (Auto.wall_s() - p_t0) >= 1.5 then
+                    retried_enter = true
+                    Auto.key_press("enter")
+                    if Auto.find_element("battle/gear_right.png", { threshold = 0.75 }) then
+                        Auto.click_element("battle/gear_right.png", { threshold = 0.75 })
+                    end
+                    log.debug("[battle:op:dbg] p_enter_confirm retry Enter/gear_right")
+                end
+            end
+            local p_dt = Auto.wall_s() - p_t0
             -- @debug-begin
             log.debug(string.format(
-                "[battle:op:dbg] p_enter_confirm entered=%s dt=%.2fs",
-                tostring(entered_combat), Auto.wall_s() - _dbg_p_t0
+                "[battle:op:dbg] p_enter_confirm entered=%s retry=%s dt=%.2fs",
+                tostring(entered_combat), tostring(saw_server_err), p_dt
             ))
             -- @debug-end
-            if not entered_combat and not self.mouse_click_rate then
-                log.info("[battle] P+Enter未进入战斗，切换点击胜率按钮模式")
+            if not entered_combat and not saw_server_err and not self.mouse_click_rate then
+                log.info(string.format("[battle] P+Enter未进入战斗(dt=%.2fs)，切换点击胜率按钮模式", p_dt))
+                -- @debug-begin
+                if type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("misc", "battle_p_enter_fail", nil, { dt = p_dt, turn = turn_index }, nil)
+                end
+                -- @debug-end
             end
-            self.mouse_click_rate = not entered_combat
+            if not saw_server_err then
+                self.mouse_click_rate = not entered_combat
+            end
         end
     end
     self.last_op_info = {

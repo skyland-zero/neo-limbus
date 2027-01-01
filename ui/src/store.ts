@@ -4,6 +4,7 @@ import {
   LIMBUS_ASSETS,
   LIMBUS_DEFAULT_IDENTITY_ID,
   LIMBUS_THEME,
+  type AmbientMotionLevel,
   type LimbusBackdropId,
   type ShowcaseDim,
   type ShowcaseFavorite,
@@ -120,6 +121,7 @@ export const showcaseCustomName = signal<string>("");
 export const showcaseCustomLocalUrl = signal<string>("");
 export const showcaseFocus = signal<ShowcaseFocus>("center");
 export const showcaseDim = signal<ShowcaseDim>("medium");
+export const ambientMotionLevel = signal<AmbientMotionLevel>("standard");
 export const showcaseFavorites = signal<ShowcaseFavorite[]>([
   { kind: "identity", id: LIMBUS_DEFAULT_IDENTITY_ID, variant: "gacksung" },
 ]);
@@ -152,6 +154,7 @@ function serializeUiPrefs(): Record<string, unknown> {
     showcaseCustomName: showcaseCustomName(),
     showcaseFocus: showcaseFocus(),
     showcaseDim: showcaseDim(),
+    ambientMotionLevel: ambientMotionLevel(),
     showcaseFavorites: showcaseFavorites(),
     showcaseRotateIntervalSec: showcaseRotateIntervalSec(),
     showcaseRotateOrder: showcaseRotateOrder(),
@@ -199,6 +202,9 @@ function hydrateUiPrefsObject(raw: Record<string, unknown>): void {
   }
   if (raw.showcaseDim === "light" || raw.showcaseDim === "medium" || raw.showcaseDim === "heavy") {
     showcaseDim.set(raw.showcaseDim);
+  }
+  if (raw.ambientMotionLevel === "off" || raw.ambientMotionLevel === "standard" || raw.ambientMotionLevel === "rich") {
+    ambientMotionLevel.set(raw.ambientMotionLevel);
   }
   if (Array.isArray(raw.showcaseFavorites)) {
     const valid: ShowcaseFavorite[] = [];
@@ -350,6 +356,11 @@ export function setShowcaseDim(next: ShowcaseDim): void {
   persistUiPrefs();
 }
 
+export function setAmbientMotionLevel(next: AmbientMotionLevel): void {
+  ambientMotionLevel.set(next);
+  persistUiPrefs();
+}
+
 export interface ShowcaseSwapSnapshot {
   seq: number;
   src: string | ImageAsset;
@@ -372,7 +383,7 @@ function captureShowcasePrev(): void {
     if (showcaseSwapPrev()?.seq === seq) {
       showcaseSwapPrev.set(null);
     }
-  }, 500);
+  }, 800);
 }
 
 export function setShowcaseMode(next: ShowcaseMode): void {
@@ -3275,7 +3286,7 @@ export function rollLocalPersona(): HumanPersonaSummary {
     arcBias: Number(randRange(-0.18, 0.18).toFixed(3)),
     arcAmp: Number(randRange(0.06, 0.16).toFixed(3)),
     overshootRate: Number(randRange(0.03, 0.10).toFixed(3)),
-    clickHoldMeanMs: Number(randRange(54.0, 78.0).toFixed(1)),
+    clickHoldMeanMs: Number(randRange(115.0, 150.0).toFixed(1)),
     tremorFreqHz: Number(randRange(7.5, 12.5).toFixed(2)),
     sampleHz: Math.round(randRange(130, 240)),
   };

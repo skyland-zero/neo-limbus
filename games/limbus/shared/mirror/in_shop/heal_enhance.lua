@@ -56,6 +56,7 @@ function Shop:heal_sinner()
     -- @debug-end
     local sinner_be_heal = false
     local money_fail_count = 0
+    local returned_home = true
 
     local function loop_iteration()
         -- 自动截图
@@ -74,6 +75,16 @@ function Shop:heal_sinner()
             -- @debug-begin
             _dbg_heal_reason = "timeout"
             -- @debug-end
+            local still_in_heal = sinner_be_heal
+                or Auto.find_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png") ~= nil
+            local on_shop_home = (not still_in_heal)
+                and Auto.find_element("mirror/shop/shop_coins_assets.png") ~= nil
+            if not on_shop_home then
+                returned_home = false
+                if type(Auto.save_debug_crop) == "function" then
+                    Auto.save_debug_crop("shop_heal_leave_fail", nil)
+                end
+            end
             log.error("治疗罪人失败")
             return "break"
         end
@@ -103,6 +114,11 @@ function Shop:heal_sinner()
 
         if Auto.click_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png") then
             sinner_be_heal = true
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("shop", "shop_heal_after_f" .. tostring(self.current_floor), nil, { floor = self.current_floor }, self.current_floor)
+            end
+            -- @debug-end
             return "continue"
         end
 
@@ -154,6 +170,7 @@ function Shop:heal_sinner()
     ))
     -- @debug-end
     Auto.set_model("clam")
+    return returned_home
 end
 
 function Shop:enhance_gifts()
@@ -167,11 +184,13 @@ function Shop:enhance_gifts()
     end
 
     log.info("[shop:enhance] 开始执行饰品升级模块")
-    -- @debug-begin
-    local _dbg_enh_t0 = Auto.wall_s()
-    local _dbg_enh_cnt = 0
-    local _dbg_enh_skip = 0
-    -- @debug-end
+    local enh_t0 = Auto.wall_s()
+    local upgraded_n = 0
+    local skip_unavail = 0
+    local skip_coins = 0
+    local skip_cached = 0
+    -- 每次进入强化页都会重新排序且可能新增饰品，清空跨层旧坐标缓存防止错位误点
+    self.enhance_gifts_list = {}
 
     local my_scale = cfg.set_win_size / 1440
     local loop_try_count = 14
@@ -180,6 +199,11 @@ function Shop:enhance_gifts()
         if Auto.take_screenshot() ~= nil then
             local button = Auto.find_element("mirror/shop/sort_button_assets.png")
             if button then
+                -- @debug-begin
+                if type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("shop", "shop_enhance_enter_f" .. tostring(self.current_floor), nil, { floor = self.current_floor }, self.current_floor)
+                end
+                -- @debug-end
                 Auto.mouse_click({ button[1], button[2] })
                 Auto.mouse_click({ button[1], button[2] + 200 * my_scale })
                 break
@@ -191,9 +215,11 @@ function Shop:enhance_gifts()
                 loop_try_count = loop_try_count - 1
                 if loop_try_count < 0 then  -- issue 171
                     log.warning("[shop:enhance] 未找到升级排序按钮，退出升级阶段")
+                    -- @debug-begin
                     if type(Auto.save_debug_crop) == "function" then
                         Auto.save_debug_crop("shop_enhance_enter_fail", nil)
                     end
+                    -- @debug-end
                     if retry_mod.retry() == false then
                         error(RestartGame, 0)
                     end
@@ -282,10 +308,20 @@ function Shop:enhance_gifts()
                         "mirror/shop/enhance_gifts/big_" .. self.system .. ".png"
                     )
                     if f_gift then
-                        if self:ego_gift_to_power_up() == false then
+                        -- 不再把左侧大图坐标写入右侧网格去重缓存
+                        local ok_f, reason_f, cnt_f = self:ego_gift_to_power_up()
+                        upgraded_n = upgraded_n + (tonumber(cnt_f) or 0)
+                        if reason_f == "no_arrow" then
+                            skip_unavail = skip_unavail + 1
+                            self.first_gift_enhance = true
+                            continued = true
+                        elseif reason_f == "insufficient_coins" then
+                            skip_coins = skip_coins + 1
+                            self.first_gift_enhance = true
+                            continued = true
+                        elseif ok_f == false then
                             broken = true
                         else
-                            self.enhance_gifts_list[#self.enhance_gifts_list + 1] = f_gift
                             self.first_gift_enhance = true
                             continued = true
                         end
@@ -311,21 +347,22 @@ function Shop:enhance_gifts()
                         if check_enhanced(gift) == false then
                             log.debug(string.format("[shop:enhance:dbg] 点击体系饰品 (%.0f,%.0f)", gift[1], gift[2]))
                             Auto.mouse_click({ gift[1], gift[2] })
-                            if self:ego_gift_to_power_up() == false then
-                                log.debug("[shop:enhance:dbg] ego_gift_to_power_up=false，终止本轮升级")
+                            Auto.sleep(0.12)
+                            local ok_g, reason_g, cnt_g = self:ego_gift_to_power_up()
+                            upgraded_n = upgraded_n + (tonumber(cnt_g) or 0)
+                            self.enhance_gifts_list[#self.enhance_gifts_list + 1] = gift
+                            if reason_g == "no_arrow" then
+                                skip_unavail = skip_unavail + 1
+                            elseif reason_g == "insufficient_coins" then
+                                skip_coins = skip_coins + 1
+                            elseif ok_g == false then
+                                log.debug("[shop:enhance:dbg] ego_gift_to_power_up=false reason=" .. tostring(reason_g))
                                 next_gift = false
                                 break
-                            else
-                                self.enhance_gifts_list[#self.enhance_gifts_list + 1] = gift
-                                -- @debug-begin
-                                _dbg_enh_cnt = _dbg_enh_cnt + 1
-                                -- @debug-end
                             end
                             next_gift = false
                         else
-                            -- @debug-begin
-                            _dbg_enh_skip = _dbg_enh_skip + 1
-                            -- @debug-end
+                            skip_cached = skip_cached + 1
                         end
                     end
                 end
@@ -357,12 +394,10 @@ function Shop:enhance_gifts()
         end
     end
 
-    -- @debug-begin
-    log.debug(string.format(
-        "[shop:enhance:dbg] upgraded=%d skipped=%d cached=%d loops_left=%d dt=%.2fs",
-        _dbg_enh_cnt, _dbg_enh_skip, #self.enhance_gifts_list, loop_count, Auto.wall_s() - _dbg_enh_t0
+    log.info(string.format(
+        "[shop:enhance] 汇总: upgraded=%d skip_unavail=%d skip_coins=%d skip_cached=%d dt=%.2fs",
+        upgraded_n, skip_unavail, skip_coins, skip_cached, Auto.wall_s() - enh_t0
     ))
-    -- @debug-end
     if retry_mod.retry() == false then
         error(RestartGame, 0)
     end

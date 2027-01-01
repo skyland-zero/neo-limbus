@@ -217,6 +217,11 @@ local function select_observe_ego_gift(self)
 
     -- 体系之间的间距
     local system_distance = second_point[1] - first_point[1]
+    -- @debug-begin
+    if type(Auto.debug_capture) == "function" then
+        Auto.debug_capture("gift", "observe_enter", nil, { targets = targets }, nil)
+    end
+    -- @debug-end
 
     gift_box = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/gift_box_bbox.png")
     if type(gift_box) ~= "table" or #gift_box < 4 then
@@ -314,6 +319,11 @@ local function select_observe_ego_gift(self)
             "观测饰品点击后计数检查: gift=%s picked=%s cap=%s raw='%s'",
             tostring(gift_id), tostring(picked), tostring(cap), tostring(raw_cnt)
         ))
+        -- @debug-begin
+        if type(Auto.debug_capture) == "function" then
+            Auto.debug_capture("gift", "observe_picked", nil, { gift = tostring(gift_id), picked = picked, cap = cap, raw = tostring(raw_cnt) }, nil)
+        end
+        -- @debug-end
         if picked ~= nil and picked == 0 then
             -- Retry clicking once in case scroll/animation absorbed the first click.
             Auto.sleep(0.3)
@@ -356,6 +366,11 @@ local function select_observe_ego_gift(self)
         local bbox = select_gift_bbox or Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/select_gift_bbox.png")
         local ocr_result = Auto.find_language_text("选择", "select", bbox)
         if ocr_result ~= false and ocr_result ~= nil then
+            -- @debug-begin
+            if attempt == 1 and type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("ocr", "ocr_need_obs_select", bbox, { slot = "observe_select" }, nil)
+            end
+            -- @debug-end
             Auto.mouse_click({ (bbox[1] + bbox[3]) / 2, (bbox[2] + bbox[4]) / 2 })
             Auto.sleep(1)
             local clicked_confirm = Auto.click_element("mirror/shop/leave_shop_confirm_assets.png", { take_screenshot = true })
@@ -417,6 +432,11 @@ local function select_observe_ego_gift(self)
         local bbox = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/reject_gift_bbox.png")
         local ocr_result = Auto.find_language_text("拒绝", "reject", bbox)
         if ocr_result ~= false and ocr_result ~= nil then
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("ocr", "ocr_need_obs_reject", bbox, { slot = "observe_reject" }, nil)
+            end
+            -- @debug-end
             Auto.mouse_click({ (bbox[1] + bbox[3]) / 2, (bbox[2] + bbox[4]) / 2 })
             Auto.sleep(1)
             if Auto.click_element("mirror/shop/leave_shop_confirm_assets.png", { take_screenshot = true }) then

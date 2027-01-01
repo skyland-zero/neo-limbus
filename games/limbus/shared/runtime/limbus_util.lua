@@ -97,6 +97,121 @@ local function is_unicode_digit_cp(cp)
 end
 
 function U.utf8_decode(s, i) return utf8_decode(s, i) end
+function U.utf8_chars(s)
+    local out = {}
+    s = tostring(s or "")
+    local i = 1
+    while i <= #s do
+        local cp, ni = utf8_decode(s, i)
+        if cp == nil then break end
+        out[#out + 1] = cp
+        i = ni
+    end
+    return out
+end
+
+local function ascii_lower_cp(cp)
+    if cp >= 65 and cp <= 90 then return cp + 32 end
+    return cp
+end
+
+function U.levenshtein(a, b, case_insensitive)
+    local ca = type(a) == "table" and a or U.utf8_chars(a)
+    local cb = type(b) == "table" and b or U.utf8_chars(b)
+    local la, lb = #ca, #cb
+    if la == 0 then return lb end
+    if lb == 0 then return la end
+    local prev = {}
+    local curr = {}
+    for j = 1, lb + 1 do prev[j] = j - 1 end
+    for i = 1, la do
+        local ai = case_insensitive and ascii_lower_cp(ca[i]) or ca[i]
+        curr[1] = i
+        for j = 1, lb do
+            local bj = case_insensitive and ascii_lower_cp(cb[j]) or cb[j]
+            local cost = (ai == bj) and 0 or 1
+            local del = prev[j + 1] + 1
+            local ins = curr[j] + 1
+            local sub = prev[j] + cost
+            local m = del < ins and del or ins
+            curr[j + 1] = sub < m and sub or m
+        end
+        prev, curr = curr, prev
+    end
+    return prev[lb + 1]
+end
+
+local function normalize_fuzzy_text(s)
+    s = U.remove_unicode_spaces(tostring(s or ""))
+    -- Strip common OCR punctuation noise without touching CJK/alnum.
+    s = string.gsub(s, "[%.,:;!%?%(%)%[%]%{%}\"'`~@#%$%%%^&%*_+=|/<>\\，。：；！？（）【】《》“”‘’·—-]", "")
+    return string.lower(s)
+end
+
+-- Snap noisy OCR text to the closest canonical name in `dict`.
+-- Conservative default distance: 1 for <=4 codepoints, 2 for >=5 codepoints (0 disables).
+function U.fuzzy_best_match(raw, dict, max_dist)
+    if type(raw) ~= "string" or type(dict) ~= "table" or #dict == 0 then return nil, nil end
+    local norm_raw = normalize_fuzzy_text(raw)
+    if norm_raw == "" then return nil, nil end
+    local raw_cps = U.utf8_chars(norm_raw)
+    local rlen = #raw_cps
+    if rlen < 2 then return nil, nil end
+    local best_name = nil
+    local best_dist = nil
+    for i = 1, #dict do
+        local cand = dict[i]
+        if type(cand) == "string" and cand ~= "" then
+            local norm_cand = normalize_fuzzy_text(cand)
+            if norm_cand ~= "" then
+                local cand_cps = U.utf8_chars(norm_cand)
+                local clen = #cand_cps
+                local allowed = max_dist
+                if allowed == nil then
+                    if math.max(rlen, clen) <= 2 then
+                        allowed = 0
+                    elseif math.max(rlen, clen) <= 4 then
+                        allowed = 1
+                    else
+                        allowed = 2
+                    end
+                end
+                if math.abs(rlen - clen) <= allowed then
+                    local d = U.levenshtein(raw_cps, cand_cps, true)
+                    if d <= allowed and (best_dist == nil or d < best_dist) then
+                        best_name = cand
+                        best_dist = d
+                        if d == 0 then return best_name, 0 end
+                    end
+                end
+            end
+        end
+    end
+    return best_name, best_dist
+end
+function U.utf8_trunc(s, max_bytes)
+    s = tostring(s or "")
+    local n = math.floor(tonumber(max_bytes) or 0)
+    if n <= 0 then return "" end
+    if #s <= n then return s end
+    local cut = n
+    -- Walk back past any UTF-8 continuation bytes (0x80..0xBF) or split lead byte.
+    while cut > 0 do
+        local b = string.byte(s, cut)
+        if b < 0x80 then
+            return string.sub(s, 1, cut)
+        end
+        if b >= 0xC0 then
+            local len = (b >= 0xF0) and 4 or ((b >= 0xE0) and 3 or 2)
+            if cut + len - 1 <= n then
+                return string.sub(s, 1, cut + len - 1)
+            end
+            return string.sub(s, 1, cut - 1)
+        end
+        cut = cut - 1
+    end
+    return ""
+end
 function U.is_unicode_space_cp(cp) return is_unicode_space_cp(cp) end
 function U.is_unicode_word_cp(cp) return is_unicode_word_cp(cp) end
 function U.is_unicode_digit_cp(cp) return is_unicode_digit_cp(cp) end

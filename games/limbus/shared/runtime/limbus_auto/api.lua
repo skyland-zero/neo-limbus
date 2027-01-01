@@ -4,6 +4,7 @@ local rpc = require("shared.runtime.limbus_auto.rpc")
 local state = require("shared.runtime.limbus_auto.state")
 local path_manager = require("shared.runtime.limbus_auto.path_manager")
 local image = require("shared.runtime.limbus_auto.image")
+local util = require("shared.runtime.limbus_util")
 
 local call = rpc.call
 local now_s = rpc.now_s
@@ -778,13 +779,40 @@ function Auto.classify_battle_slots(centers, center_y, opts)
     return v
 end
 
-function Auto.save_debug_crop(tag, crop)
-    local v = call("save_debug_crop", {
+function Auto.save_debug_crop(tag, crop, opts)
+    if rawget(_G, "__LIMBUS_DEBUG_LOGS") == false then return nil end
+    local payload = {
         tag = tostring(tag or "debug"),
         crop = to_crop_array(crop),
-    })
+    }
+    if type(opts) == "table" then
+        if opts.category ~= nil and opts.category ~= "" then
+            payload.category = tostring(opts.category)
+        end
+        if opts.floor ~= nil then
+            payload.floor = opts.floor
+        end
+        if type(opts.meta) == "table" then
+            payload.meta = opts.meta
+        end
+    end
+    local v = call("save_debug_crop", payload)
     if type(v) ~= "table" then return nil end
     return v.ok and v.path or nil
+end
+
+function Auto.debug_capture(category, tag, crop, meta, floor)
+    if rawget(_G, "__LIMBUS_DEBUG_LOGS") == false then return nil end
+    local ok, path = pcall(Auto.save_debug_crop, tag, crop, {
+        category = category,
+        floor = floor,
+        meta = meta,
+    })
+    if not ok then
+        if util.is_cancel(path) then error(path, 0) end
+        return nil
+    end
+    return path
 end
 
 function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
@@ -812,6 +840,38 @@ function Auto.find_skill3(sc, sin_color, threshold, min_pixels)
         end
     end
     return out
+end
+
+function Auto.match_gift(opts)
+    local req = type(opts) == "table" and opts or {}
+    local payload = {
+        crop = to_crop_array(req.crop),
+        sizes = req.sizes,
+        candidate_ids = req.candidate_ids,
+        margin = tonumber(req.margin),
+        min_score = tonumber(req.min_score),
+        top_k = req.top_k ~= nil and math.floor(tonumber(req.top_k) or 5) or nil,
+        take_screenshot = req.take_screenshot == true,
+    }
+    local v = call("match_gift", payload)
+    if type(v) ~= "table" or type(v.hits) ~= "table" then return {} end
+    return v.hits
+end
+
+function Auto.match_portrait(opts)
+    local req = type(opts) == "table" and opts or {}
+    local payload = {
+        crop = to_crop_array(req.crop),
+        sizes = req.sizes,
+        candidate_ids = req.candidate_ids,
+        margin = tonumber(req.margin),
+        min_score = tonumber(req.min_score),
+        top_k = req.top_k ~= nil and math.floor(tonumber(req.top_k) or 5) or nil,
+        take_screenshot = req.take_screenshot == true,
+    }
+    local v = call("match_portrait", payload)
+    if type(v) ~= "table" or type(v.hits) ~= "table" then return {} end
+    return v.hits
 end
 
 function Auto.identify_nodes(bus_x)

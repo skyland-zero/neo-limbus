@@ -4,6 +4,7 @@ import { CATALOG_EGOS, CATALOG_IDENTITIES } from "../../catalog";
 import {
   afterCompletionOpen,
   afterCompletionSummary,
+  ambientMotionLevel,
   bindPreviewRef,
   childStage,
   cycleShowcaseFavorite,
@@ -49,7 +50,7 @@ import {
 } from "../../themes/limbus";
 import { PreviewNative } from "../MonitorPane";
 import { ActionButton, MiniSwitch } from "../ui";
-import { ClockWatermark, HazardStripe } from "./LimbusFrame";
+import { ClockSecondHand, ClockWatermark, HazardStripe } from "./LimbusFrame";
 
 const MINI_PHASES = [
   { key: "battleSeconds" as const, bar: "bg-chart-1" },
@@ -60,21 +61,72 @@ const MINI_PHASES = [
 ];
 
 const AMBIENT_MOTES = [
-  { left: "14%", bottom: "18%", size: 3, color: "rgba(244, 214, 152, 0.85)", glow: "rgba(244, 214, 152, 0.55)", duration: 9200, delay: 0, rise: -155, drift: 18, peak: 0.44 },
-  { left: "28%", bottom: "10%", size: 2, color: "rgba(218, 92, 84, 0.82)", glow: "rgba(201, 56, 50, 0.50)", duration: 11400, delay: 1800, rise: -185, drift: -16, peak: 0.38 },
-  { left: "44%", bottom: "22%", size: 3, color: "rgba(246, 224, 178, 0.80)", glow: "rgba(244, 214, 152, 0.45)", duration: 10200, delay: 3600, rise: -140, drift: 14, peak: 0.36 },
-  { left: "58%", bottom: "14%", size: 2, color: "rgba(244, 214, 152, 0.78)", glow: "rgba(244, 214, 152, 0.42)", duration: 12600, delay: 900, rise: -170, drift: -12, peak: 0.34 },
-  { left: "72%", bottom: "26%", size: 2.5, color: "rgba(220, 108, 98, 0.76)", glow: "rgba(201, 56, 50, 0.42)", duration: 10800, delay: 5200, rise: -130, drift: 10, peak: 0.32 },
+  { left: "6%", bottom: "12%", size: 3.5, color: "rgba(248, 220, 158, 0.94)", glow: "rgba(244, 210, 136, 0.72)", duration: 7600, delay: 0, rise: -230, drift: 26, peak: 0.76 },
+  { left: "14%", bottom: "20%", size: 2.5, color: "rgba(226, 98, 86, 0.90)", glow: "rgba(206, 58, 50, 0.68)", duration: 9200, delay: 1400, rise: -265, drift: -22, peak: 0.68 },
+  { left: "22%", bottom: "8%", size: 4, color: "rgba(250, 226, 174, 0.92)", glow: "rgba(244, 212, 144, 0.74)", duration: 8400, delay: 2800, rise: -245, drift: 20, peak: 0.78 },
+  { left: "31%", bottom: "18%", size: 3, color: "rgba(246, 218, 156, 0.88)", glow: "rgba(244, 210, 136, 0.62)", duration: 10100, delay: 700, rise: -210, drift: -18, peak: 0.64 },
+  { left: "39%", bottom: "10%", size: 3, color: "rgba(224, 102, 92, 0.88)", glow: "rgba(206, 58, 50, 0.60)", duration: 8900, delay: 3900, rise: -255, drift: 24, peak: 0.66 },
+  { left: "47%", bottom: "24%", size: 4.5, color: "rgba(252, 232, 184, 0.92)", glow: "rgba(244, 214, 152, 0.70)", duration: 9800, delay: 2100, rise: -220, drift: -16, peak: 0.72 },
+  { left: "54%", bottom: "12%", size: 2.5, color: "rgba(246, 218, 156, 0.86)", glow: "rgba(244, 210, 136, 0.58)", duration: 8200, delay: 4600, rise: -275, drift: 18, peak: 0.60 },
+  { left: "62%", bottom: "20%", size: 3.5, color: "rgba(228, 108, 96, 0.88)", glow: "rgba(206, 58, 50, 0.62)", duration: 10600, delay: 1100, rise: -205, drift: -24, peak: 0.66 },
+  { left: "68%", bottom: "8%", size: 3, color: "rgba(248, 222, 162, 0.90)", glow: "rgba(244, 212, 144, 0.66)", duration: 9000, delay: 3300, rise: -260, drift: 14, peak: 0.70 },
+  { left: "76%", bottom: "26%", size: 4, color: "rgba(250, 228, 178, 0.88)", glow: "rgba(244, 214, 152, 0.64)", duration: 8600, delay: 5400, rise: -215, drift: -20, peak: 0.62 },
+  { left: "83%", bottom: "14%", size: 2.5, color: "rgba(226, 98, 86, 0.86)", glow: "rgba(206, 58, 50, 0.58)", duration: 11200, delay: 1900, rise: -240, drift: 16, peak: 0.58 },
+  { left: "90%", bottom: "22%", size: 3.5, color: "rgba(248, 220, 158, 0.88)", glow: "rgba(244, 210, 136, 0.62)", duration: 9400, delay: 4100, rise: -225, drift: -14, peak: 0.64 },
 ] as const;
 
-function AmbientMote(props: (typeof AMBIENT_MOTES)[number]) {
+const AMBIENT_BOKEH = [
+  { left: "12%", bottom: "16%", size: 16, color: "rgba(244, 212, 146, 0.28)", glow: "rgba(244, 210, 136, 0.34)", duration: 13500, delay: 0, rise: -95, drift: 28, peak: 0.24 },
+  { left: "34%", bottom: "26%", size: 22, color: "rgba(218, 92, 82, 0.24)", glow: "rgba(204, 62, 54, 0.30)", duration: 15800, delay: 2400, rise: -115, drift: -24, peak: 0.20 },
+  { left: "56%", bottom: "12%", size: 14, color: "rgba(250, 226, 174, 0.28)", glow: "rgba(244, 214, 152, 0.32)", duration: 12400, delay: 4200, rise: -85, drift: 22, peak: 0.22 },
+  { left: "78%", bottom: "20%", size: 18, color: "rgba(232, 122, 102, 0.22)", glow: "rgba(206, 72, 62, 0.26)", duration: 14600, delay: 1200, rise: -105, drift: -26, peak: 0.18 },
+] as const;
+
+function AmbientMote(props: (typeof AMBIENT_MOTES)[number] & { boost: number }) {
   const motion = createMotion({
     initial: { opacity: 0, translateY: 0, translateX: 0 },
   });
   effect(() => {
+    const p = Math.min(0.95, props.peak * props.boost);
     void motion.play({
       keyframes: {
-        opacity: [0, props.peak, props.peak * 0.7, 0],
+        opacity: [0, p, p * 0.72, 0],
+        translateY: [0, props.rise],
+        translateX: [0, props.drift, props.drift * -0.35],
+      },
+      duration: props.duration,
+      delay: props.delay,
+      easing: "easeInOut",
+      iterations: "infinite",
+      frameRate: 24,
+    });
+  });
+  return (
+    <View
+      class="absolute rounded-full"
+      style={{
+        left: props.left,
+        bottom: props.bottom,
+        width: props.size,
+        height: props.size,
+        backgroundColor: props.color,
+        boxShadow: `0 0 ${Math.round(props.size * 3.2)}px ${props.glow}`,
+        pointerEvents: "none",
+        ...motion.style,
+      }}
+    />
+  );
+}
+
+function AmbientBokeh(props: (typeof AMBIENT_BOKEH)[number] & { boost: number }) {
+  const motion = createMotion({
+    initial: { opacity: 0, translateY: 0, translateX: 0 },
+  });
+  effect(() => {
+    const p = Math.min(0.45, props.peak * props.boost);
+    void motion.play({
+      keyframes: {
+        opacity: [0, p, p * 0.65, 0],
         translateY: [0, props.rise],
         translateX: [0, props.drift],
       },
@@ -94,11 +146,112 @@ function AmbientMote(props: (typeof AMBIENT_MOTES)[number]) {
         width: props.size,
         height: props.size,
         backgroundColor: props.color,
-        boxShadow: `0 0 8px ${props.glow}`,
+        boxShadow: `0 0 ${Math.round(props.size * 1.4)}px ${props.glow}`,
         pointerEvents: "none",
         ...motion.style,
       }}
     />
+  );
+}
+
+function AmbientLightLayers(props: { rich: boolean }) {
+  const ray1 = createMotion({ initial: { opacity: 0.08, translateX: -28, rotate: -18 } });
+  const ray2 = createMotion({ initial: { opacity: 0.05, translateX: 20, rotate: -18 } });
+  const sweep = createMotion({ initial: { opacity: 0, translateX: -480, rotate: -16 } });
+  const vignette = createMotion({ initial: { opacity: 0.14 } });
+
+  effect(() => {
+    const rich = props.rich;
+    void ray1.play({
+      keyframes: {
+        opacity: rich ? [0.10, 0.24, 0.10] : [0.06, 0.16, 0.06],
+        translateX: [-32, 34],
+        rotate: [-18, -18],
+      },
+      duration: rich ? 8800 : 11200,
+      easing: "easeInOut",
+      iterations: "infinite",
+      direction: "alternate",
+      frameRate: 24,
+    });
+    void ray2.play({
+      keyframes: {
+        opacity: rich ? [0.06, 0.18, 0.06] : [0.04, 0.11, 0.04],
+        translateX: [28, -28],
+        rotate: [-18, -18],
+      },
+      duration: rich ? 10400 : 13600,
+      delay: 1400,
+      easing: "easeInOut",
+      iterations: "infinite",
+      direction: "alternate",
+      frameRate: 24,
+    });
+    // Mephistopheles passing bus-window lamp glow sweeping across every ~8.5s
+    void sweep.play({
+      keyframes: {
+        opacity: rich ? [0, 0, 0.24, 0, 0] : [0, 0, 0.16, 0, 0],
+        translateX: [-480, -320, 460, 1180, 1180],
+        rotate: [-16, -16, -16, -16, -16],
+      },
+      duration: rich ? 7200 : 8800,
+      easing: "easeInOut",
+      iterations: "infinite",
+      frameRate: 24,
+    });
+    // Subtle breathing warm-crimson cabin vignette
+    void vignette.play({
+      keyframes: {
+        opacity: rich ? [0.16, 0.36, 0.16] : [0.10, 0.24, 0.10],
+      },
+      duration: rich ? 5800 : 7400,
+      easing: "easeInOut",
+      iterations: "infinite",
+      frameRate: 20,
+    });
+  });
+
+  return (
+    <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+      {/* Diagonal warm-gold God Rays */}
+      <View
+        class="absolute -top-28 -bottom-28 w-[220px]"
+        style={{
+          left: "14%",
+          backgroundImage:
+            "linear-gradient(90deg, rgba(246,214,148,0) 0%, rgba(246,214,148,0.42) 50%, rgba(246,214,148,0) 100%)",
+          ...ray1.style,
+        }}
+      />
+      <View
+        class="absolute -top-28 -bottom-28 w-[160px]"
+        style={{
+          left: "48%",
+          backgroundImage:
+            "linear-gradient(90deg, rgba(226,118,98,0) 0%, rgba(232,162,126,0.34) 50%, rgba(226,118,98,0) 100%)",
+          ...ray2.style,
+        }}
+      />
+      {/* Passing bus-window amber lamp sweep */}
+      <View
+        class="absolute -top-32 -bottom-32 w-[280px]"
+        style={{
+          left: 0,
+          backgroundImage:
+            "linear-gradient(90deg, rgba(244,186,112,0) 0%, rgba(248,208,142,0.52) 45%, rgba(212,92,76,0.32) 70%, rgba(212,92,76,0) 100%)",
+          ...sweep.style,
+        }}
+      />
+      {/* Subtle breathing warm-crimson bottom/edge vignette */}
+      <View
+        class="absolute inset-0"
+        style={{
+          backgroundImage:
+            "linear-gradient(180deg, rgba(168,42,36,0.22) 0%, rgba(46,38,33,0) 24%, rgba(46,38,33,0) 70%, rgba(128,34,28,0.40) 100%)",
+          ...vignette.style,
+        }}
+      />
+    </View>
   );
 }
 
@@ -315,15 +468,33 @@ export function LimbusHome() {
 
   const sc = () => resolvedShowcase();
   const rs = () => runningSummary();
+  const motionLevel = () => ambientMotionLevel();
+  const isAmbientOn = () => motionLevel() !== "off";
+  const isAmbientRich = () => motionLevel() === "rich";
   const clockMotion = createMotion();
+  const handMotion = createMotion();
   effect(() => {
-    void clockMotion.play({
-      keyframes: { rotate: [0, 360] },
-      duration: 120000,
-      easing: "linear",
-      iterations: "infinite",
-      frameRate: 24,
-    });
+    const level = motionLevel();
+    if (level !== "off") {
+      const rich = level === "rich";
+      void clockMotion.play({
+        keyframes: { rotate: [0, 360] },
+        duration: rich ? 64000 : 90000,
+        easing: "linear",
+        iterations: "infinite",
+        frameRate: 24,
+      });
+      void handMotion.play({
+        keyframes: { rotate: [0, 360] },
+        duration: rich ? 16000 : 24000,
+        easing: "linear",
+        iterations: "infinite",
+        frameRate: 24,
+      });
+    } else {
+      clockMotion.stop();
+      handMotion.stop();
+    }
   });
 
   return (
@@ -346,17 +517,31 @@ export function LimbusHome() {
         />
       </View>
 
-      {/* Layer 3: Subtle drifting ambient motes & slowly turning clock watermark */}
-      <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
-        <Each of={AMBIENT_MOTES} key={(m) => `${m.left}-${m.delay}`}>
-          {(m) => <AmbientMote {...m()} />}
-        </Each>
-      </View>
+      {/* Layer 3: God rays, passing bus-window lamp sweep, breathing vignette, embers/bokeh & Dante clock */}
+      <If when={isAmbientOn()}>
+        <AmbientLightLayers rich={isAmbientRich()} />
+        <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }}>
+          <Each of={AMBIENT_BOKEH} key={(b) => `bk-${b.left}-${b.delay}`}>
+            {(b) => <AmbientBokeh {...b()} boost={isAmbientRich() ? 1.35 : 1.0} />}
+          </Each>
+          <Each of={AMBIENT_MOTES} key={(m) => `mt-${m.left}-${m.delay}`}>
+            {(m) => <AmbientMote {...m()} boost={isAmbientRich() ? 1.25 : 1.0} />}
+          </Each>
+        </View>
+      </If>
       <View
-        class="absolute top-2 left-2 w-[132px] h-[132px]"
-        style={{ pointerEvents: "none", ...clockMotion.style }}
+        class="absolute -top-14 -left-14 w-[268px] h-[268px]"
+        style={{
+          pointerEvents: "none",
+          opacity: isAmbientRich() ? 0.42 : isAmbientOn() ? 0.30 : 0.16,
+        }}
       >
-        <ClockWatermark class="w-full h-full opacity-20" />
+        <View class="absolute inset-0" style={clockMotion.style}>
+          <ClockWatermark class="w-full h-full" />
+        </View>
+        <View class="absolute inset-0" style={handMotion.style}>
+          <ClockSecondHand class="w-full h-full" />
+        </View>
       </View>
 
       {/* Foreground interactive stage */}

@@ -31,6 +31,149 @@ local function get_battle()
     return battle_mod.battle
 end
 
+local function handle_parallel_popup(self)
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    -- Lower-center dialog button band (excludes the top-right/side close 'x').
+    local crop = {
+        math.floor(w * 0.28),
+        math.floor(h * 0.52),
+        math.ceil(w * 0.72),
+        math.ceil(h * 0.88),
+    }
+    -- @debug-begin
+    if type(Auto.debug_capture) == "function" then
+        Auto.debug_capture("misc", "parallel_popup_f" .. tostring(self.floor or 0), nil, { floor = self.floor, floor_count = self.floor_count }, self.floor)
+    end
+    -- @debug-end
+    -- Prefer "极限/extreme" (15F) over generic continue/parallel if both buttons are visible.
+    local ok, hit_pos = pcall(Auto.find_text_element, { "极限", "極限", "extreme" }, crop)
+    if not ok then
+        if util.is_cancel(hit_pos) then error(hit_pos, 0) end
+        hit_pos = nil
+    end
+    local picked_label = "extreme"
+    if not hit_pos or hit_pos == false then
+        ok, hit_pos = pcall(Auto.find_text_element, { "平行", "继续", "繼續", "确认", "確認", "进入", "進入", "挑战", "parallel", "continue", "proceed", "confirm" }, crop)
+        if not ok then
+            if util.is_cancel(hit_pos) then error(hit_pos, 0) end
+            hit_pos = nil
+        end
+        picked_label = "confirm"
+    end
+    if hit_pos and type(hit_pos) == "table" and hit_pos[1] and hit_pos[2] then
+        log.info(string.format("[parallel] F%s 命中平行叠加弹窗按钮 (%s)，点击进入高层", tostring(self.floor or 0), picked_label))
+        Auto.mouse_click({ hit_pos[1], hit_pos[2] })
+        Auto.sleep(0.5)
+        return true
+    end
+    -- OCR fallback: dialog layout is fixed on 16:9; click the confirm button band directly.
+    local fallback_x = math.floor(w * 0.62)
+    local fallback_y = math.floor(h * 0.655)
+    log.warning(string.format(
+        "[parallel] F%s 检测到平行叠加弹窗但未识别到确认按钮，坐标兜底点击确认 (%d,%d)",
+        tostring(self.floor or 0), fallback_x, fallback_y
+    ))
+    Auto.mouse_click({ fallback_x, fallback_y })
+    Auto.sleep(0.5)
+    return true
+end
+M._handle_parallel_popup = handle_parallel_popup
+
+local function parallel_popup_dialog_crop()
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    return {
+        math.floor(w * 0.24),
+        math.floor(h * 0.20),
+        math.ceil(w * 0.76),
+        math.ceil(h * 0.86),
+    }
+end
+
+local function has_parallel_popup()
+    local pos = Auto.find_text_element({
+        "平行叠加", "叠加模式", "应用平行", "当前可用",
+        "parallel", "superposition", "stacking",
+    }, parallel_popup_dialog_crop())
+    return pos ~= false and pos ~= nil and type(pos) == "table" and pos[1] ~= nil
+end
+M._has_parallel_popup = has_parallel_popup
+
+local function decline_parallel_popup(self)
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local crop = {
+        math.floor(w * 0.28),
+        math.floor(h * 0.52),
+        math.ceil(w * 0.72),
+        math.ceil(h * 0.88),
+    }
+    local ok, hit_pos = pcall(Auto.find_text_element, { "取消", "cancel", "close" }, crop)
+    if not ok then
+        if util.is_cancel(hit_pos) then error(hit_pos, 0) end
+        hit_pos = nil
+    end
+    if hit_pos and type(hit_pos) == "table" and hit_pos[1] and hit_pos[2] then
+        log.info(string.format("[parallel] F%s 普通模式：点击取消关闭平行叠加弹窗", tostring(self.floor or 0)))
+        Auto.mouse_click({ hit_pos[1], hit_pos[2] })
+    else
+        local fx = math.floor(w * 0.446)
+        local fy = math.floor(h * 0.656)
+        log.info(string.format("[parallel] F%s 普通模式：坐标兜底点击取消平行叠加弹窗 (%d,%d)", tostring(self.floor or 0), fx, fy))
+        Auto.mouse_click({ fx, fy })
+    end
+    Auto.sleep(0.5)
+    return true
+end
+M._decline_parallel_popup = decline_parallel_popup
+
+local function handle_constraint_setup_screen(self)
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local title_crop = {
+        0,
+        0,
+        math.floor(w * 0.50),
+        math.floor(h * 0.25),
+    }
+    local title_pos = Auto.find_text_element({
+        "设置制约", "設置制約", "累计制约", "累計制約",
+        "set restriction", "set restrictions", "constraint",
+    }, title_crop)
+    if not title_pos or title_pos == false or type(title_pos) ~= "table" then
+        return false
+    end
+    local btn_crop = {
+        math.floor(w * 0.70),
+        math.floor(h * 0.78),
+        w,
+        h,
+    }
+    local btn_pos = Auto.find_text_element({
+        "挑战", "挑戰", "challenge", "start",
+    }, btn_crop)
+    local click_x, click_y
+    if btn_pos and btn_pos ~= false and type(btn_pos) == "table" and btn_pos[1] and btn_pos[2] then
+        click_x, click_y = btn_pos[1], btn_pos[2]
+    else
+        click_x = math.floor(w * 0.909)
+        click_y = math.floor(h * 0.904)
+        log.warning(string.format(
+            "[constraint] F%s 检测到设置制约界面但未识别到挑战按钮，坐标兜底点击 (%d,%d)",
+            tostring(self and self.floor or 0), click_x, click_y
+        ))
+    end
+    log.info(string.format(
+        "[constraint] F%s 检测到设置制约界面，保持 0/6 制约直接点击挑战 (%d,%d)",
+        tostring(self and self.floor or 0), click_x, click_y
+    ))
+    Auto.mouse_click({ click_x, click_y })
+    Auto.sleep(0.5)
+    return true
+end
+M._handle_constraint_setup_screen = handle_constraint_setup_screen
+
 local function run(self)
     -- 本次运行的开始时间
     local run_start_time = Auto.wall_s()
@@ -118,9 +261,24 @@ local function run(self)
             end
             return "break"
         end
-        if Auto.find_element("mirror/claim_reward/claim_rewards_assets.png")
-            and Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png") then
-            return "break"
+        if Auto.find_element("mirror/claim_reward/claim_rewards_assets.png") then
+            if Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png") then
+                return "break"
+            end
+            local h = tonumber(cfg.set_win_size) or 1080
+            local w = math.floor(h * 16 / 9)
+            local summary_title = Auto.find_text_element({
+                "探索完成", "探索結束", "探索结束奖励", "探索結束獎勵",
+                "exploration complete", "exploration end",
+            }, {
+                0,
+                0,
+                w,
+                math.floor(h * 0.30),
+            })
+            if summary_title and summary_title ~= false and type(summary_title) == "table" then
+                return "break"
+            end
         end
         if Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png", {
             threshold = 0.9,
@@ -220,6 +378,18 @@ local function run(self)
             return "continue"
         end
 
+        -- 平行叠加模式确认弹窗（5F Boss 后询问是否应用并进入 6-15F）；必须在寻路前拦截，
+        -- 否则底层地图的 legend_assets 仍会命中，寻路被弹窗挡住后误判为 plan_empty。
+        if Auto.find_element("mirror/road_in_mir/legend_assets.png") and has_parallel_popup() then
+            if self.parallel_mode or (tonumber(self.floor_count) or 5) >= 10 then
+                log.info(string.format("[parallel] F%s 检测到平行叠加模式确认弹窗，确认进入高层", tostring(self.floor or 0)))
+                handle_parallel_popup(self)
+            else
+                decline_parallel_popup(self)
+            end
+            return "continue"
+        end
+
         -- 在镜牢中寻路
         if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
             theme_pack_active = false
@@ -256,7 +426,7 @@ local function run(self)
                     return self:search_road()
                 end)
                 self.find_road_total_time = self.find_road_total_time + elapsed
-                if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 5 then
+                if type(self.floor) == "number" and self.floor >= 1 and self.floor <= 15 then
                     if type(self._floor_phase_s) ~= "table" then self._floor_phase_s = {} end
                     self._floor_phase_s.road = (tonumber(self._floor_phase_s.road) or 0) + elapsed
                 end
@@ -367,8 +537,21 @@ local function run(self)
             end
         else
             local turn_bbox = Auto.get_bbox("battle/turn_assets.png")
-            local turn_ocr_result = Auto.find_text_element("turn", turn_bbox)
-            if turn_ocr_result ~= false and turn_ocr_result ~= nil then
+            local turn_tpl = Auto.find_element("battle/turn_assets.png", { my_crop = turn_bbox, threshold = 0.72 })
+            local turn_hit = turn_tpl ~= nil
+            if turn_hit then
+                log.info("[ocr_tpl] hit=battle/turn_assets.png slot=run_turn")
+            else
+                local turn_ocr_result = Auto.find_text_element("turn", turn_bbox)
+                turn_hit = turn_ocr_result ~= false and turn_ocr_result ~= nil
+                log.info("[ocr_tpl] fallback=run_turn hit=" .. tostring(turn_hit))
+                -- @debug-begin
+                if turn_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_run_turn", turn_bbox, { slot = "run_turn", ocr_hit = turn_hit }, self.floor)
+                end
+                -- @debug-end
+            end
+            if turn_hit then
                 self:_fight()
                 return "continue"
             end
@@ -406,8 +589,30 @@ local function run(self)
             return "continue"
         end
         if main_loop_count < 30 then
-            local refuse_res = Auto.find_language_text("拒绝饰品", "refuse")
-            if refuse_res ~= false and refuse_res ~= nil then
+            local refuse_tpl = nil
+            for _, tpl in ipairs({
+                "mirror/road_in_mir/refuse_gift_assets.png",
+                "mirror/road_in_mir/acquire_ego_gift_refuse_assets.png",
+            }) do
+                if Auto.find_element(tpl, { threshold = 0.80 }) then
+                    refuse_tpl = tpl
+                    break
+                end
+            end
+            local refuse_hit = refuse_tpl ~= nil
+            if refuse_hit then
+                log.info("[ocr_tpl] hit=" .. tostring(refuse_tpl) .. " slot=run_refuse_gift")
+            else
+                local refuse_res = Auto.find_language_text("拒绝饰品", "refuse")
+                refuse_hit = refuse_res ~= false and refuse_res ~= nil
+                log.info("[ocr_tpl] fallback=run_refuse_gift hit=" .. tostring(refuse_hit))
+                -- @debug-begin
+                if refuse_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_run_refuse", nil, { slot = "run_refuse_gift", ocr_hit = refuse_hit }, self.floor)
+                end
+                -- @debug-end
+            end
+            if refuse_hit then
                 local g_t0 = Auto.wall_s()
                 self:acquire_ego_gift(2)
                 add_phase("gift", Auto.wall_s() - g_t0, 1)
@@ -509,9 +714,13 @@ local function run(self)
             return "continue"
         end
 
-        -- 取消十层
+        -- 平行叠加模式弹窗：15F 模式自动确认进入高层；普通 5F 模式保持关闭。
         if Auto.find_element("mirror/infinity_mirror_assets.png") then
-            Auto.click_element("mirror/infinity_mirror_close_assets.png")
+            if self.parallel_mode or (tonumber(self.floor_count) or 5) >= 10 then
+                handle_parallel_popup(self)
+            else
+                decline_parallel_popup(self)
+            end
             return "continue"
         end
 
@@ -525,6 +734,11 @@ local function run(self)
                     Auto.mouse_click({ back_button[1], back_button[2] })
                 end
             end
+            return "continue"
+        end
+
+        -- 10F 之后开启极限模式时的“设置制约”页：默认 0/6 直接挑战进入下一层
+        if handle_constraint_setup_screen(self) then
             return "continue"
         end
 

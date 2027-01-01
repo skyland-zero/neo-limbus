@@ -10,6 +10,7 @@ local K = require("shared.mirror.mirror_const")
 local core = require("shared.mirror.core")
 local is_enabled = core.is_enabled
 local trials = require("shared.mirror.trials")
+local routes_data = require("shared.mirror.routes_data")
 local retry_mod = require("shared.system.retry")
 
 local M = {}
@@ -92,6 +93,13 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
     })
     local h = tonumber(cfg.set_win_size) or 1080
     local w = math.floor(h * 16 / 9)
+    local sc1080 = h / 1080
+    local reward_sizes = {
+        math.max(16, math.floor(80 * sc1080 + 0.5)),
+        math.max(16, math.floor(84 * sc1080 + 0.5)),
+    }
+    local priority_ids = routes_data.get_priority_gift_ids(self.route_id, self.floor)
+    local can_match_gift = type(Auto.match_gift) == "function"
     local candidates = {}
     local any_trials = false
     local owned_gifts = 0
@@ -103,17 +111,56 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
             math.min(w, button[1] + 450 * my_scale),
             math.min(h, button[2] + 350 * my_scale),
         }
+        -- Tight 150x150 crop around the card icon (+150, -85 relative to button anchor at 1080p)
+        -- so dark header/frame borders never trigger 9031 false positives.
+        local icon_crop = {
+            math.max(0, math.floor(button[1] + 75 * sc1080)),
+            math.max(0, math.floor(button[2] - 160 * sc1080)),
+            math.min(w, math.ceil(button[1] + 225 * sc1080)),
+            math.min(h, math.ceil(button[2] - 10 * sc1080)),
+        }
         local skip = false
         if not cfg.not_skip_whitegossypium then
-            local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
-            if ocr_result ~= false and ocr_result ~= nil then
-                skip = true
+            local is_wg = false
+            if can_match_gift then
+                local wg_hits = Auto.match_gift({
+                    crop = icon_crop,
+                    sizes = reward_sizes,
+                    candidate_ids = { "9020" },
+                    min_score = 0.78,
+                    top_k = 1,
+                })
+                if type(wg_hits) == "table" and wg_hits[1] ~= nil then
+                    is_wg = true
+                    skip = true
+                    log.info(string.format("[gift_match] slot=reward_white_gossypium id=9020 score=%.3f idx=%d", tonumber(wg_hits[1].score) or 0, idx))
+                end
+            end
+            if not is_wg then
+                local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
+                if ocr_result ~= false and ocr_result ~= nil then
+                    skip = true
+                    log.info("[ocr_need] slot=reward_white_gossypium hit=true")
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_need_white_gossypium", bbox, { slot = "reward_white_gossypium" }, self.floor)
+                    end
+                    -- @debug-end
+                end
             end
         end
         if not skip then
             local owned_res = Auto.find_language_text("已持有", "Owned", bbox)
             local is_owned = owned_res ~= false and owned_res ~= nil
-            if is_owned then owned_gifts = owned_gifts + 1 end
+            if is_owned then
+                owned_gifts = owned_gifts + 1
+                -- @debug-begin
+                if not self._dbg_owned_cap and type(Auto.debug_capture) == "function" then
+                    self._dbg_owned_cap = true
+                    Auto.debug_capture("ocr", "ocr_need_owned", bbox, { slot = "reward_owned" }, self.floor)
+                end
+                -- @debug-end
+            end
             local sys_match = Auto.find_element(
                 "mirror/road_in_mir/acquire_ego_gift/" .. tostring(self.system) .. ".png",
                 { my_crop = bbox, threshold = 0.85 }
@@ -144,13 +191,38 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
             local trial_text = read_card_trial_text(trial_bbox)
             local parsed = trials.parse_trials(trial_text)
             if #parsed > 0 then any_trials = true end
-            local tier_tie = (sys_match and 2 or (sec_match and 1 or 0))
+            -- @debug-begin
+            if #parsed == 0 and type(Auto.debug_capture) == "function" then
+                local tr_meta = { card_idx = idx, raw = util.utf8_trunc(trial_text, 120), strategy = tostring(strategy) }
+                Auto.debug_capture("ocr", "trial_empty_crop", trial_bbox, tr_meta, self.floor)
+                Auto.debug_capture("ocr", "trial_empty_full", nil, tr_meta, self.floor)
+            end
+            -- @debug-end
+            local route_gift_id = nil
+            local route_gift_score = 0
+            if can_match_gift and #priority_ids > 0 then
+                local g_hits = Auto.match_gift({
+                    crop = icon_crop,
+                    sizes = reward_sizes,
+                    candidate_ids = priority_ids,
+                    min_score = 0.80,
+                    top_k = 1,
+                })
+                if type(g_hits) == "table" and g_hits[1] ~= nil then
+                    route_gift_id = g_hits[1].id
+                    route_gift_score = tonumber(g_hits[1].score) or 0
+                    log.info(string.format("[gift_match] slot=reward_card idx=%d id=%s score=%.3f", idx, tostring(route_gift_id), route_gift_score))
+                end
+            end
+            local tier_tie = (route_gift_id ~= nil and 3 or (sys_match and 2 or (sec_match and 1 or 0)))
             candidates[#candidates + 1] = {
                 idx = idx,
                 button = button,
                 is_owned = is_owned,
                 sys_match = sys_match,
                 sec_match = sec_match,
+                route_gift_id = route_gift_id,
+                route_gift_score = route_gift_score,
                 parsed = parsed,
                 raw_trial_text = trial_text,
                 score = 0,
@@ -172,6 +244,9 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
             allow_coin_power = self.allow_coin_power_trial,
             unknown_trial_penalty = unknown_pen,
         })
+        if c.route_gift_id ~= nil then
+            c.score = c.score + 18.0
+        end
     end
 
     if any_trials then
@@ -186,7 +261,7 @@ local function rank_gift_candidates(self, acquire_card, my_scale)
             local c = candidates[i]
             local raw_note = ""
             if #c.parsed == 0 then
-                raw_note = " raw='" .. string.sub(tostring(c.raw_trial_text or ""), 1, 60) .. "'"
+                raw_note = " raw='" .. util.utf8_trunc(tostring(c.raw_trial_text or ""), 120) .. "'"
             end
             parts[i] = string.format(
                 "#%d[sys=%s owned=%s score=%.1f trials='%s'%s]",
@@ -248,6 +323,9 @@ local function acquire_ego_gift(self, gift_type)
     local gift_t0 = Auto.wall_s()
     local gift_action = "confirm_exit"
     local gift_cards = 0
+    -- @debug-begin
+    self._dbg_gift_cap_flag = false
+    -- @debug-end
     Auto.set_model("clam")
     Auto.mouse_to_blank()
     if gift_type == 2 then
@@ -276,6 +354,12 @@ local function acquire_ego_gift(self, gift_type)
             find_type = "image_with_multiple_targets",
         }) or {}
         gift_cards = #acquire_card
+        -- @debug-begin
+        if #acquire_card > 0 and not self._dbg_gift_cap_flag and type(Auto.debug_capture) == "function" then
+            self._dbg_gift_cap_flag = true
+            Auto.debug_capture("gift", "acquire_gift_enter_f" .. tostring(self.floor), nil, { cards = #acquire_card, sys = tostring(self.system) }, self.floor)
+        end
+        -- @debug-end
         local my_list = {}
         if #acquire_card == 2 then
             my_list = rank_gift_candidates(self, acquire_card, my_scale)
@@ -299,8 +383,45 @@ local function acquire_ego_gift(self, gift_type)
                     button[2] + 350 * my_scale,
                 }
                 if not cfg.not_skip_whitegossypium then
-                    local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
-                    if ocr_result ~= false and ocr_result ~= nil then
+                    local sc1080 = (tonumber(cfg.set_win_size) or 1080) / 1080
+                    local is_wg = false
+                    if type(Auto.match_gift) == "function" then
+                        local h1 = tonumber(cfg.set_win_size) or 1080
+                        local w1 = math.floor(h1 * 16 / 9)
+                        local icon_crop1 = {
+                            math.max(0, math.floor(button[1] + 75 * sc1080)),
+                            math.max(0, math.floor(button[2] - 160 * sc1080)),
+                            math.min(w1, math.ceil(button[1] + 225 * sc1080)),
+                            math.min(h1, math.ceil(button[2] - 10 * sc1080)),
+                        }
+                        local wg_hits = Auto.match_gift({
+                            crop = icon_crop1,
+                            sizes = {
+                                math.max(16, math.floor(80 * sc1080 + 0.5)),
+                                math.max(16, math.floor(84 * sc1080 + 0.5)),
+                            },
+                            candidate_ids = { "9020" },
+                            min_score = 0.78,
+                            top_k = 1,
+                        })
+                        if type(wg_hits) == "table" and wg_hits[1] ~= nil then
+                            is_wg = true
+                            log.info(string.format("[gift_match] slot=reward1_white_gossypium id=9020 score=%.3f", tonumber(wg_hits[1].score) or 0))
+                        end
+                    end
+                    if not is_wg then
+                        local ocr_result = Auto.find_language_text("白棉花", { "white", "gossypium" }, bbox)
+                        if ocr_result ~= false and ocr_result ~= nil then
+                            is_wg = true
+                            log.info("[ocr_need] slot=reward1_white_gossypium hit=true")
+                            -- @debug-begin
+                            if type(Auto.debug_capture) == "function" then
+                                Auto.debug_capture("ocr", "ocr_need_white_gossypium", bbox, { slot = "reward1_white_gossypium" }, self.floor)
+                            end
+                            -- @debug-end
+                        end
+                    end
+                    if is_wg then
                         Auto.sleep(1)
                         Auto.click_element("mirror/road_in_mir/refuse_gift_assets.png", { take_screenshot = true })
                         Auto.sleep(1)
@@ -345,6 +466,12 @@ local function acquire_ego_gift(self, gift_type)
             "12",
             "/1",
         }, select_bbox) then
+            -- @debug-begin
+            if not self._dbg_gcnt1_cap and type(Auto.debug_capture) == "function" then
+                self._dbg_gcnt1_cap = true
+                Auto.debug_capture("ocr", "ocr_need_gift_cnt1", select_bbox, { slot = "reward_cnt1" }, self.floor)
+            end
+            -- @debug-end
             for i = 1, math.min(1, #my_list) do
                 local gift = my_list[i]
                 Auto.mouse_click({ gift[1], gift[2] })
@@ -358,6 +485,12 @@ local function acquire_ego_gift(self, gift_type)
             end
             return "return"
         elseif Auto.find_text_element({ "0/2", "02", "2/2", "22", "/2" }, select_bbox) then
+            -- @debug-begin
+            if not self._dbg_gcnt2_cap and type(Auto.debug_capture) == "function" then
+                self._dbg_gcnt2_cap = true
+                Auto.debug_capture("ocr", "ocr_need_gift_cnt2", select_bbox, { slot = "reward_cnt2" }, self.floor)
+            end
+            -- @debug-end
             for i = 1, math.min(2, #my_list) do
                 local gift = my_list[i]
                 Auto.mouse_click({ gift[1], gift[2] })

@@ -116,7 +116,7 @@ pub const PersonaProfile = struct {
     arc_amp: f64,
     /// Probability of slight overshoot + correction on moves > 220px.
     overshoot_rate: f64,
-    /// Median click hold duration (ms) for log-normal sampling in [85, 115].
+    /// Median click hold duration (ms) for log-normal sampling in [115, 150].
     click_hold_mean_ms: f64,
     /// Log-normal spread for click hold duration in [0.16, 0.26].
     click_hold_sigma: f64,
@@ -320,7 +320,7 @@ pub const Humanizer = struct {
             .arc_bias = uniformFrom(prng, -0.18, 0.18),
             .arc_amp = uniformFrom(prng, 0.06, 0.16),
             .overshoot_rate = uniformFrom(prng, 0.03, 0.10),
-            .click_hold_mean_ms = uniformFrom(prng, 85.0, 115.0),
+            .click_hold_mean_ms = uniformFrom(prng, 115.0, 150.0),
             .click_hold_sigma = uniformFrom(prng, 0.16, 0.24),
             .click_drift_amp = uniformFrom(prng, 0.3, 1.5),
             .click_drift_angle = uniformFrom(prng, 0.0, two_pi),
@@ -583,21 +583,21 @@ pub const Humanizer = struct {
         var cur = clampIntoBox(@floatFromInt(tx), @floatFromInt(ty), tx, ty, box_w, box_h, win_w, win_h);
         for (0..n) |i| {
             const pre_us: u32 = if (!is_touch and i == 0)
-                @intFromFloat(@round(self.nextLogNormal(28_000.0, 0.22, 18_000.0, 45_000.0)))
+                @intFromFloat(@round(self.nextLogNormal(36_000.0, 0.22, 24_000.0, 62_000.0)))
             else
                 0;
 
-            // Keep Unity/Win32 clicks long enough (>=75ms) to survive 30-60 FPS & RDP frames,
+            // Keep Unity/Win32 clicks long enough (>=105ms) to survive 30-60 FPS & RDP frames,
             // and never shrink an explicit click_hold_override_ms by effectiveSpeed().
             const hold_med_us = if (self.config.click_hold_override_ms) |ov_ms|
                 ov_ms * 1000.0
             else
                 self.persona.click_hold_mean_ms * 1000.0 * clampF64(self.effectiveSpeed(), 0.90, 1.30);
             const hold_min_us: f64 = if (self.config.click_hold_override_ms) |ov_ms|
-                @min(75_000.0, ov_ms * 850.0)
+                @min(105_000.0, ov_ms * 850.0)
             else
-                75_000.0;
-            const hold_cap_base: f64 = if (is_touch) 160_000.0 else 155_000.0;
+                105_000.0;
+            const hold_cap_base: f64 = if (is_touch) 200_000.0 else 210_000.0;
             const hold_max_us: f64 = @max(hold_cap_base, hold_med_us * 1.35);
             const hold_us: u32 = @intFromFloat(@round(self.nextLogNormal(hold_med_us, self.persona.click_hold_sigma, hold_min_us, hold_max_us)));
 
@@ -997,6 +997,18 @@ pub const Humanizer = struct {
         return clampCoord(x, y, win_w, win_h);
     }
 
+    pub fn pickLocalJitterPoint(self: *Humanizer, cur_x: i32, cur_y: i32, win_w: i32, win_h: i32, scale: f64) Point {
+        const sc = if (scale > 0.1) scale else 1.0;
+        const r = self.nextUniform(6.0, 20.0) * sc;
+        const ang = self.nextUniform(0.0, two_pi);
+        return clampCoord(
+            @as(f64, @floatFromInt(cur_x)) + @cos(ang) * r,
+            @as(f64, @floatFromInt(cur_y)) + @sin(ang) * r,
+            win_w,
+            win_h,
+        );
+    }
+
     pub fn writeStatusJson(self: *const Humanizer, w: *std.Io.Writer) !void {
         const p = self.persona;
         try w.print(
@@ -1233,6 +1245,12 @@ pub const SharedHumanizer = struct {
         defer self.mutex.unlock(self.io);
         return self.inner.pickBlankPoint(win_w, win_h, scale);
     }
+
+    pub fn pickLocalJitterPoint(self: *SharedHumanizer, cur_x: i32, cur_y: i32, win_w: i32, win_h: i32, scale: f64) Point {
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.inner.pickLocalJitterPoint(cur_x, cur_y, win_w, win_h, scale);
+    }
 };
 
 // ---------------------------------------------------------------- Unit Tests
@@ -1253,7 +1271,7 @@ test "100 distinct seeds produce spread-out valid personas" {
         try testing.expect(p.arc_bias >= -0.18 and p.arc_bias <= 0.18);
         try testing.expect(p.arc_amp >= 0.06 and p.arc_amp <= 0.16);
         try testing.expect(p.overshoot_rate >= 0.03 and p.overshoot_rate <= 0.10);
-        try testing.expect(p.click_hold_mean_ms >= 85.0 and p.click_hold_mean_ms <= 115.0);
+        try testing.expect(p.click_hold_mean_ms >= 115.0 and p.click_hold_mean_ms <= 150.0);
         try testing.expect(p.tremor_freq_hz >= 7.5 and p.tremor_freq_hz <= 12.5);
         try testing.expect(p.sample_hz >= 130.0 and p.sample_hz <= 240.0);
         if (p.speed_factor < min_speed) min_speed = p.speed_factor;
@@ -1348,22 +1366,22 @@ test "planMove overshoot passes target and corrects back cleanly" {
     try testing.expect(found_overshoot);
 }
 
-test "planClick enforces anti-drop hold floor >= 75ms" {
+test "planClick enforces anti-drop hold floor >= 105ms" {
     const testing = std.testing;
     var h = Humanizer.initWithSeed(99, .{});
-    h.persona.click_hold_mean_ms = 90.0;
+    h.persona.click_hold_mean_ms = 120.0;
     for (0..200) |_| {
         const cp = h.planClick(true, 3, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (cp.slice()) |a| {
-            try testing.expect(a.hold_us >= 75_000);
+            try testing.expect(a.hold_us >= 105_000);
             try testing.expectEqual(@as(u32, 0), a.pre_us);
             try testing.expect(@abs(a.up_x - 500) <= 30);
             try testing.expect(@abs(a.up_y - 500) <= 16);
         }
         const mp = h.planClick(false, 2, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (mp.slice(), 0..) |a, idx| {
-            try testing.expect(a.hold_us >= 75_000 and a.hold_us <= 160_000);
-            if (idx == 0) try testing.expect(a.pre_us >= 18_000 and a.pre_us <= 45_000);
+            try testing.expect(a.hold_us >= 105_000 and a.hold_us <= 215_000);
+            if (idx == 0) try testing.expect(a.pre_us >= 24_000 and a.pre_us <= 62_000);
         }
     }
 
@@ -1375,11 +1393,23 @@ test "planClick enforces anti-drop hold floor >= 75ms" {
     for (0..samples) |_| {
         const mp = h_ov.planClick(false, 1, 1.0, 500, 500, 80, 40, 1920, 1080);
         const a = mp.slice()[0];
-        try testing.expect(a.hold_us >= 75_000 and a.hold_us <= 160_000);
+        try testing.expect(a.hold_us >= 93_500 and a.hold_us <= 215_000);
         sum_us += @floatFromInt(a.hold_us);
     }
     const mean_ms = (sum_us / @as(f64, @floatFromInt(samples))) / 1000.0;
     try testing.expect(mean_ms >= 98.0 and mean_ms <= 125.0);
+}
+
+test "pickLocalJitterPoint stays close to current cursor and in bounds" {
+    const testing = std.testing;
+    var h = Humanizer.initWithSeed(31415, .{});
+    for (0..100) |_| {
+        const pt = h.pickLocalJitterPoint(960, 540, 1920, 1080, 1.0);
+        const d = std.math.hypot(@as(f64, @floatFromInt(pt.x - 960)), @as(f64, @floatFromInt(pt.y - 540)));
+        try testing.expect(d >= 4.5 and d <= 22.0);
+        const edge = h.pickLocalJitterPoint(1, 1, 1920, 1080, 1.0);
+        try testing.expect(edge.x >= 1 and edge.x <= 1918 and edge.y >= 1 and edge.y <= 1078);
+    }
 }
 
 test "planSwipe kinds respect displacement tolerance and hold floors" {

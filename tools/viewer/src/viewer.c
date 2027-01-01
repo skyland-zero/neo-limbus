@@ -18,11 +18,12 @@
  *                  {"event":"state","state":"...","reason":N,"detail":null,"session":N}
  *                  {"event":"closed"}
  *
- * Close and minimize park the window behind the NSH console (inside its client
- * area, at the bottom of the z-order) instead of hiding it: the RDP session
- * stays connected (the game keeps running), and WGC can still capture the
- * composed window. While NSH is minimized the viewer waits off-screen. `quit`
- * is the only way to end the viewer; NSH sends it.
+ * Minimize parks the window behind the NSH console (inside its client area, at
+ * the bottom of the z-order) instead of hiding it: the RDP session stays
+ * connected (the game keeps running), and WGC can still capture the composed
+ * window. While NSH is minimized the viewer waits off-screen. Closing the
+ * window (X) really ends the viewer: it disconnects RDP and exits, same as the
+ * `quit` command from NSH; the child session and the game keep running.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -889,9 +890,11 @@ static LRESULT CALLBACK viewer_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARA
             }
             return 0;
         case WM_CLOSE:
-            /* Closing the window only parks it: the RDP session and the game
-             * keep running. NSH sends `quit` to end the viewer. */
-            park_window(0, 0);
+            /* Closing the window really closes the remote desktop view
+             * (disconnect RDP + exit viewer, same as NSH's `quit`). The child
+             * session and the game keep running; use park/hide to keep the
+             * viewer alive behind NSH. */
+            request_quit();
             return 0;
         case WM_ACTIVATE:
             /* Clicking the standalone taskbar icon or Alt-Tabbing while parked

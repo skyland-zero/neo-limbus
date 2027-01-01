@@ -14,6 +14,7 @@ pub const sse = @import("protocol/sse.zig");
 pub const ui_ws = @import("protocol/ui_ws.zig");
 pub const vision = @import("vision/vision.zig");
 pub const templates = @import("vision/templates.zig");
+pub const gifts = @import("vision/gifts.zig");
 pub const device = @import("device/device.zig");
 pub const device_adb = @import("device/device_adb.zig");
 pub const adb_helper = @import("device/adb_helper.zig");
@@ -62,6 +63,7 @@ test {
     _ = sse;
     _ = vision;
     _ = templates;
+    _ = gifts;
     _ = device;
     _ = device_adb;
     _ = adb_helper;

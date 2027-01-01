@@ -168,6 +168,7 @@ pub const WinDevice = struct {
                     win32.wni_sleep_us(a.hold_us);
                     if (a.up_x != a.down_x or a.up_y != a.down_y) {
                         _ = win32.wni_mouse_move_raw(h, a.up_x, a.up_y, 1);
+                        win32.wni_sleep_us(10_000);
                     }
                     _ = win32.wni_mouse_up_raw(h, a.up_x, a.up_y);
                     hum.recordCursor(a.up_x, a.up_y);

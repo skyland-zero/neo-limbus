@@ -9,6 +9,7 @@ local cfg = cfg_mod.cfg
 local theme_list = cfg_mod.theme_list
 local back_init_menu_mod = require("shared.system.back_init_menu")
 local routes_data = require("shared.mirror.routes_data")
+local ocr_dict = require("shared.mirror.ocr_dict_data")
 
 local M = {}
 
@@ -45,8 +46,12 @@ local function list_index(list, value)
     error("value not found in list: " .. tostring(value), 0)
 end
 
-local function should_select_immediately(max_weight, min_preferred)
+local function should_select_immediately(max_weight, min_preferred, has_route_prefs, refresh_times)
     if max_weight >= min_preferred then return true end
+    -- When a route has explicit preferred packs, allow spending a refresh on neutral w=0 packs.
+    if has_route_prefs and max_weight == 0 and (tonumber(refresh_times) or 0) > 0 then
+        return false
+    end
     -- 全部都是 -5 及以下的高危慢包(如谋杀/伏行/魅惑)时，允许刷新换包避雷；
     -- 仅在最高权重处于 [-4, 0] 时直接选择，避免白等刷新反而刷出更差卡包。
     if max_weight <= -5 then return false end
@@ -201,6 +206,64 @@ local function is_ascii_key(s)
     return type(s) == "string" and string.match(s, "^[%w%s_%.'-]+$") ~= nil
 end
 
+local function match_weight_for_canonical(pack_list, canonical_name)
+    if type(pack_list) ~= "table" or type(canonical_name) ~= "string" or canonical_name == "" then
+        return nil, nil
+    end
+    if type(pack_list.entries) == "table" then
+        for i = 1, #pack_list.entries do
+            local entry = pack_list.entries[i]
+            local key = entry and entry[1]
+            if type(key) == "string" and key ~= "" and key ~= "未知" and string.find(canonical_name, key, 1, true) then
+                return key, entry[2]
+            end
+        end
+    end
+    local weights = type(pack_list.weights) == "table" and pack_list.weights or pack_list
+    for key, val in pairs(weights) do
+        if type(key) == "string" and key ~= "" and key ~= "未知" and string.find(canonical_name, key, 1, true) then
+            return key, val
+        end
+    end
+    return nil, nil
+end
+
+local function fuzzy_match_theme_pack(raw_items, pack_list_zh)
+    local dict = ocr_dict and ocr_dict.THEME_PACKS_ZH
+    if type(dict) ~= "table" or #dict == 0 then return nil end
+    local candidates = {}
+    if type(raw_items) == "table" then
+        local arr = raw_items.txts or raw_items
+        for i = 1, #arr do
+            if type(arr[i]) == "string" and arr[i] ~= "" then
+                candidates[#candidates + 1] = arr[i]
+            end
+        end
+        if #candidates > 1 then
+            candidates[#candidates + 1] = table.concat(candidates, "")
+        end
+    elseif type(raw_items) == "string" and raw_items ~= "" then
+        candidates[1] = raw_items
+    end
+    for i = 1, #candidates do
+        local seg = candidates[i]
+        local snapped, dist = util.fuzzy_best_match(seg, dict)
+        if snapped ~= nil then
+            local key, weight = match_weight_for_canonical(pack_list_zh, snapped)
+            if key ~= nil and weight ~= nil then
+                return {
+                    raw = seg,
+                    canonical = snapped,
+                    dist = dist,
+                    text = key,
+                    value = weight,
+                }
+            end
+        end
+    end
+    return nil
+end
+
 local HIGH_FLOOR_AVOID_PACKS_ZH = {
     ["电羊"] = -5,
     ["電羊"] = -5,
@@ -211,6 +274,18 @@ local HIGH_FLOOR_AVOID_PACKS_ZH = {
 local HIGH_FLOOR_AVOID_PACKS_EN = {
     ["electric sheep"] = -5,
     unthinking = -5,
+}
+
+local CHECKUP_AVOID_PACKS_ZH = {
+    ["定期体检"] = -5,
+    ["定期體檢"] = -5,
+    ["体检"] = -5,
+    ["體檢"] = -5,
+}
+
+local CHECKUP_AVOID_PACKS_EN = {
+    ["check-up"] = -5,
+    ["checkup"] = -5,
 }
 
 local function build_route_pack_overrides(route_id, floor, hard_mode)
@@ -236,6 +311,13 @@ local function build_route_pack_overrides(route_id, floor, hard_mode)
         for k, v in pairs(FAST_NORMAL_PACK_OVERRIDES_EN) do
             if ov_en[k] == nil or v < 0 then ov_en[k] = v end
         end
+    end
+    -- Low-starlight 15F pseudo-solo: avoid Regular Check-up reflect packs from F8 onward.
+    if route_id == "hos_ryoshu_solo_15f_low_starlight_route" and (tonumber(floor) or 0) >= 8 then
+        ov_zh = ov_zh or {}
+        ov_en = ov_en or {}
+        for k, v in pairs(CHECKUP_AVOID_PACKS_ZH) do ov_zh[k] = v end
+        for k, v in pairs(CHECKUP_AVOID_PACKS_EN) do ov_en[k] = v end
     end
     -- F10–F15 extreme/high-adversity: avoid zero-frame unclashable AoE wipe packs.
     if is_enabled(hard_mode) and (tonumber(floor) or 0) >= 10 then
@@ -355,17 +437,35 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                         pack_name[#pack_name + 1] = result.text
                         log.debug(string.format("[theme_pack:dbg] card crop=[%.0f,%.0f,%.0f,%.0f] match='%s' w=%s", crop[1], crop[2], crop[3], crop[4], tostring(result.text), tostring(result.value)))
                     else
-                        unknowns = unknowns + 1
-                        weight_list[#weight_list + 1] = unknown_weight
-                        pack_name[#pack_name + 1] = "unknown"
+                        local fuzzy_hit = nil
+                        local raw_items = nil
                         if type(Auto.get_text_from_screenshot) == "function" then
-                            local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
+                            local ok_r, res_r = pcall(Auto.get_text_from_screenshot, crop, { only_text = true })
                             if not ok_r then
-                                if util.is_cancel(raw_items) then error(raw_items, 0) end
-                            elseif type(raw_items) == "table" then
-                                log.info("[theme_pack] unknown raw='" .. string.sub(table.concat(raw_items.txts or raw_items, " "), 1, 80) .. "'")
+                                if util.is_cancel(res_r) then error(res_r, 0) end
+                            else
+                                raw_items = res_r
+                                if current_language ~= "en" then
+                                    fuzzy_hit = fuzzy_match_theme_pack(raw_items, theme_pack_list_zh)
+                                end
+                            end
+                        end
+                        if fuzzy_hit ~= nil then
+                            weight_list[#weight_list + 1] = fuzzy_hit.value
+                            pack_name[#pack_name + 1] = fuzzy_hit.text
+                            log.info(string.format(
+                                "[ocr_fuzzy] slot=theme_pack raw='%s' -> '%s' (d=%s) key='%s' w=%s",
+                                util.utf8_trunc(fuzzy_hit.raw, 48), fuzzy_hit.canonical,
+                                tostring(fuzzy_hit.dist), tostring(fuzzy_hit.text), tostring(fuzzy_hit.value)
+                            ))
+                        else
+                            unknowns = unknowns + 1
+                            weight_list[#weight_list + 1] = unknown_weight
+                            pack_name[#pack_name + 1] = "unknown"
+                            if type(raw_items) == "table" then
+                                log.info("[theme_pack] unknown raw='" .. util.utf8_trunc(table.concat(raw_items.txts or raw_items, " "), 80) .. "'")
                             elseif type(raw_items) == "string" and raw_items ~= "" then
-                                log.info("[theme_pack] unknown raw='" .. string.sub(raw_items, 1, 80) .. "'")
+                                log.info("[theme_pack] unknown raw='" .. util.utf8_trunc(raw_items, 80) .. "'")
                             end
                         end
                     end
@@ -390,15 +490,25 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
                 ))
                 -- @debug-end
                 local repeated_suboptimal = max_weight < min_preferred and same_sig_count >= 2
-                if should_select_immediately(max_weight, min_preferred) or repeated_suboptimal then
+                local has_route_prefs = ov_zh ~= nil and #routes_data.get_floor_packs(route_id, floor) > 0
+                if should_select_immediately(max_weight, min_preferred, has_route_prefs, refresh_times) or repeated_suboptimal then
                     local max_index = list_index(weight_list, max_weight)
                     local pack = all_theme_pack[max_index]
+                    local preview_name = tostring(pack_name[max_index])
+                    -- @debug-begin
+                    if (not repeated_suboptimal or (max_weight > 0 and max_weight < min_preferred))
+                        and max_weight < min_preferred
+                        and type(Auto.debug_capture) == "function"
+                    then
+                        Auto.debug_capture("misc", "pack_low_weight_f" .. tostring(floor), nil, { chosen = preview_name, max_weight = max_weight, reason = "pre_drag" }, floor)
+                    end
+                    -- @debug-end
                     log.debug("选择卡包: " .. format_point(pack))
                     if not drag_select_pack(pack) then
                         select_reason = "drag_fail"
                         back_init_menu_mod.back_init_menu()
                     else
-                        chosen_pack = tostring(pack_name[max_index])
+                        chosen_pack = preview_name
                         chosen_weight = max_weight
                         if repeated_suboptimal and (max_weight > 0 or max_weight <= -5) then
                             select_reason = "repeated_suboptimal"
@@ -429,14 +539,22 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
         end
         if finished then return DONE end
 
-        if refresh_times >= 0 and Auto.click_element("mirror/theme_pack/refresh_assets.png") then
+        if refresh_times > 0 and Auto.click_element("mirror/theme_pack/refresh_assets.png") then
             refresh_times = refresh_times - 1
             refreshes = refreshes + 1
             Auto.mouse_to_blank()
-            Auto.sleep(1)
+            Auto.sleep(1.2)
+            local c_deadline = Auto.now_s() + 3.0
+            while Auto.now_s() < c_deadline do
+                if Auto.take_screenshot() ~= nil and Auto.find_element("base/connecting_assets.png", { threshold = 0.80 }) then
+                    Auto.sleep(0.25)
+                else
+                    break
+                end
+            end
             return nil
         end
-        if refresh_times >= 0 and loop_count < 15 then
+        if refresh_times > 0 and loop_count < 15 then
             Auto.mouse_to_blank({ move_back = false })
         end
 
@@ -520,6 +638,7 @@ end
 M._drag_select_pack = drag_select_pack
 M._apply_pack_overrides = apply_pack_overrides
 M._build_route_pack_overrides = build_route_pack_overrides
+M._fuzzy_match_theme_pack = fuzzy_match_theme_pack
 M._should_select_immediately = should_select_immediately
 M.FAST_NORMAL_PACK_OVERRIDES_ZH = FAST_NORMAL_PACK_OVERRIDES_ZH
 M.FAST_NORMAL_PACK_OVERRIDES_EN = FAST_NORMAL_PACK_OVERRIDES_EN

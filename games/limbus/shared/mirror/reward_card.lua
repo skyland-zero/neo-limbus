@@ -37,10 +37,14 @@ local function get_reward_card(model)
     if model == nil then model = 0 end
     local card_t0 = Auto.wall_s()
     local retries = 0
+    local retry_debug_saved = false
     local loop_count = 40
     local claim_retry_at = 0.0
     local state = "select_reward"
     local last_card = ""
+    -- @debug-begin
+    local dbg_enter_saved = false
+    -- @debug-end
     Auto.set_model("clam")
     local reward_card = reward_card_model[model + 1] or reward_card_model[1]
 
@@ -49,7 +53,15 @@ local function get_reward_card(model)
         if Auto.take_screenshot() == nil then
             return nil
         end
-        Auto.mouse_to_blank()
+        -- @debug-begin
+        if not dbg_enter_saved and type(Auto.debug_capture) == "function" then
+            dbg_enter_saved = true
+            Auto.debug_capture("gift", "reward_card_enter", nil, { model = model }, nil)
+        end
+        -- @debug-end
+        if not (state == "wait_result" and Auto.now_s() < claim_retry_at) then
+            Auto.mouse_to_blank()
+        end
         if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
             return true
         end
@@ -77,6 +89,10 @@ local function get_reward_card(model)
         elseif state == "wait_result" then
             local confirm_position = Auto.find_element("mirror/get_reward_card/get_reward_card_confirm_assets.png", { threshold = 0.72, model = "clam" })
             if confirm_position and Auto.now_s() >= claim_retry_at then
+                if not retry_debug_saved and retries == 1 then
+                    retry_debug_saved = true
+                    save_reward_debug("reward_card_retry_2")
+                end
                 Auto.mouse_click({ confirm_position[1], confirm_position[2] })
                 claim_retry_at = Auto.now_s() + _CLAIM_RETRY_DELAY
                 retries = retries + 1

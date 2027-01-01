@@ -93,18 +93,35 @@ export function ClockWatermark(props: { class?: string }) {
           cx.arc(cx0, cy0, r * 0.84, 0, Math.PI * 2);
           cx.stroke();
 
-          cx.strokeStyle = "rgba(232, 226, 216, 0.18)";
+          cx.strokeStyle = "rgba(232, 226, 216, 0.20)";
           cx.lineWidth = 1.4;
           for (let i = 0; i < 12; i++) {
             const ang = (i * Math.PI) / 6;
-            const inner = i % 3 === 0 ? r * 0.78 : r * 0.88;
+            const inner = i % 3 === 0 ? r * 0.76 : r * 0.87;
             cx.beginPath();
             cx.moveTo(cx0 + Math.cos(ang) * inner, cy0 + Math.sin(ang) * inner);
             cx.lineTo(cx0 + Math.cos(ang) * r, cy0 + Math.sin(ang) * r);
             cx.stroke();
           }
 
-          cx.strokeStyle = "rgba(232, 226, 216, 0.10)";
+          // Fine minute ticks + inner gear ring for stronger Dante watch silhouette
+          cx.strokeStyle = "rgba(244, 214, 152, 0.14)";
+          cx.lineWidth = 0.8;
+          for (let i = 0; i < 36; i++) {
+            if (i % 3 === 0) continue;
+            const ang = (i * Math.PI) / 18;
+            cx.beginPath();
+            cx.moveTo(cx0 + Math.cos(ang) * (r * 0.93), cy0 + Math.sin(ang) * (r * 0.93));
+            cx.lineTo(cx0 + Math.cos(ang) * r, cy0 + Math.sin(ang) * r);
+            cx.stroke();
+          }
+          cx.strokeStyle = "rgba(207, 62, 55, 0.16)";
+          cx.lineWidth = 1;
+          cx.beginPath();
+          cx.arc(cx0, cy0, r * 0.52, 0, Math.PI * 2);
+          cx.stroke();
+
+          cx.strokeStyle = "rgba(232, 226, 216, 0.11)";
           cx.lineWidth = 1;
           cx.beginPath();
           cx.moveTo(cx0 - r * 1.12, cy0);
@@ -112,6 +129,35 @@ export function ClockWatermark(props: { class?: string }) {
           cx.moveTo(cx0, cy0 - r * 1.12);
           cx.lineTo(cx0, cy0 + r * 1.12);
           cx.stroke();
+        }}
+      />
+    </View>
+  );
+}
+
+export function ClockSecondHand(props: { class?: string }) {
+  return (
+    <View class={`overflow-hidden ${props.class ?? ""}`} style={{ pointerEvents: "none" }}>
+      <Canvas
+        style={{ width: "100%", height: "100%" }}
+        draw={(cx: CanvasRenderingContext2D, size) => {
+          const cx0 = size.width * 0.5;
+          const cy0 = size.height * 0.5;
+          const r = Math.min(size.width, size.height) * 0.44;
+          if (r < 20) return;
+
+          cx.strokeStyle = "rgba(218, 76, 68, 0.72)";
+          cx.lineWidth = 1.6;
+          cx.lineCap = "round";
+          cx.beginPath();
+          cx.moveTo(cx0, cy0 + r * 0.18);
+          cx.lineTo(cx0, cy0 - r * 0.80);
+          cx.stroke();
+
+          cx.fillStyle = "rgba(244, 214, 152, 0.82)";
+          cx.beginPath();
+          cx.arc(cx0, cy0, 3.2, 0, Math.PI * 2);
+          cx.fill();
         }}
       />
     </View>

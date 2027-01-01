@@ -68,6 +68,7 @@ function Shop:fuse_useless_gifts()
 
     log.debug("开始执行普通合成模块")
     local block = true
+    local any_fused = false
 
     local function loop_iteration()
         Auto.mouse_to_blank()
@@ -176,6 +177,11 @@ function Shop:fuse_useless_gifts()
                     )
                     if confirm_pos then
                         if fuse_IV then
+                            -- @debug-begin
+                            if type(Auto.debug_capture) == "function" then
+                                Auto.debug_capture("ocr", "ocr_need_fuse_res", nil, { slot = "fuse_normal_res", sys = tostring(self.system) }, self.current_floor)
+                            end
+                            -- @debug-end
                             if not Auto.find_language_text({ "残片", "罪孽" }, { "fragment", "corrosion", "resources" }) then
                                 if Auto.find_language_text(K.system_cn_zh[self.system], self.system) then
                                     self.fuse_IV = true
@@ -215,6 +221,7 @@ function Shop:fuse_useless_gifts()
         end
 
         if fuse then
+            any_fused = true
             Auto.click_element("mirror/shop/fuse_ego_gift_assets.png", { take_screenshot = true })
             return "continue"
         end
@@ -236,11 +243,12 @@ function Shop:fuse_useless_gifts()
         if action == "break" then
             break
         elseif action == "return" then
-            return
+            return any_fused
         end
     end
 
     if retry_mod.retry() == false then
         error(RestartGame, 0)
     end
+    return any_fused
 end

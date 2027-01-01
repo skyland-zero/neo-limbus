@@ -145,6 +145,12 @@ pub const Engine = struct {
     image_root: []u8,
     pack_path: []u8 = &.{},
     pack: ?template_pack.LoadedPack = null,
+    gifts_pack_path: []u8 = &.{},
+    gifts_pack: ?automation.gifts.LoadedPack = null,
+    gifts_pack_tried: bool = false,
+    portraits_pack_path: []u8 = &.{},
+    portraits_pack: ?automation.gifts.LoadedPack = null,
+    portraits_pack_tried: bool = false,
     ocr_dir: []u8,
     stb: *const stb_mod.Api,
     cv: ExtraCv,
@@ -173,6 +179,9 @@ pub const Engine = struct {
     offline_frame: bool = false,
     frame_seq: u64 = 0,
     last_wgc_seq: u64 = 0,
+    last_wgc_new_ms: i64 = 0,
+    last_stale_probe_ms: i64 = 0,
+    wgc_probe_buf: []u8 = &.{},
     frame_ms: i64 = 0,
 
     // PathManager state
@@ -295,10 +304,15 @@ pub const Engine = struct {
         self.bbox_cache.deinit();
         if (self.pack) |*p| p.deinit(self.allocator);
         if (self.pack_path.len > 0) self.allocator.free(self.pack_path);
+        if (self.gifts_pack) |*gp| gp.deinit(self.allocator);
+        if (self.gifts_pack_path.len > 0) self.allocator.free(self.gifts_pack_path);
+        if (self.portraits_pack) |*pp| pp.deinit(self.allocator);
+        if (self.portraits_pack_path.len > 0) self.allocator.free(self.portraits_pack_path);
         self.allocator.free(self.image_root);
         self.allocator.free(self.ocr_dir);
         if (self.bgra.len > 0) self.allocator.free(self.bgra);
         if (self.gray.len > 0) self.allocator.free(self.gray);
+        if (self.wgc_probe_buf.len > 0) self.allocator.free(self.wgc_probe_buf);
         if (self.quarter_gray.len > 0) self.allocator.free(self.quarter_gray);
         if (self.ocr_rgba_buf.len > 0) self.allocator.free(self.ocr_rgba_buf);
         if (self.ocr) |o| o.deinit();
@@ -1067,10 +1081,54 @@ pub const Engine = struct {
         var new_seq: u64 = 0;
         const known_seq: u64 = if (same_buf) self.last_wgc_seq else 0;
         // Capture directly as native BGRA8: eliminates whole-frame BGRA->RGBA swizzle.
+        const now_ms: i64 = @as(i64, @intCast(GetTickCount64()));
         const rc = win32.nlc_capture_window_client_bgra_ex(h, self.bgra.ptr, self.bgra.len, known_seq, &out_w, &out_h, null, &new_seq);
         if (rc == 2) {
+            // Periodically cross-check with PrintWindow(3) if WGC reports no change for >= 4s.
+            // Static screens keep WGC untouched; stalled WGC triggers shutdown + fresh PW frame.
+            const stale_ms = now_ms - self.last_wgc_new_ms;
+            if (self.has_frame and self.last_wgc_new_ms > 0 and stale_ms >= 4000 and (now_ms - self.last_stale_probe_ms) >= 4000) {
+                self.last_stale_probe_ms = now_ms;
+                if (self.wgc_probe_buf.len != need_bgra) {
+                    const pb = self.allocator.alloc(u8, need_bgra) catch null;
+                    if (pb) |pbuf| {
+                        if (self.wgc_probe_buf.len > 0) self.allocator.free(self.wgc_probe_buf);
+                        self.wgc_probe_buf = pbuf;
+                    }
+                }
+                if (self.wgc_probe_buf.len == need_bgra) {
+                    var pw_w: c_int = w;
+                    var pw_h: c_int = hh;
+                    if (win32.nlc_capture_window_client_bgra_pw(h, self.wgc_probe_buf.ptr, self.wgc_probe_buf.len, &pw_w, &pw_h) == 1 and pw_w == w and pw_h == hh) {
+                        var diff_px: usize = 0;
+                        const step_px: usize = @max(1, (wu * hu) / 1024);
+                        var pi: usize = 0;
+                        while (pi < wu * hu) : (pi += step_px) {
+                            const o = pi * 4;
+                            const db = @abs(@as(i32, self.bgra[o]) - @as(i32, self.wgc_probe_buf[o]));
+                            const dg = @abs(@as(i32, self.bgra[o + 1]) - @as(i32, self.wgc_probe_buf[o + 1]));
+                            const dr = @abs(@as(i32, self.bgra[o + 2]) - @as(i32, self.wgc_probe_buf[o + 2]));
+                            if (db + dg + dr > 24) diff_px += 1;
+                        }
+                        if (diff_px >= 12) {
+                            win32.nlc_wgc_shutdown();
+                            @memcpy(self.bgra, self.wgc_probe_buf);
+                            _ = self.cv.bgra_to_gray(self.bgra.ptr, w, hh, self.gray.ptr);
+                            self.w = w;
+                            self.h = hh;
+                            self.last_wgc_seq = 0;
+                            self.last_wgc_new_ms = now_ms;
+                            self.frame_seq += 1;
+                            self.invalidateFrameCaches();
+                            self.frame_ms = now_ms;
+                            win32.nlc_logf("[warn] wgc stale >=%lldms (diff_px=%zu), reset WGC & fell back to PrintWindow", @as(c_longlong, stale_ms), diff_px);
+                            return true;
+                        }
+                    }
+                }
+            }
             // WGC frame unchanged since last capture: skip copy, gray conversion, and keep intra-frame caches warm.
-            self.frame_ms = @as(i64, @intCast(GetTickCount64()));
+            self.frame_ms = now_ms;
             return true;
         }
         if (rc != 1) {
@@ -1101,9 +1159,10 @@ pub const Engine = struct {
         self.h = hh;
         self.has_frame = true;
         self.last_wgc_seq = new_seq;
+        self.last_wgc_new_ms = now_ms;
         self.frame_seq += 1;
         self.invalidateFrameCaches();
-        self.frame_ms = @as(i64, @intCast(GetTickCount64()));
+        self.frame_ms = now_ms;
         return true;
     }
 
@@ -3134,6 +3193,8 @@ pub const Engine = struct {
                 win32.wni_sleep_us(a.hold_us);
                 if (a.up_x != a.down_x or a.up_y != a.down_y) {
                     _ = win32.wni_mouse_move_raw(self.hwnd, a.up_x, a.up_y, 1);
+                    // Avoid same-tick coalescing between drift move and LEFTUP in Unity/RDP.
+                    win32.wni_sleep_us(10_000);
                 }
                 _ = win32.wni_mouse_up_raw(self.hwnd, a.up_x, a.up_y);
                 self.humanizer.recordCursor(a.up_x, a.up_y);
@@ -3401,28 +3462,31 @@ pub const Engine = struct {
         if (self.sim.active) return; // MuMu / SimulatorControl mouse_to_blank placeholder
         if (!self.ensureHwnd()) return;
         const mb = self.resolveMoveBack(move_back, false, false, false);
-        var x: i32 = 1;
-        var y: i32 = 1;
-        if (coord_opt) |c| {
-            x = c.x;
-            y = c.y;
+        if (coord_opt == null) {
+            // Keep the cursor near the last click in Windows/child sessions instead of
+            // yanking it back to the top-left corner; apply a tiny humanized jitter when enabled.
+            if (!self.humanizer.isEnabled()) return;
+            var cur_x: c_int = 0;
+            var cur_y: c_int = 0;
+            const anchor: Pos = if (win32.wni_get_cursor_client(self.hwnd, &cur_x, &cur_y) != 0)
+                .{ .x = cur_x, .y = cur_y }
+            else if (self.humanizer.lastCursor()) |lc|
+                .{ .x = lc.x, .y = lc.y }
+            else
+                return;
+            const pt = self.humanizer.pickLocalJitterPoint(anchor.x, anchor.y, self.clientW(), self.clientH(), self.clientScale1080());
+            self.mouseMove(pt.x, pt.y);
+            return;
         }
+        const c = coord_opt.?;
+        const x = c.x;
+        const y = c.y;
         switch (self.input_type) {
             .background => {
                 if (mb and win32.wni_cursor_in_window(self.hwnd) == 0) return;
-                if (coord_opt == null and self.humanizer.isEnabled()) {
-                    const pt = self.humanizer.pickBlankPoint(self.clientW(), self.clientH(), self.clientScale1080());
-                    x = pt.x;
-                    y = pt.y;
-                }
                 self.mouseMove(x, y);
             },
             .foreground => {
-                if (coord_opt == null and self.humanizer.isEnabled()) {
-                    const pt = self.humanizer.pickBlankPoint(self.clientW(), self.clientH(), self.clientScale1080());
-                    x = pt.x;
-                    y = pt.y;
-                }
                 const saved = if (mb) self.saveCursor() else null;
                 defer self.restoreCursor(saved);
                 self.mouseMove(x, y);
@@ -3845,6 +3909,59 @@ pub const Engine = struct {
             return .{ .reason = "no_frame", .width = self.w, .height = self.h };
         }
         return battle_roster.classifySlots(self.bgra, self.w, self.h, centers, center_y, max_count);
+    }
+
+    pub fn ensureGiftsPack(self: *Engine) ?*const automation.gifts.LoadedPack {
+        if (self.gifts_pack) |*gp| return gp;
+        if (self.gifts_pack_tried) return null;
+        self.gifts_pack_tried = true;
+        const pp = automation.gifts.resolvePackPath(self.allocator, self.image_root) catch return null;
+        const gp = automation.gifts.LoadedPack.openFile(self.allocator, self.io, pp) catch {
+            self.allocator.free(pp);
+            return null;
+        };
+        self.gifts_pack_path = pp;
+        self.gifts_pack = gp;
+        return &self.gifts_pack.?;
+    }
+
+    pub fn matchGift(
+        self: *Engine,
+        alloc: std.mem.Allocator,
+        opts: automation.gifts.MatchOptions,
+        out_hits: []automation.gifts.MatchHit,
+    ) usize {
+        if (!self.has_frame or self.bgra.len == 0 or self.w <= 0 or self.h <= 0) return 0;
+        const gp = self.ensureGiftsPack() orelse return 0;
+        return gp.matchRegion(alloc, self.bgra, self.w, self.h, true, opts, out_hits) catch 0;
+    }
+
+    pub fn ensurePortraitsPack(self: *Engine) ?*const automation.gifts.LoadedPack {
+        if (self.portraits_pack) |*pp| return pp;
+        if (self.portraits_pack_tried) return null;
+        self.portraits_pack_tried = true;
+        const pp = (if (std.fs.path.dirname(self.image_root)) |parent|
+            std.fs.path.join(self.allocator, &.{ parent, "limbus_portraits.bin" })
+        else
+            self.allocator.dupe(u8, "limbus_portraits.bin")) catch return null;
+        const loaded = automation.gifts.LoadedPack.openFile(self.allocator, self.io, pp) catch {
+            self.allocator.free(pp);
+            return null;
+        };
+        self.portraits_pack_path = pp;
+        self.portraits_pack = loaded;
+        return &self.portraits_pack.?;
+    }
+
+    pub fn matchPortrait(
+        self: *Engine,
+        alloc: std.mem.Allocator,
+        opts: automation.gifts.MatchOptions,
+        out_hits: []automation.gifts.MatchHit,
+    ) usize {
+        if (!self.has_frame or self.bgra.len == 0 or self.w <= 0 or self.h <= 0) return 0;
+        const pp = self.ensurePortraitsPack() orelse return 0;
+        return pp.matchRegion(alloc, self.bgra, self.w, self.h, true, opts, out_hits) catch 0;
     }
 
     pub fn saveFrameCrop(self: *Engine, path_utf8: []const u8, crop_opt: ?[4]i32) bool {

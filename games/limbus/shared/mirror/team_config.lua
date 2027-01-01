@@ -82,6 +82,10 @@ local function apply_team_opts(t, opts, fallback_num)
         if t.starlight_auto_tier == nil and m.starlightAutoTier ~= nil then
             t.starlight_auto_tier = to_bool(m.starlightAutoTier)
         end
+        if t.floor_count == nil and m.floorCount ~= nil then
+            local fc = tonumber(m.floorCount)
+            if fc ~= nil then t.floor_count = fc >= 10 and 15 or 5 end
+        end
         if type(m.discardSystems) == "table" then
             for k, v in pairs(m.discardSystems) do
                 if type(k) == "string" and to_bool(v) then
@@ -115,12 +119,15 @@ local function apply_team_opts(t, opts, fallback_num)
         "skill_replacement_select", "skill_replacement_mode",
         "second_system_select", "second_system_setting", "second_system_start_floor",
         "after_level_IV_select", "shopping_strategy_select", "reward_cards_select",
-        "normal_to_hard_floor",
+        "normal_to_hard_floor", "floor_count",
     }) do
         if opts[tik] ~= nil then
             local n = tonumber(opts[tik])
             if n ~= nil then t[tik] = math.floor(n) end
         end
+    end
+    if t.floor_count ~= nil then
+        t.floor_count = (tonumber(t.floor_count) or 5) >= 10 and 15 or 5
     end
     for _, tsk in ipairs({ "route_id", "skill_replacement_plan", "fallback_strategy_id", "trial_strategy", "achievement_mode" }) do
         if type(opts[tsk]) == "string" and opts[tsk] ~= "" then
@@ -178,8 +185,9 @@ local function log_team_cfg(auto_tbl, t, slot)
     local obs_s = type(t.observe_ego_gift_selected) == "table" and table.concat(t.observe_ego_gift_selected, ",") or ""
     local slot_prefix = slot ~= nil and ("slot=#" .. tostring(slot) .. " ") or ""
     auto_tbl.log("info", string.format(
-        "[mirror_cfg] %steam=#%s sys=%s strat=%s route=%s solo=%s(%s) defeat=%s dmg_p=%s shop_strat=%s skill_rep=%s/%s/%s code=%s order=[%s] ignore_shop=[%s] bonus=[%s] obs=%s[%s]",
+        "[mirror_cfg] %steam=#%s sys=%s strat=%s route=%s fc=%s solo=%s(%s) defeat=%s dmg_p=%s shop_strat=%s skill_rep=%s/%s/%s code=%s order=[%s] ignore_shop=[%s] bonus=[%s] obs=%s[%s]",
         slot_prefix, tostring(t.team_number), tostring(t.team_system), tostring(t.strategy_id), tostring(t.route_id or ""),
+        tostring(t.floor_count or 5),
         tostring(t.defense_for_solo), tostring(t.defense_for_solo_turns), tostring(t.defeat_limit),
         tostring(t.use_damage_p), tostring(t.shop_strategy),
         tostring(t.skill_replacement), tostring(t.skill_replacement_select), tostring(t.skill_replacement_mode),
@@ -281,9 +289,20 @@ function M.apply_mirror_opts(cfg_tbl, auto_tbl, opts)
     end
 
     -- Ensure teams_active_queue points to a valid configured team (defaults to #1 if empty).
-    if type(cfg_tbl.teams_active_queue) ~= "table" or #cfg_tbl.teams_active_queue == 0 then
-        local req_num = tonumber(opts.team_number)
-        local tn = (req_num and req_num >= 1) and math.floor(req_num) or 1
+    local req_num = tonumber(opts.team_number)
+    local req_tn = (req_num and req_num >= 1) and math.floor(req_num) or nil
+    if req_tn ~= nil then
+        if type(cfg_tbl.teams) ~= "table" then
+            cfg_tbl.teams = {}
+        end
+        local key = tostring(req_tn)
+        if type(cfg_tbl.teams[key]) ~= "table" then
+            local base = cfg_tbl.teams["1"] or select(2, next(cfg_tbl.teams)) or {}
+            cfg_tbl.teams[key] = util.deep_copy(base)
+        end
+    end
+    if req_tn ~= nil or type(cfg_tbl.teams_active_queue) ~= "table" or #cfg_tbl.teams_active_queue == 0 then
+        local tn = req_tn or 1
         local sel, ord = {}, {}
         for i = 1, tn do
             sel[i] = (i == tn)

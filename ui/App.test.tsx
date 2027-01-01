@@ -214,7 +214,7 @@ test("opens real built-in presets dialog and applies spiderweb exp preset", asyn
   await app.waitFor("经验采光（按属性）");
   await app.waitFor("纽本采光（按星期）");
   await app.press("id:preset-new-btn");
-  await app.waitFor("从内置预设新建（共 17 套）");
+  await app.waitFor("从内置预设新建（共 18 套）");
   await app.press("id:preset-card-spiderweb_exp_lux");
   await app.press("id:preset-apply-btn");
   await app.waitFor("新建编队 #04");
@@ -227,7 +227,7 @@ test("applies full 9-dimension preset, switches route/opening tabs, checks 15F i
   const app = await open("./App.tsx", WIDE);
   await app.press("id:dock-teams-btn");
   await app.press("id:preset-new-btn");
-  await app.waitFor("从内置预设新建（共 17 套）");
+  await app.waitFor("从内置预设新建（共 18 套）");
   await app.press("id:preset-card-hos_ryoshu_solo_hard");
   await app.press("id:preset-apply-btn");
   await app.waitFor("出战 12/12 · 首发 7 · 替补 5");
@@ -310,16 +310,16 @@ test("switches stats views (runs/days/teams), opens run detail dialog, and confi
   await app.press("取消");
 });
 
-test("validates all 17 presets, 15 routes, embedded team codes, strategies, and JSON codec", () => {
-  expect(TEAM_PRESETS.length).toBe(17);
-  expect(MIRROR_ROUTES.length).toBe(15);
+test("validates all 18 presets, 16 routes, embedded team codes, strategies, and JSON codec", () => {
+  expect(TEAM_PRESETS.length).toBe(18);
+  expect(MIRROR_ROUTES.length).toBe(16);
   expect(OBSERVE_GIFTS.length).toBe(12);
   expect(OBSERVE_GIFTS.find((g) => g.key === "spiderweb_entangled_in_red")?.verified).toBe(true);
   expect(BUILTIN_STRATEGIES.length).toBe(8);
 
   const mirrorCount = TEAM_PRESETS.filter((p) => p.purpose === "mirror").length;
   const dailyCount = TEAM_PRESETS.filter((p) => p.purpose === "luxcavation").length;
-  expect(mirrorCount).toBe(14);
+  expect(mirrorCount).toBe(15);
   expect(dailyCount).toBe(3);
 
   const routeIds = new Set(MIRROR_ROUTES.map((r) => r.routeId));
@@ -353,6 +353,12 @@ test("validates all 17 presets, 15 routes, embedded team codes, strategies, and 
   expect(hcDraft.mirror.routeId).toBe("haute_couture_charge_tremor_route");
   expect(hcDraft.mirror.skillReplacement).toBe(true);
   expect(hcDraft.mirror.skillReplacementSelect).toBe(2);
+  const low15Preset = TEAM_PRESETS.find((p) => p.id === "hos_ryoshu_solo_15f_low_starlight")!;
+  const low15Draft = applyPresetToDraft(low15Preset, 5);
+  expect(low15Draft.mirror.routeId).toBe("hos_ryoshu_solo_15f_low_starlight_route");
+  expect(low15Draft.mirror.floorCount).toBe(15);
+  expect(low15Draft.mirror.starlightLevels.every((v) => v === 0)).toBe(true);
+  expect(low15Draft.mirror.observeGifts).toEqual(["spiderweb_entangled_in_red"]);
   expect(hcDraft.mirror.secondSystemEnabled).toBe(true);
   expect(hcDraft.mirror.secondSystem).toBe("tremor");
   expect(burnDraft.mirror.observeGifts.length).toBeGreaterThan(0);
@@ -550,6 +556,14 @@ test("builds single-team and multi-team rotation mirror_dungeon start payloads",
     },
   };
 
+  const single15 = buildMirrorStartPayload({
+    rotationTeams: [{ ...solo, mirror: { ...solo.mirror, floorCount: 15 } }],
+    mirrorCount: 1,
+    hardMirror: false,
+    screenshotIntervalMs: 200,
+    mouseActionIntervalMs: 90,
+  });
+  expect(single15.floor_count).toBe(15);
   const single = buildMirrorStartPayload({
     rotationTeams: [solo],
     mirrorCount: 1,

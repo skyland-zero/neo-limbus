@@ -274,16 +274,16 @@ int wni_tap(void *hwnd_v, int x, int y, int times) {
         if (g_mouse_backend == WNI_BACKEND_POST_MESSAGE) {
             PostMessageW(hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
             post_mouse(hwnd, WM_MOUSEMOVE, x, y, 0);
-            Sleep(20);
+            Sleep(30);
             post_mouse(hwnd, WM_LBUTTONDOWN, x, y, MK_LBUTTON);
-            Sleep(50);
+            Sleep(120);
             post_mouse(hwnd, WM_LBUTTONUP, x, y, 0);
         } else {
             activate_window(hwnd);
             send_mouse_abs(hwnd, x, y, 0, 0);
             Sleep(40);
             send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTDOWN, 0);
-            Sleep(90);
+            Sleep(130);
             send_mouse_abs(hwnd, x, y, MOUSEEVENTF_LEFTUP, 0);
         }
         Sleep(60);

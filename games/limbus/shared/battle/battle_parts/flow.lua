@@ -266,7 +266,20 @@ local function fight(self, opts)
                     dead_position[1] + 100 * my_scale,
                     dead_position[2] + 30 * my_scale,
                 }
-                if Auto.find_language_text("阵亡", "dead", dead_bbox) ~= false then
+                local dead_hit = Auto.find_element("battle/dead.png", { threshold = 0.86, my_crop = dead_bbox }) ~= nil
+                if dead_hit then
+                    log.info("[ocr_tpl] hit=battle/dead.png slot=flow_dead")
+                else
+                    local ocr_dead = Auto.find_language_text("阵亡", "dead", dead_bbox)
+                    dead_hit = ocr_dead ~= false
+                    log.info("[ocr_tpl] fallback=flow_dead hit=" .. tostring(dead_hit))
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_fb_flow_dead", dead_bbox, { slot = "flow_dead", ocr_hit = dead_hit }, nil)
+                    end
+                    -- @debug-end
+                end
+                if dead_hit then
                     log.info(string.format("[battle] 检测到阵亡提示，执行放弃重开 turns=%d", turns_acted))
                     end_reason = "give_up"
                     while true do
@@ -347,7 +360,21 @@ local function fight(self, opts)
 
         if chance == 1 then
             if not infinite_battle then Auto.mouse_to_blank() end
-            if Auto.find_language_text("胜率", "rate") then
+            local rate_tpl = Auto.find_element("battle/win_rate_card.png", { threshold = 0.72 })
+                or Auto.find_element("battle/win_rate_assets.png", { threshold = 0.72 })
+            local rate_hit = rate_tpl ~= nil
+            if rate_hit then
+                log.info("[ocr_tpl] hit=win_rate slot=flow_rate")
+            else
+                rate_hit = Auto.find_language_text("胜率", "rate") and true or false
+                log.info("[ocr_tpl] fallback=flow_rate hit=" .. tostring(rate_hit))
+                -- @debug-begin
+                if rate_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_flow_rate", nil, { slot = "flow_rate", ocr_hit = rate_hit }, nil)
+                end
+                -- @debug-end
+            end
+            if rate_hit then
                 if perform_battle_operation() then
                     chance = self.INIT_CHANCE
                     waiting = self:_update_wait_time(waiting, false, total_count)
@@ -380,9 +407,33 @@ local function fight(self, opts)
             else
                 Auto.click_element("event/select_first_option_assets.png", { find_type = "image_with_multiple_targets" })
                 local finishes_bbox = Auto.get_bbox("event/continue_assets.png")
-                if Auto.find_text_element({
-                    "conti", "proc", "comme", "choices", "confirm", "行判", "始战", "继续",
-                }, finishes_bbox) then
+                local ev_fin_tpl = nil
+                for _, tpl in ipairs({
+                    "event/continue_assets.png",
+                    "event/proceed_assets.png",
+                    "event/commence_assets.png",
+                    "event/commence_battle_assets.png",
+                }) do
+                    if Auto.find_element(tpl, { my_crop = finishes_bbox, threshold = 0.78 }) then
+                        ev_fin_tpl = tpl
+                        break
+                    end
+                end
+                local ev_fin_hit = ev_fin_tpl ~= nil
+                if ev_fin_hit then
+                    log.info("[ocr_tpl] hit=" .. tostring(ev_fin_tpl) .. " slot=flow_event_finish")
+                else
+                    ev_fin_hit = Auto.find_text_element({
+                        "conti", "proc", "comme", "choices", "confirm", "行判", "始战", "继续",
+                    }, finishes_bbox) and true or false
+                    log.info("[ocr_tpl] fallback=flow_event_finish hit=" .. tostring(ev_fin_hit))
+                    -- @debug-begin
+                    if ev_fin_hit and type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_fb_flow_ev_fin", finishes_bbox, { slot = "flow_event_finish", ocr_hit = ev_fin_hit }, nil)
+                    end
+                    -- @debug-end
+                end
+                if ev_fin_hit then
                     Auto.mouse_click({
                         math.floor((finishes_bbox[1] + finishes_bbox[3]) / 2),
                         math.floor((finishes_bbox[2] + finishes_bbox[4]) / 2),

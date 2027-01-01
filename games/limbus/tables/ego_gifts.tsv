@@ -1,0 +1,491 @@
+id	keyword	tier	affinity	enhanceable	name_zh	name_en	src_path	image
+9001	Burn	2	wrath	1	地狱蝶之梦	Hellterfly’s Dream	Hellterfly’s Dream	gifts/9001.webp
+9002	Keywordless	1	wrath	0	倒错症	Perversion	Perversion	gifts/9002.webp
+9003	Burn	1	wrath	1	尘归尘	Ashes to Ashes	Ashes to Ashes	gifts/9003.webp
+9004	Keywordless	1	wrath	0	采血包	Phlebotomy Pack	Phlebotomy Pack	gifts/9004.webp
+9005	Bleed	2	wrath	1	拟伤虫	Wound Clerid	Wound Clerid	gifts/9005.webp
+9006	Keywordless	2	lust	0	咖啡与纸鹤	Coffee and Cranes	Coffee and Cranes	gifts/9006.webp
+9007	Keywordless	2	lust	0	朱红蛾群	Eclipse of Scarlet Moths	Eclipse of Scarlet Moths	gifts/9007.webp
+9008	Bleed	1	lust	0	染血铁钉	Grimy Iron Stake	Grimy Iron Stake	gifts/9008.webp
+9009	Burn	2	lust	1	炽热的羽毛	Fiery Down	Fiery Down	gifts/9009.webp
+9010	Keywordless	1	lust	1	鲜血装饰	Bloody Gadget	9010	gifts/9010.webp
+9011	Keywordless	3	sloth	0	狐雨	Sunshower	Sunshower	gifts/9011.webp
+9012	Blunt	2	sloth	0	此刻的神色	Today’s Expression	Today’s Expression	gifts/9012.webp
+9013	Rupture	1	sloth	1	成捆的符咒	Talisman Bundle	Talisman Bundle	gifts/9013.webp
+9014	Keywordless	3	sloth	0	锈蚀的纪念币	Rusty Commemorative Coin	Rusty Commemorative Coin	gifts/9014.webp
+9015	Tremor	2	sloth	1	膏血	Blood, Sweat, and Tears	Blood, Sweat, and Tears	gifts/9015.webp
+9016	Tremor	1	gluttony	1	绿光果实	Green Spirit	Green Spirit	gifts/9016.webp
+9017	Keywordless	1	gluttony	0	石版字符	Lithograph	Lithograph	gifts/9017.webp
+9018	Rupture	1	gluttony	1	玫瑰王冠	Crown of Roses	Crown of Roses	gifts/9018.webp
+9019	Pierce	1	gluttony	0	黏性淤浆	Sticky Muck	Sticky Resin	gifts/9019.webp
+9020	Bleed	2	gluttony	1	白棉花	White Gossypium	White Gossypium	gifts/9020.webp
+9021	Keywordless	1	gloom	0	蓝色芝宝牌打火机	Blue Zippo Lighter	Blue Zippo Lighter	gifts/9021.webp
+9022	Keywordless	3	gloom	0	幻痛	Phantom Pain	Phantom Pain	gifts/9022.webp
+9023	Rupture	3	gloom	1	雷击木	Thunderbranch	Thunderbranch	gifts/9023.webp
+9024	Tremor	3	gloom	0	融化的眼球	Melted Eyeball	Melty Eyeball	gifts/9024.webp
+9025	Keywordless	2	gloom	0	灰色大衣	Grey Coat	Grey Coat	gifts/9025.webp
+9026	Keywordless	2	pride	0	刺青：大器晚成	Late-bloomer’s Tattoo	Late-bloomer’s Tattoo	gifts/9026.webp
+9027	Blunt	2	pride	1	谷底之星	Lowest Star	Lowest Star	gifts/9027.webp
+9028	Keywordless	1	pride	0	偏见	Prejudice	Prejudice	gifts/9028.webp
+9029	Bleed	2	pride	0	又小又可能很坏的玩偶	Little and To-be-Naughty Plushie	Little and To-be-Naughty Plushie	gifts/9029.webp
+9030	Pierce	2	pride	0	头骨收藏	Gathering Skulls	Gathering Skulls	gifts/9030.webp
+9031	Tremor	1	envy	1	辉光变动仪	Nixie Divergence	Nixie Divergence	gifts/9031.webp
+9032	Slash	2	envy	0	梦中的电子羊	Dreaming Electric Sheep	Dreaming Electric Sheep	gifts/9032.webp
+9033	Rupture	3	envy	0	标准负载电池	Standard-duty Battery	Standard-duty Battery	gifts/9033.webp
+9034	Burn	2	envy	0	单点打击逻辑电路	Pinpoint Logic Circuit	9034	gifts/9034.webp
+9035	Keywordless	1	envy	1	巫毒娃娃	Voodoo Doll	Voodoo Doll	gifts/9035.webp
+9036	Keywordless	2	wrath	1	卡蜜拉	Carmilla	Carmilla	gifts/9036.webp
+9037	Keywordless	2	lust	0	瓶中婴孩	Child within a Flask	Child within a Flask	gifts/9037.webp
+9038	Keywordless	3	envy	0	异想狩猎	Illusory Hunt	Illusory Hunt	gifts/9038.webp
+9039	Keywordless	2	gluttony	0	归途	Homeward	Homeward	gifts/9039.webp
+9040	Keywordless	1	pride	0	明日的运势	Tomorrow’s Fortune	Tomorrow’s Fortune	gifts/9040.webp
+9041	Sinking	2	wrath	1	赤色指令	Red Order	Red Order	gifts/9041.webp
+9042	Bleed	3	wrath	1	烟霾与铁丝网	Smokes and Wires	Smokes and Wires	gifts/9042.webp
+9043	Charge	2	wrath	1	员工证	Employee Card	Employee Card	gifts/9043.webp
+9044	Tremor	2	wrath	1	震荡手环	Oscillating Bracelet	Oscillating Bracelet	gifts/9044.webp
+9045	Burn	4	wrath	1	炎鳞	Glimpse of Flames	Glimpse of Flames	gifts/9045.webp
+9046	Poise	2	lust	0	烟斗	Cigarette Holder	Cigarette Holder	gifts/9046.webp
+9047	Rupture	2	lust	1	荆棘套索	Barbed Lasso	Barbed Snare	gifts/9047.webp
+9048	Bleed	3	lust	1	锈蚀的美工刀	Rusted Cutting Knife	Rusted Cutting Knife	gifts/9048.webp
+9049	Sinking	1	lust	1	荆棘之路	Thorny Path	Thorny Path	gifts/9049.webp
+9050	Bleed	4	lust	1	红染棉花	Red-stained Gossypium	Red-stained Gossypium	gifts/9050.webp
+9051	Poise	2	sloth	1	石冢	Stone Tomb	Stone Tomb	gifts/9051.webp
+9052	Charge	2	sloth	1	便携式电源插座	Portable Battery Socket	Portable Battery Socket	gifts/9052.webp
+9053	Burn	3	sloth	1	土归土	Dust to Dust	Dust to Dust	gifts/9053.webp
+9054	Sinking	2	sloth	0	融化的时钟发条	Melted Spring	Melted Spring	gifts/9054.webp
+9055	Tremor	4	sloth	1	暴雨	Downpour	Downpour	gifts/9055.webp
+9056	Poise	3	gluttony	0	四叶草	Four-leaf Clover	Four-leaf Clover	gifts/9056.webp
+9057	Charge	2	gluttony	0	夜视镜	Nightvision Goggles	Nightvision Goggles	gifts/9057.webp
+9058	Keywordless	3	gluttony	0	星象盘碎片	Disk Fragment	Disk Fragment	gifts/9058.webp
+9059	Sinking	3	gluttony	0	仲冬夜之噩梦	Midwinter Nightmare	Midwinter Nightmare	gifts/9059.webp
+9060	Rupture	4	gluttony	1	快感	Thrill	Thrill	gifts/9060.webp
+9061	Sinking	2	gloom	0	遗骸碎片	Skeletal Crumbs	Skeletal Crumbs	gifts/9061.webp
+9062	Charge	1	gloom	1	简历	Curriculum Vitae	Curriculum Vitae	gifts/9062.webp
+9063	Poise	1	gloom	1	追忆吊坠	Pendant of Nostalgia	Pendant of Nostalgia	gifts/9063.webp
+9064	Rupture	1	gloom	0	损坏的左轮手枪	Broken Revolver	Broken Revolver	gifts/9064.webp
+9065	Sinking	4	pride	1	美感	Artistic Sense	Artistic Sense	gifts/9065.webp
+9066	Poise	2	pride	1	雾化吸入器	Nebulizer	Nebulizer	gifts/9066.webp
+9067	Keywordless	3	pride	0	特别合约	Special Contract	Special Contract	gifts/9067.webp
+9068	Keywordless	3	pride	0	盛情款待	Grand Welcome	Grand Welcome	gifts/9068.webp
+9069	Charge	1	pride	1	护腕	Wrist Guards	Wrist Guards	gifts/9069.webp
+9070	Poise	4	envy	1	明镜止水	Clear Mirror, Calm Water	Clear Mirror, Calm Water	gifts/9070.webp
+9071	Burn	3	envy	0	烧焦的圆盘	Charred Disk	Charred Disk	gifts/9071.webp
+9072	Charge	3	envy	1	避雷针	Lightning Rod	Lightning Rod	gifts/9072.webp
+9073	Poise	3	envy	1	内啡肽试剂组	Endorphin Kit	Endorphin Kit	gifts/9073.webp
+9074	Sinking	1	envy	1	无头肖像	Headless Portrait	Headless Portrait	gifts/9074.webp
+9075	Charge	4	envy	1	充能式手套	Charge-type Gloves	Charge-type Gloves	gifts/9075.webp
+9076	Keywordless	3	wrath	0	便携式急救包	First-aid Kit	First-aid Kit	gifts/9076.webp
+9077	Keywordless	2	gloom	0	止痛药	Painkiller	Painkiller	gifts/9077.webp
+9078	Keywordless	2	lust	0	贪婪之锤	Voracious Hammer	Voracious Hammer	gifts/9078.webp
+9079	Keywordless	2	sloth	0	金瓮	Golden Urn	Golden Urn	gifts/9079.webp
+9080	Keywordless	2	gluttony	0	生存的里程标	Milepost of Survival	Milepost of Survival	gifts/9080.webp
+9081	Keywordless	4	pride	0	信念	Faith	Faith	gifts/9081.webp
+9082	Keywordless	4	envy	1	缘分残片	Piece of Relationship	Piece of Relationship	gifts/9082.webp
+9083	Keywordless	5	envy	0	月之记忆	Lunar Memory	Lunar Memory	gifts/9083.webp
+9084	Keywordless	4	gluttony	0	古代雕像	Ancient Effigy	Ancient Effigy	gifts/9084.webp
+9085	Keywordless	4	gloom	0	保密协议	Non-disclosure Agreement	Non-disclosure Agreement	gifts/9085.webp
+9086	Tremor	2	gloom	1	残响	Reverberation	Reverberation	gifts/9086.webp
+9087	Burn	1	sloth	1	炽热的智慧	Burning Intellect	Burning Intellect	gifts/9087.webp
+9088	Burn	4	pride	0	镇魂	Soothe the Dead	Soothe the Dead	gifts/9088.webp
+9089	Bleed	1	envy	1	锈蚀的笼头	Rusted Muzzle	Rusted Muzzle	gifts/9089.webp
+9090	Bleed	4	sloth	0	血雾	Bloody Mist	Bloody Mist	gifts/9090.webp
+9091	Tremor	3	envy	1	真理之钟	Bell of Truth	Bell of Truth	gifts/9091.webp
+9092	Tremor	4	lust	0	震颤耦合	Coupled Oscillation	Coupled Oscillation	gifts/9092.webp
+9093	Rupture	2	pride	1	荧光灯	Fluorescent Lamp	Fluorescent Lamp	gifts/9093.webp
+9094	Rupture	4	wrath	0	恍惚镜	Enrapturing Trance	Enrapturing Trance	gifts/9094.webp
+9095	Sinking	3	pride	1	破碎罗盘	Broken Compass	Broken Compass	gifts/9095.webp
+9096	Sinking	4	gluttony	0	黑色乐谱	Black Sheet Music	Black Sheet Music	gifts/9096.webp
+9097	Poise	1	wrath	1	马蹄铁饰物	Ornamental Horseshoe	Ornamental Horseshoe	gifts/9097.webp
+9098	Poise	4	gloom	0	福袋	Lucky Pouch	Lucky Pouch	gifts/9098.webp
+9099	Charge	3	sloth	1	物理屏蔽力场	Material Interference Force Field	Material Interference Force Field	gifts/9099.webp
+9100	Charge	4	lust	0	第一类永动机	T-1 Perpetual Motion Machine	T-1 Perpetual Motion Machine	gifts/9100.webp
+9101	Burn	1	lust	1	熔化的石蜡	Melted Paraffin	Melted Paraffin	gifts/9101.webp
+9102	Burn	1	gloom	1	偏振光	Polarization	Polarization	gifts/9102.webp
+9103	Burn	2	gluttony	1	郁火	Pain of Stifled Rage	Pain of Stifled Rage	gifts/9103.webp
+9104	Burn	3	pride	0	火光花	Ardent Flower	Ardent Flower	gifts/9104.webp
+9105	Burn	4	lust	0	业火残片	Fragment of Hellfire	Fragment of Hellfire	gifts/9105.webp
+9106	Bleed	1	sloth	1	被扣留的颂歌	Arrested Hymn	Arrested Hymn	gifts/9106.webp
+9107	Bleed	1	gloom	1	纠缠捆束	Tangled Bundle	Tangled Bundle	gifts/9107.webp
+9108	Bleed	2	envy	1	敬畏	Awe	Awe	gifts/9108.webp
+9109	Bleed	3	envy	0	安息之地	Respite	Respite	gifts/9109.webp
+9110	Bleed	4	pride	0	魅惑残片	Fragment of Allurement	Fragment of Allurement	gifts/9110.webp
+9111	Tremor	3	pride	1	生物剧毒药瓶	Bio-venom Vial	Bio-venom Vial	gifts/9111.webp
+9112	Tremor	1	pride	1	剧毒外皮	Venomous Skin	9112	gifts/9112.webp
+9113	Tremor	2	sloth	1	酸味的酒香	Sour Liquor Aroma	Sour Liquor Aroma	gifts/9113.webp
+9114	Tremor	2	pride	0	镜反射触觉联觉	Mirror Tactile Synaesthesia	Mirror Tactile Synaesthesia	gifts/9114.webp
+9115	Tremor	3	pride	0	齿轮发条	Clockwork Spring	Clockwork Spring	gifts/9115.webp
+9116	Tremor	4	gluttony	0	惰性残片	Fragment of Inertia	Fragment of Inertia	gifts/9116.webp
+9117	Rupture	2	pride	1	有烟火药	Smoking Gunpowder	Smoking Gunpowder	gifts/9117.webp
+9118	Rupture	1	envy	0	骨桩	Bone Stake	Bone Stake	gifts/9118.webp
+9119	Rupture	2	sloth	1	破损的雨伞	Ragged Umbrella	Ragged Umbrella	gifts/9119.webp
+9120	Rupture	3	gluttony	0	寻死者	Deathseeker	Deathseeker	gifts/9120.webp
+9121	Rupture	4	sloth	0	欲望残片	Fragment of Desire	Fragment of Desire	gifts/9121.webp
+9122	Sinking	1	gluttony	1	古木陷阱	Eldtree Snare	Eldtree Snare	gifts/9122.webp
+9123	Sinking	1	gloom	1	破布	Rags	Rags	gifts/9123.webp
+9124	Sinking	2	lust	1	庄严	Grandeur	9124	gifts/9124.webp
+9125	Sinking	3	envy	0	彼方之星	Distant Star	Distant Star	gifts/9125.webp
+9126	Sinking	4	sloth	0	蚕食残片	Fragment of Decay	Fragment of Decay	gifts/9126.webp
+9127	Poise	1	lust	1	魔鬼所享	Devil's Share	Devil_s Share	gifts/9127.webp
+9128	Poise	1	envy	1	绿色鞘翅	Emerald Elytra	Emerald Elytra	gifts/9128.webp
+9129	Poise	2	wrath	1	陈旧的木雕人偶	Old Wooden Doll	Old Wooden Doll	gifts/9129.webp
+9130	Poise	3	pride	0	留恋	Finifugality	Finifugality	gifts/9130.webp
+9131	Poise	4	lust	0	骄慢残片	Fragment of Conceit	Fragment of Conceit	gifts/9131.webp
+9132	Charge	1	wrath	1	不间断电源装置	UPS System	9132	gifts/9132.webp
+9133	Charge	1	gluttony	1	解除限制的除颤仪	Uncapped Defibrilator	Uncapped Defibrilator	gifts/9133.webp
+9134	Charge	2	envy	1	巡逻用手电筒	Patrolling Flashlight	Patrolling Flashlight	gifts/9134.webp
+9135	Charge	3	wrath	0	仿造发电机	Imitative Generator	Imitative Generator	gifts/9135.webp
+9136	Charge	4	gloom	0	摩擦残片	Fragment of Friction	Fragment of Friction	gifts/9136.webp
+9137	Slash	1	wrath	1	手术用刀	Scalpel	Scalpel	gifts/9137.webp
+9138	Slash	1	sloth	1	虚饰的和平	Deceptive Accord	Deceptive Accord	gifts/9138.webp
+9139	Slash	2	gluttony	1	裁缝用剪刀	Tailor's Scissors	Tailor_s Scissors	gifts/9139.webp
+9140	Slash	2	gloom	1	决意	Resolution	Resolution	gifts/9140.webp
+9141	Slash	3	lust	1	宣判之刻	Moment of Sentencing	Moment of Sentencing	gifts/9141.webp
+9142	Slash	4	pride	0	切开的记忆	Sundered Memory	Sundered Memory	gifts/9142.webp
+9143	Pierce	1	sloth	1	木工用长钉	Carpenter's Nail	Carpenter_s Nail	gifts/9143.webp
+9144	Pierce	2	envy	1	曾经的祝福	Once, A Blessing	Once, A Blessing	gifts/9144.webp
+9145	Pierce	2	gloom	1	撕裂的弹带	Torn Bandolier	Torn Bandolier	gifts/9145.webp
+9146	Pierce	3	lust	1	磨尖的树枝	Keenbranch	Keenbranch	gifts/9146.webp
+9147	Pierce	4	wrath	0	洞穿的记忆	Punctured Memory	Punctured Memory	gifts/9147.webp
+9148	Blunt	1	lust	1	作祟	Burial Curse	Burial Curse	gifts/9148.webp
+9149	Blunt	2	gloom	1	加压绷带	Compression Bandage	Compression Bandage	gifts/9149.webp
+9150	Blunt	2	gluttony	1	时间的枷锁	Temporal Bridle	Temporal Bridle	gifts/9150.webp
+9151	Blunt	3	wrath	1	紧握的雕像	Clasped Sculpture	Clasped Sculpture	gifts/9151.webp
+9152	Blunt	4	envy	0	粉碎的记忆	Crushed Memory	Crushed Memory	gifts/9152.webp
+9153	Keywordless	2	gluttony	0	神谕	Oracle	Oracle	gifts/9153.webp
+9154	Keywordless	3	wrath	0	强压的重担	Imposed Weight	Imposed Weight	gifts/9154.webp
+9155	Burn	2	lust	0	万年炖锅	Decamillennial Stewpot	Decamillennial Stewpot	gifts/9155.webp
+9156	Burn	2	wrath	0	万年炉火	Decamillennial Hearthflame	Decamillennial Hearthflame	gifts/9156.webp
+9157	Burn	3	lust	0	烹饪秘诀书	Secret Cookbook	Secret Cookbook	gifts/9157.webp
+9158	Burn	4	wrath	0	盗来的火焰	Purloined Flame	Purloined Flame	gifts/9158.webp
+9159	Bleed	2	wrath	0	蜜拉卡	Millarca	Millarca	gifts/9159.webp
+9160	Bleed	3	gloom	0	撕裂的血囊	Ruptured Blood Sac	9160	gifts/9160.webp
+9161	Bleed	3	lust	0	虔诚	Devotion	Devotion	gifts/9161.webp
+9162	Bleed	4	lust	0	失血性休克	Hemorrhagic Shock	Hemorrhagic Shock	gifts/9162.webp
+9163	Tremor	1	gloom	0	宝石振子	Gemstone Oscillator	Gemstone Oscillator	gifts/9163.webp
+9164	Tremor	2	pride	0	摇晃的酒桶	Wobbling Keg	Wobbling Keg	gifts/9164.webp
+9165	Tremor	2	envy	0	啮合的齿轮	Interlocked Cogs	Interlocked Cogs	gifts/9165.webp
+9166	Tremor	3	sloth	0	震源	Epicenter	Epicenter	gifts/9166.webp
+9167	Tremor	4	sloth	0	无振八方钟	Omnivibro-octovecti-bell	Omnivibro-octovecti-bell	gifts/9167.webp
+9168	Rupture	2	gluttony	0	终末的碎片	Shard of Apocalypse	9168	gifts/9168.webp
+9169	Rupture	2	wrath	0	荆棘捕绳	Thorny Rope Cuffs	Thorny Rope Cuffs	gifts/9169.webp
+9170	Rupture	3	sloth	0	奇怪的石像	Eerie Effigy	Eerie Effigy	gifts/9170.webp
+9171	Rupture	4	sloth	0	破灭	Ruin	Ruin	gifts/9171.webp
+9172	Sinking	1	gloom	0	如歌	Cantabile	Cantabile	gifts/9172.webp
+9173	Sinking	2	wrath	0	褪色的外套	Faded Overcoat	Faded Overcoat	gifts/9173.webp
+9174	Sinking	2	gloom	0	缠结的骨片	Tangled Bones	Tangled Bones	gifts/9174.webp
+9175	Sinking	3	envy	0	浪景球	Surging Globe	Surging Globe	gifts/9175.webp
+9176	Sinking	4	envy	0	袭来的浪潮	Impending Wave	Impending Wave	gifts/9176.webp
+9177	Poise	2	gloom	0	某日的记忆	Recollection of a Certain Day	Recollection of a Certain Day	gifts/9177.webp
+9178	Poise	2	pride	0	天使所私	Angel's Cut	Angel_s Cut	gifts/9178.webp
+9179	Poise	3	gloom	0	追忆	Reminiscence	Reminiscence	gifts/9179.webp
+9180	Poise	4	pride	0	桶装烈酒	Cask Spirits	Cask Spirits	gifts/9180.webp
+9181	Charge	2	pride	0	微型电线杆	Miniature Telepole	9181	gifts/9181.webp
+9182	Charge	2	sloth	0	1B型八角螺栓	T-1B Octagonal Bolt	9182	gifts/9182.webp
+9183	Charge	3	lust	0	绝缘子	Insulator	Insulator	gifts/9183.webp
+9184	Charge	4	lust	0	第五类永动机	T-5 Perpetual Motion Machine	T-5 Perpetual Motion Machine	gifts/9184.webp
+9185	Keywordless	2	wrath	0	返利礼券	Rebate Token	Rebate Token	gifts/9185.webp
+9186	Keywordless	2	lust	0	新品小册	New Release Pamphlet	New Release Pamphlet	gifts/9186.webp
+9187	Keywordless	2	sloth	0	特别目录	Special Catalogue	Special Catalogue	gifts/9187.webp
+9188	Keywordless	3	gluttony	0	预约优惠券	Pre-order Discount	Pre-order Discount	gifts/9188.webp
+9189	Keywordless	3	gloom	0	翻新的商品	Renewed Merch	Renewed Merch	gifts/9189.webp
+9190	Keywordless	3	pride	0	试用计划指南	Trial Plan Guide	Trial Plan Guide	gifts/9190.webp
+9191	Keywordless	3	envy	0	贵宾卡	Prestige Card	Prestige Card	gifts/9191.webp
+9192	Bleed	1	gloom	1	重叠的创可贴	Layered Bandages	Layered Bandages	gifts/9192.webp
+9193	Slash	1	envy	0	磨损的砥石	Overused Whetstone	Overused Whetstone	gifts/9193.webp
+9194	Slash	2	gluttony	1	拐杖短剑	Short Cane Sword	Short Cane Sword	gifts/9194.webp
+9195	Slash	3	gluttony	1	云纹鹤颈瓶	Cloudpattern Gourd Bottle	Cloudpattern Gourd Bottle	gifts/9195.webp
+9196	Slash	4	gloom	0	破碎的巨剑	Broken Greatsword	Broken Greatsword	gifts/9196.webp
+9197	Pierce	1	sloth	0	高弹性钢鞋	High-tensility Shoes	High-tensility Shoes	gifts/9197.webp
+9198	Pierce	2	pride	1	见证的羽饰	Plume of Proof	Plume of Proof	gifts/9198.webp
+9199	Pierce	3	gluttony	1	磨破的衣袖	Torn Hems	Torn Hems	gifts/9199.webp
+9200	Pierce	4	lust	0	决斗教材第三卷	Dueling Manual Book 3	Dueling Manual Book 3	gifts/9200.webp
+9201	Blunt	1	wrath	0	次元分类回收箱	Dimensional Recycle Bin	Dimensional Recycle Bin	gifts/9201.webp
+9202	Blunt	2	gloom	1	口袋助记卡	Pocket Flashcards	Pocket Flashcards	gifts/9202.webp
+9203	Blunt	3	sloth	0	次元知觉变体	Dimensional Perception Modifier	Dimensional Perception Modifier	gifts/9203.webp
+9204	Blunt	4	envy	0	复仇账簿	The Book of Vengeance	The Book of Vengeance	gifts/9204.webp
+9205	Bleed	2	lust	0	全血烧瓶	WB Flask	WB Flask	gifts/9205.webp
+9206	Bleed	3	lust	0	血香降临	Sanguine Fragrance Descends	Sanguine Fragrance Descends	gifts/9206.webp
+9207	Keywordless	4	gluttony	0	概率与选择	Chance & Choice	9207	gifts/9207.webp
+9208	Keywordless	4	lust	0	纠缠的缘分	Entangled Fate	9208	gifts/9208.webp
+9209	Keywordless	4	pride	0	献给热爱都市的你	For You Who Love the City	9209	gifts/9209.webp
+9210	Blunt	1	envy	1	松肉锤	Meat Tenderizer	9210	gifts/9210.webp
+9211	Sinking	4	gloom	0	乌云	Raincloud	9211	gifts/9211.webp
+9212	Poise	4	pride	0	万恶之终结	The End of all Evil	9212	gifts/9212.webp
+9213	Bleed	4	lust	0	微型摩天轮	Miniature Ferris Wheel	9213	gifts/9213.webp
+9214	Tremor	3	lust	0	灼热之锤	Searing Hammer	9214	gifts/9214.webp
+9215	Burn	3	wrath	0	红领带	Red Necktie	9215	gifts/9215.webp
+9216	Burn	4	wrath	0	制式服装-六协会	Uniform - Liu Assoc.	9216	gifts/9216.webp
+9217	Sinking	3	pride	0	某人的终端	Someone's Device	9217	gifts/9217.webp
+9218	Poise	3	gloom	0	指令的庇护	Providence of the Prescript	9218	gifts/9218.webp
+9219	Keywordless	3	gloom	1	万能工具	Omni-tool	9219	gifts/9219.webp
+9220	Blunt	3	envy	0	被盗的收尾人杂志	Stolen Fixer Magazine	9220	gifts/9220.webp
+9221	Bleed	3	lust	0	热丝武器	Thermal Weapon	9221	gifts/9221.webp
+9222	Bleed	2	lust	0	空白画布	Pure-white Canvas	9222	gifts/9222.webp
+9223	Bleed	2	lust	0	凡作	Average Artwork	9223	gifts/9223.webp
+9224	Bleed	4	lust	0	杰作	Exquisite Artwork	9224	gifts/9224.webp
+9225	Keywordless	1	pride	1	蜘蛛网	The Spider's Thread	9225	gifts/9225.webp
+9226	Poise	2	gloom	0	某人的青刀	Someone's Azure Blade	9226	gifts/9226.webp
+9227	Keywordless	1	pride	0	寄宿鬼气的环刀	Baleful Hwando	9227	gifts/9227.webp
+9228	Keywordless	3	pride	0	人剑合一	One with the Blade	9228	gifts/9228.webp
+9229	Keywordless	1	sloth	0	褪色的护手	Tarnished Gauntlet	9229	gifts/9229.webp
+9230	Keywordless	3	sloth	0	黄金时间	Golden Hour	9230	gifts/9230.webp
+9231	Keywordless	1	gloom	0	那一日的记录	Record Logs of That Day	9231	gifts/9231.webp
+9232	Keywordless	3	gloom	0	可能性	Potentialities	9232	gifts/9232.webp
+9233	Sinking	3	gloom	0	夹杂着噪音的对讲机	Staticky Two-way Radio	9233	gifts/9233.webp
+9234	Bleed	3	lust	0	喙形项链	Beak-shaped Necklace	9234	gifts/9234.webp
+9235	Pierce	4	pride	0	亡命之徒	Desperado	9235	gifts/9235.webp
+9236	Bleed	3	lust	1	泛音	Harmonics	9236	gifts/9236.webp
+9237	Bleed	2	lust	1	行进贝斯	Walking Bass	9237	gifts/9237.webp
+9238	Sinking	3	pride	0	粉红花瓣	Pink Petals	9238	gifts/9238.webp
+9239	Sinking	4	pride	0	粉红花束	Pink Bouquet	9239	gifts/9239.webp
+9240	Burn	3	wrath	0	蜂王浆香水	Royal Jelly Perfume	9240	gifts/9240.webp
+9241	Keywordless	3	pride	0	尚且温热的咖啡	Still-warm Coffee	9241	gifts/9241.webp
+9242	Keywordless	4	lust	0	小凤玩偶	Bongy Plush	9242	gifts/9242.webp
+9243	Burn	3	wrath	0	试验提取：红艳煞	Trial Extraction : A.B.S	9243	gifts/9243.webp
+9244	Rupture	3	gluttony	0	试验提取：提灯	Trial Extraction : Lantern	9244	gifts/9244.webp
+9245	Charge	3	envy	0	变形提取：AEDD	Modified Extraction : AEDD	9245	gifts/9245.webp
+9246	Keywordless	4	wrath	0	某人遗落的员工证	Someone's Dropped Employee Card	9246	gifts/9246.webp
+9248	Rupture	4	sloth	0	山茶花、眼镜和送达的信	Spicebush, Glasses, and Mailed Letter	9248	gifts/9248.webp
+9249	Keywordless	4	sloth	0	小巧而精致的小提琴	A Small, Lovely Violin	9249	gifts/9249.webp
+9250	Keywordless	4	gluttony	0	量产型K公司安瓿	Mid-range K Corp. Ampule	9250	gifts/9250.webp
+9251	Burn	4	wrath	0	燃烧的命运	Burning Fate	9251	gifts/9251.webp
+9252	Bleed	4	lust	0	钉与锤	Nail and Hammer	9252	gifts/9252.webp
+9253	Bleed	4	lust	0	旋转木马模型	Carousel Figurine	9253	gifts/9253.webp
+9254	Tremor	4	sloth	0	再来一杯！	Another Round!	9254	gifts/9254.webp
+9255	Tremor	4	gloom	0	拍手啪啪！	Clappity Clap!	9255	gifts/9255.webp
+9256	Tremor	4	lust	0	不完善的预知眼	Imperfect Eye of Precognition	9256	gifts/9256.webp
+9257	Sinking	4	gloom	0	遗落的神谕	The Abandoned Oracle	9257	gifts/9257.webp
+9258	Blunt	4	envy	0	复仇账簿：附录	The Book of Vengeance: Annex	9258	gifts/9258.webp
+9259	Bleed	4	lust	0	化为作品的大师指环	A Maestro's Ring-Turned-Artwork	9259	gifts/9259.webp
+9260	Charge	3	envy	0	作品：跃动	Artwork: Pulsation	9260	gifts/9260.webp
+9261	Sinking	3	gloom	0	作品：野性	Artwork: Ferity	9261	gifts/9261.webp
+9262	Bleed	2	lust	0	万物的骨架	Universal Skeleton	9262	gifts/9262.webp
+9263	Bleed	4	lust	0	杰作：正在进化的跃动	Artwork: Evolving Pulsation	9263	gifts/9263.webp
+9264	Bleed	4	lust	0	杰作：制成标本的野性	Artwork: Taxidermied Ferity	9264	gifts/9264.webp
+9265	Blunt	3	sloth	0	中指式指虎	The Middle Styled Knuckle-dusters	9265	gifts/9265.webp
+9266	Keywordless	2	wrath	0	空荡的鸟笼	Unoccupied Birdcage	9266	gifts/9266.webp
+9267	Burn	4	sloth	1	灼热的铜管	Searing Brass	9267	gifts/9267.webp
+9268	Bleed	2	lust	0	万物的本能	Universal Instinct	9268	gifts/9268.webp
+9269	Blunt	2	envy	0	登场专用音响	Boombox of Dramatic Entrances	9269	gifts/9269.webp
+9270	Blunt	4	envy	0	幼·兄登场	ENTER: The B.B.	9270	gifts/9270.webp
+9271	Rupture	2	gluttony	0	黑兽丸 - 卯	Heishou Bolus - Mao	9271	gifts/9271.webp
+9272	Rupture	4	gluttony	0	暗中行动	Shadowlurking	9272	gifts/9272.webp
+9273	Keywordless	3	wrath	0	赤红纠缠的蜘蛛巢	Spiderweb Entangled in Red	9273	gifts/9273.webp
+9274	Poise	3	pride	0	捕绳	Ohra Bond	9274	gifts/9274.webp
+9275	Bleed	2	lust	0	N公司定格小队的包	N Corp. Service des Clous Briefcase	9275	gifts/9275.webp
+9276	Keywordless	3	gluttony	0	白瓷砚滴	Baekja Water Dropper	9276	gifts/9276.webp
+9277	Slash	2	gloom	0	菖蒲剑	Flagroot Cane Sword	9277	gifts/9277.webp
+9278	Slash	2	envy	0	粉碎的木制刑具	Crushed Wooden Manacle	9278	gifts/9278.webp
+9279	Slash	1	sloth	0	无纹的刀镡	Unadorned Sword-guard	9279	gifts/9279.webp
+9280	Slash	4	pride	0	本国剑谱	The Book of the Homeland Swordplay [本國劍譜]	9280	gifts/9280.webp
+9282	Burn	3	wrath	0	翼形蜡烛	Wing-shaped Waxen Candle	9282	gifts/9282.webp
+9283	Tremor	4	sloth	0	奉纳的雪茄	Tributary Cigar	9283	gifts/9283.webp
+9284	Keywordless	3	wrath	0	过时的红派服饰	Out-of-style Rouge Clothing	9284	gifts/9284.webp
+9285	Keywordless	2	sloth	0	碳酸饮料	Soda Pop	9285	gifts/9285.webp
+9286	Tremor	3	envy	0	黑派品牌世家休闲裤	Maison du Noir Slacks	9286	gifts/9286.webp
+9287	Charge	3	sloth	0	黑派玛丽珍鞋	Le Noir Mary Janes	9287	gifts/9287.webp
+9288	Charge	3	lust	0	裁缝之王的珠针	Straight Pin of the King of Needleworks	9288	gifts/9288.webp
+9289	Charge	3	envy	0	软骨	Cartilage	9289	gifts/9289.webp
+9290	Charge	2	sloth	0	毛毯	Blanket	9290	gifts/9290.webp
+9291	Charge	2	envy	1	饰花剪刀	Blossom Scissors	9291	gifts/9291.webp
+9292	Keywordless	3	gluttony	0	榜样	Role Model	9292	gifts/9292.webp
+9293	Pierce	3	wrath	0	精心分类的药材	Carefully-selected Medicinal Herbs	9293	gifts/9293.webp
+9294	Keywordless	1	pride	0	空洞的自尊	Hollow Pride	9294	gifts/9294.webp
+9295	Keywordless	3	pride	0	骑士的自尊	Pride of the Knight	9295	gifts/9295.webp
+9296	Sinking	4	pride	0	充盈悲痛之剑	Sword Laced with Grief	9296	gifts/9296.webp
+9297	Pierce	3	sloth	0	白色领巾	White Cravat	9297	gifts/9297.webp
+9298	Tremor	2	lust	0	黑色三角帽	Black Tricorne	9298	gifts/9298.webp
+9299	Tremor	3	sloth	0	身体适应用装置	Backup Body Adaptation Device	9299	gifts/9299.webp
+9300	Pierce	2	gloom	0	折断的枪尖	Broken Spearhead	9300	gifts/9300.webp
+9301	Sinking	4	gloom	0	狂风呼啸的山丘	Wuthering Heights	9301	gifts/9301.webp
+9302	Keywordless	3	pride	0	霜之温度	The Measure of Frost	9302	gifts/9302.webp
+9303	Keywordless	4	gluttony	0	逆鳞：葬花楔	Inverted Scale: Flower-burying Wedge	9303	gifts/9303.webp
+9304	Keywordless	4	envy	0	儿童用剪刀	Safety Scissors	9304	gifts/9304.webp
+9305	Keywordless	4	pride	0	空置的刀架	Unladen Katanakake	9305	gifts/9305.webp
+9306	Keywordless	4	gluttony	0	巡回式随机奖励装置	RandomizedCyclicalRewardApparatus	9306	gifts/9306.webp
+9307	Keywordless	4	envy	0	粉红花瓣纷飞的异想体卵	The Egg of an Abnormality that Scattered Pink Petals	9307	gifts/9307.webp
+9308	Rupture	3	pride	0	龙纹游戏牌	Dragon-Motif Playing Tiles	9308	gifts/9308.webp
+9309	Rupture	3	envy	0	红扇	Crimson Fan	9309	gifts/9309.webp
+9310	Tremor	3	sloth	0	黑色面甲	Black Faceguard	9310	gifts/9310.webp
+9311	Poise	3	gloom	0	蛇鳞围巾	Snakeskin Scarf	9311	gifts/9311.webp
+9312	Poise	3	wrath	0	清酒酒壶	Bottle of Clear Wine	9312	gifts/9312.webp
+9313	Rupture	3	gluttony	0	Seven协会徽章	Seven Association Badge	9313	gifts/9313.webp
+9314	Blunt	4	sloth	0	Obey My Oversight, Please	Obey My Oversight, Please	9314	gifts/9314.webp
+9315	Pierce	4	lust	0	Whip Sword of the Crimson God	Whip Sword of the Crimson God	9315	gifts/9315.webp
+9316	Charge	4	pride	0	Liberated Voice	Liberated Voice	9316	gifts/9316.webp
+9317	Tremor	4	sloth	0	Sisyphean Bible	Sisyphean Bible	9317	gifts/9317.webp
+9403	Rupture	2	gluttony	0	黑檀胸针	Ebony Brooch	9403	gifts/9403.webp
+9404	Bleed	3	sloth	0	封装蛆虫	Contained Maggots	9404	gifts/9404.webp
+9407	Tremor	2	pride	0	定制	Made-to-Order	9407	gifts/9407.webp
+9408	Sinking	2	lust	0	鬼附鞋	Haunted Shoes	9408	gifts/9408.webp
+9409	Sinking	2	gloom	0	冰封的哀嚎	Frozen Cries	9409	gifts/9409.webp
+9410	Sinking	4	gloom	0	霜冻足迹	Hoarfrost Footprint	Hoarfrost Footprint	gifts/9410.webp
+9413	Bleed	2	wrath	0	钉与锤之书	Nagel und Hammer Scriptures	9413	gifts/9413.webp
+9414	Keywordless	2	lust	0	血红鬃毛	Blood-red Mane	9414	gifts/9414.webp
+9415	Bleed	2	sloth	0	污秽	Squalidity	9415	gifts/9415.webp
+9416	Bleed	4	pride	0	完全性	Wholeness	9416	gifts/9416.webp
+9419	Keywordless	3	sloth	0	山茶花枝	Spicebush Branch	Spicebush Branch	gifts/9419.webp
+9420	Keywordless	3	wrath	0	万花筒	Kaleidoscope	Kaleidoscope	gifts/9420.webp
+9423	Keywordless	2	gloom	0	破碎的眼镜	Broken Glasses	Broken Glasses	gifts/9423.webp
+9424	Rupture	4	envy	0	未寄出的信	Unmailed Letter	Unmailed Letter	gifts/9424.webp
+9427	Keywordless	2	sloth	1	守镇鱼叉	Town-protecting Harpoon	Town-protecting Harpoon	gifts/9427.webp
+9428	Poise	4	pride	0	鲸心	Cetacean Heart	Cetacean Heart	gifts/9428.webp
+9429	Poise	2	pride	0	捕鲸枪义腿	Harpoon Prosthetic Leg	Harpoon Prosthetic Leg	gifts/9429.webp
+9430	Poise	4	gluttony	0	照亮前方的汽灯	Guiding Gas Lamp	Guiding Gas Lamp	gifts/9430.webp
+9431	Keywordless	3	lust	1	损坏的小提琴	Broken Violin	Broken Violin	gifts/9431.webp
+9432	Sinking	3	lust	0	宅邸模型八音盒	Manor-shaped Music Box	Manor-shaped Music Box	gifts/9432.webp
+9433	Keywordless	3	envy	0	首席管家的秘籍	Chief Butler's Secret Arts	Chief Butler_s Secret Arts	gifts/9433.webp
+9434	Tremor	3	gluttony	0	手镜	Handheld Mirror	Handheld Mirror	gifts/9434.webp
+9435	Keywordless	2	gloom	1	管家式束缚法	Butler Style Binding Arts	Butler Style Binding Arts	gifts/9435.webp
+9436	Sinking	4	envy	0	折射玻璃管	Refraction Glass Pod	Refraction Glass Pod	gifts/9436.webp
+9437	Bleed	3	sloth	0	拉·曼却领自由通行券	La Manchaland All-day Pass	La Manchaland All-day Pass	gifts/9437.webp
+9438	Bleed	3	pride	0	胜利之证	Token of Victory	Token of Victory	gifts/9438.webp
+9439	Keywordless	2	gluttony	0	吞噬一切的魔方	Devouring Cube	Devouring Cube	gifts/9439.webp
+9440	Bleed	4	envy	1	游行的面具	Mask of the Parade	Mask of the Parade	gifts/9440.webp
+9701	Burn	3	wrath	0	火热多汁琵琶腿	Hot ‘n Juicy Drumstick	9701	gifts/9701.webp
+9702	Rupture	3	gluttony	0	干巴柴涩鸡胸肉	Dry-to-the-Bone Breast	9702	gifts/9702.webp
+9703	Keywordless	3	lust	0	探戈鸡酱料	Tango Marinade	9703	gifts/9703.webp
+9704	Bleed	2	lust	0	脏污的针与线	Contaminated Needle & Thread	9704	gifts/9704.webp
+9705	Keywordless	3	lust	0	锐利的针与线	Sharp Needle & Thread	9705	gifts/9705.webp
+9706	Tremor	1	wrath	0	沾染油污的扳手	Oil-gunked Spanner	Oil-gunked Spanner	gifts/9706.webp
+9707	Keywordless	2	wrath	0	闪光废料	Twinkling Scrap	Twinkling Scrap	gifts/9707.webp
+9708	Rupture	3	lust	0	废料蟹脑髓泡酒	Trash Crab Brain Wine	Trash Crab Brain Wine	gifts/9708.webp
+9709	Poise	1	sloth	0	毛球帽	Pom-pom Hat	Pom-pom Hat	gifts/9709.webp
+9710	Poise	2	gluttony	0	巨大的礼物袋	Huge Gift Sack	Huge Gift Sack	gifts/9710.webp
+9711	Keywordless	3	gloom	0	悲伤的毛绒玩偶	Sad Plushie	Sad Plushie	gifts/9711.webp
+9712	Keywordless	2	gluttony	0	黑色账簿	Black Ledger	Black Ledger	gifts/9712.webp
+9713	Slash	3	envy	0	锈蚀的刀柄	Rusted Hilt	Rusted Hilt	gifts/9713.webp
+9714	Bleed	3	lust	0	破碎的刀刃	Fractured Blade	Fractured Blade	gifts/9714.webp
+9715	Poise	3	pride	0	损坏的刀刃	Broken Blade	Broken Blade	gifts/9715.webp
+9716	Slash	3	wrath	0	红色流苏	Red Tassel	Red Tassel	gifts/9716.webp
+9717	Slash	4	lust	0	壮观	Sublimity	Sublimity	gifts/9717.webp
+9718	Slash	4	pride	0	不动	Unbending	Unbending	gifts/9718.webp
+9719	Poise	4	gloom	0	破损的斗笠	Ragged Bamboo Hat	Ragged Bamboo Hat	gifts/9719.webp
+9720	Slash	4	sloth	0	陈旧的长袍	Old Dopo Robe	Old Dopo Robe	gifts/9720.webp
+9721	Tremor	2	lust	0	银色的表壳	Silver Watch Case	Silver Watch Case	gifts/9721.webp
+9722	Tremor	2	gloom	0	褪色的表壳	Faded Watch Case	Faded Watch Case	gifts/9722.webp
+9723	Keywordless	2	pride	0	警告函	Warning Notice	Warning Notice	gifts/9723.webp
+9724	Tremor	2	gluttony	0	蚀刻的指针	Etched Clock Hands	Etched Clock Hands	gifts/9724.webp
+9725	Tremor	2	envy	0	锈蚀的指针	Rusted Clock Hands	Rusted Clock Hands	gifts/9725.webp
+9726	Tremor	3	envy	0	涓滴之杯	Chalice of Trickle-down	Chalice of Trickle-down	gifts/9726.webp
+9727	Keywordless	3	wrath	0	预支时间收据	Prepaid Time Receipt	Prepaid Time Receipt	gifts/9727.webp
+9728	Tremor	4	lust	0	怀表：Type L	Pocket Watch : Type L	Pocket Watch Type L	gifts/9728.webp
+9729	Tremor	4	sloth	0	怀表：Type E	Pocket Watch : Type E	Pocket Watch Type E	gifts/9729.webp
+9730	Tremor	4	envy	0	怀表：Type Y	Pocket Watch : Type Y	Pocket Watch Type Y	gifts/9730.webp
+9731	Tremor	4	gloom	0	怀表：Type P	Pocket Watch : Type P	Pocket Watch Type P	gifts/9731.webp
+9732	Keywordless	1	gluttony	0	经济舱折扣券	Economy Class Discount Voucher	Economy Class Discount Voucher	gifts/9732.webp
+9733	Keywordless	2	sloth	0	罐装冰淇淋	Canned Ice Cream	Canned Ice Cream	gifts/9733.webp
+9734	Charge	3	gloom	0	E型次元短剑	E-Type Dimensional Dagger	E-Type Dimensional Dagger	gifts/9734.webp
+9735	Charge	3	pride	0	便携式力场电池	Portable Barrier Battery	Portable Barrier Battery	gifts/9735.webp
+9736	Charge	2	lust	0	生物发电电池	Biogenerative Battery	Biogenerative Battery	gifts/9736.webp
+9737	Charge	2	gluttony	0	心脏反应模块	Cardiovascular Reactive Module	Cardiovascular Reactive Module	gifts/9737.webp
+9738	Charge	2	envy	0	义体关节伺服电机	Prosthetic Joint Servos	Prosthetic Join Servos	gifts/9738.webp
+9739	Bleed	2	wrath	0	血液结晶	Crystallized Blood	Crystallized Blood	gifts/9739.webp
+9740	Charge	4	gloom	0	自动式关节	Automated Joints	Automated Joints	gifts/9740.webp
+9741	Charge	4	pride	0	过度充能电池	Overcharged Battery	Overcharged Battery	gifts/9741.webp
+9742	Charge	4	gloom	0	永动伺服电机	Perpetual Generator Servos	Perpetual Generator Servos	gifts/9742.webp
+9743	Charge	4	pride	0	心动力宝石	Hearts-powered Jewel	Hearts-powered Jewel	gifts/9743.webp
+9744	Bleed	2	lust	0	孝心	Filial Love	Filial Love	gifts/9744.webp
+9745	Charge	2	envy	0	错位的晶体管	Misaligned Transistor	Misaligned Transistor	gifts/9745.webp
+9746	Sinking	2	gloom	0	精神污染加速气体	Mental Corruption Boosting Gas	Mental Corruption Boosting Gas	gifts/9746.webp
+9747	Sinking	2	gloom	0	泄露的脑啡肽	Leaked Enkephalin	Leaked Enkephalin	gifts/9747.webp
+9748	Keywordless	3	pride	0	苦难	Hardship	Hardship	gifts/9748.webp
+9749	Keywordless	3	pride	0	荆棘头冠	Crown of Thorns	Crown of Thorns	gifts/9749.webp
+9750	Sinking	3	pride	0	安息	Rest	Rest	gifts/9750.webp
+9751	Keywordless	2	gluttony	1	蛇蜕	Snake Slough	Snake Slough	gifts/9751.webp
+9752	Keywordless	4	pride	1	虚假的光相	False Halo	False Halo	gifts/9752.webp
+9753	Keywordless	2	sloth	1	节拍器	Metronome	Metronome	gifts/9753.webp
+9754	Keywordless	4	gluttony	1	枷锁	Bridle	Bridle	gifts/9754.webp
+9755	Keywordless	2	wrath	1	轻蔑的视线的轻蔑	Contempt of the Gaze of Contempt	Contempt of the Gaze of Contempt	gifts/9755.webp
+9756	Burn	4	wrath	1	未孵化的火种	Unhatched Embers	Unhatched Embers	gifts/9756.webp
+9757	Keywordless	2	envy	1	对羊接地插头	Anti-Ovine Grounding Plug	Anti-Ovine Grounding Plug	gifts/9757.webp
+9758	Keywordless	4	pride	0	王的残渣	Vestiges of the King	Vestiges of the King	gifts/9758.webp
+9759	Tremor	1	sloth	0	熄灭的提灯	Snuffed Lantern	Snuffed Lantern	gifts/9759.webp
+9760	Keywordless	2	gloom	0	熄灭的烛台	Snuffed Candlestick	Snuffed Candlestick	gifts/9760.webp
+9761	Tremor	3	wrath	0	影子怪物	Shadow Monster	Shadow Monster	gifts/9761.webp
+9762	Keywordless	1	gluttony	0	包装盒	Packaging Box	Packaging Box	gifts/9762.webp
+9763	Keywordless	3	wrath	0	包装缎带	Packaging Ribbon	Packaging Ribbon	gifts/9763.webp
+9764	Keywordless	4	gluttony	0	礼物	Gift	Gift	gifts/9764.webp
+9765	Poise	4	sloth	0	快乐的毛绒玩偶	Jolly Plushie	Jolly Plushie	gifts/9765.webp
+9766	Keywordless	3	pride	0	默示契约更新	Implicit Contract Renewal	Implicit Contract Renewal	gifts/9766.webp
+9767	Pierce	3	pride	0	黑焰烟斗	Darkflame Smoking Pipe	Darkflame Smoking Pipe	gifts/9767.webp
+9768	Pierce	3	gloom	0	平等	Equalizer	Equalizer	gifts/9768.webp
+9769	Keywordless	2	envy	0	迅捷指挥	Swift Command	Swift Command	gifts/9769.webp
+9770	Poise	2	lust	0	齿轮碎片	Gear Shrapnel	Gear Shrapnel	gifts/9770.webp
+9771	Poise	3	wrath	0	近身格斗术教材	CQC Manual	CQC Manual	gifts/9771.webp
+9772	Burn	3	envy	0	点火手套	Combustion Gloves	Combustion Gloves	gifts/9772.webp
+9773	Rupture	3	gloom	0	荆棘战斗靴	Spiked Combat Boots	Spiked Combat Boots	gifts/9773.webp
+9774	Burn	3	lust	0	重燃火花塞	Re-ignition Plug	Re-ignition Plug	gifts/9774.webp
+9775	Rupture	3	wrath	0	强化剂Mk.4	Enhancer Mk.4	Enhancer Mk.4	gifts/9775.webp
+9776	Burn	3	wrath	0	余火	Embers	Embers	gifts/9776.webp
+9777	Rupture	3	gluttony	0	细枝	Twigs	Twigs	gifts/9777.webp
+9778	Keywordless	3	lust	0	常规作战用装备	Regular Operational Gear	Regular Operational Gear	gifts/9778.webp
+9779	Keywordless	3	envy	0	作战批准卡	Operation Authorization Card	Operation Authorization Card	gifts/9779.webp
+9780	Keywordless	4	gloom	0	高危作战用装备	High-risk Operational Gear	High-risk Operational Gear	gifts/9780.webp
+9781	Keywordless	3	gluttony	0	木质酒杯	Hardwood Liquor Cup	Hardwood Liquor Cup	gifts/9781.webp
+9782	Slash	3	sloth	0	陈旧的刀柄	Worn Hilt	Worn Hilt	gifts/9782.webp
+9783	Bleed	4	lust	0	绝景	Resplendence	Resplendence	gifts/9783.webp
+9784	Slash	4	pride	0	琢磨	Cultivation	Cultivation	gifts/9784.webp
+9785	Slash	4	lust	0	丛云	Swarmcloud	Swarmcloud	gifts/9785.webp
+9786	Blunt	2	envy	0	强化纹身-中指	Enh. Tattoos - The Middle	Enh. Tattoos - The Middle	gifts/9786.webp
+9787	Rupture	2	wrath	0	异文符咒	Strange Glyph Talisman	Strange Glyph Talisman	gifts/9787.webp
+9788	Rupture	2	pride	0	卯足	Harestride	Harestride	gifts/9788.webp
+9789	Blunt	3	lust	0	忠义锁链	Chains of Loyalty	Chains of Loyalty	gifts/9789.webp
+9790	Rupture	3	gloom	0	镌刻的异文	Strange Glyph Inscriptions	Strange Glyph Inscriptions	gifts/9790.webp
+9791	Slash	3	gluttony	0	影织斗笠	Shadow Bamboo Hat	Shadow Bamboo Hat	gifts/9791.webp
+9792	Blunt	4	envy	0	永恒的缘分锁链	Everlasting Chains of Bond	Everlasting Chains of Bond	gifts/9792.webp
+9793	Rupture	4	gluttony	0	漆字琉璃钿	Glyph of Glass Shards	Glyph of Glass Shards	gifts/9793.webp
+9794	Keywordless	3	gluttony	0	满满当当的燃料罐	Swishing Fuel Tank	Swishing Fuel Tank	gifts/9794.webp
+9795	Bleed	4	lust	0	落坠的一滴	A Drop	A Drop	gifts/9795.webp
+9796	Poise	4	pride	0	悲闷的吐息	Sorrowful Exhale	Sorrowful Exhale	gifts/9796.webp
+9797	Keywordless	4	gloom	0	注定破碎的火炮	Shatterbound Cannon	Shatterbound Cannon	gifts/9797.webp
+9798	Bleed	4	lust	0	贪欲之棘	Coveting Thorn	Coveting Thorn	gifts/9798.webp
+9799	Keywordless	EX	sloth	0	某种哲学	A Certain Philosophy	A Certain Philosophy	gifts/9799.webp
+9800	Keywordless	EX	envy	0	富	Wealth	Wealth	gifts/9800.webp
+9801	Keywordless	2	sloth	0	强韧丸	Tenacity Bolus	Tenacity Bolus	gifts/9801.webp
+9802	Charge	2	envy	0	电击斧	Lightning Axe	Lightening Axe	gifts/9802.webp
+9803	Rupture	3	gluttony	0	镜中花	Flower in the Mirror	Flower in the Mirror	gifts/9803.webp
+9804	Poise	3	gluttony	0	水中月	Moon in the Water	Moon in the Water	gifts/9804.webp
+9805	Keywordless	3	pride	0	灰色星座的加护	Ashen Constellation's Blessing	Ashen Constellation_s Blessing	gifts/9805.webp
+9806	Sinking	2	envy	0	未被选中之人	The Unchosen	The Unchosen	gifts/9806.webp
+9807	Sinking	3	gloom	0	泪锋之剑	Sword Sharpened with Tears	Sword Sharpened with Tears	gifts/9807.webp
+9808	Charge	2	lust	0	魔法少女的爱之礼物	Magical Girl's Lovely Gift	Magical Girl_s Lovely Gift	gifts/9808.webp
+9809	Charge	3	wrath	0	可用之处已尽，郁积的憎恶	Spent Use, Forming Hate	Spent Use, Forming Hate	gifts/9809.webp
+9810	Keywordless	2	gluttony	0	精神屏蔽力场	Trauma Shield	Trauma Shield	gifts/9810.webp
+9811	Keywordless	2	sloth	0	价值处置	Value Disposal	Value Disposal	gifts/9811.webp
+9812	Tremor	2	wrath	1	交织的时间	Interlinked Time	Interlinked Time	gifts/9812.webp
+9813	Keywordless	2	envy	1	紧急授予型搜查官徽章	Emergency Investigator Badge	Emergency Investigator Badge	gifts/9813.webp
+9814	Tremor	3	sloth	1	强制纠缠定序器	Entanglement Override Sequencer	Entanglement Override Sequencer	gifts/9814.webp
+9816	Tremor	4	sloth	0	超精密时间加速装置	Microprecision Time Accelerator	Microprecision Time Accelerator	gifts/9816.webp
+9817	Sinking	3	gloom	1	蓝星碎片	Blue Starshard	Blue Starshard	gifts/9817.webp
+9818	Charge	3	envy	1	被遗落的次元护手	Discarded Dimensional Gauntlet	Discarded Dimensional Gauntlet	gifts/9818.webp
+9819	Burn	2	wrath	0	血炎刀	Bloodflame Sword	Bloodflame Sword	gifts/9819.webp
+9820	Tremor	2	gluttony	0	黑铁马胄	Blackiron Barding	Blackiron Barding	gifts/9820.webp
+9821	Slash	3	pride	0	蒙蔽心扉的红布	Red Cloth that Closes the Heart	Red Cloth that Closes the Heart	gifts/9821.webp
+9822	Rupture	2	gloom	0	品德 - 智	Virtue - Zhi (智)	Virtue - Zhi (智)	gifts/9822.webp
+9823	Rupture	2	gluttony	0	品德 - 勇	Virtue - Yong (勇)	Virtue - Yong (勇)	gifts/9823.webp
+9824	Rupture	2	envy	0	品德 - 仁	Virtue - Ren (仁)	Virtue - Ren (仁)	gifts/9824.webp
+9825	Rupture	4	gloom	0	切磋琢磨	Cultivation: Cut, File, Carve, Polish	Cultivation Cut, File, Carve, Polish	gifts/9825.webp
+9826	Keywordless	2	gluttony	1	绍兴酒	Shaoxing Wine	Shaoxing Wine	gifts/9826.webp
+9827	Bleed	4	lust	0	家人的怨恨	The Family's Resentment	The Family_s Resentment	gifts/9827.webp
+9828	Tremor	4	wrath	0	为了指挥官	For the Capo	For the Capo	gifts/9828.webp
+9829	Blunt	4	envy	0	中指规矩	Rules of the Middle	Rules of the Middle	gifts/9829.webp
+9830	Keywordless	4	gluttony	0	可米的小小礼物	Kkomi's Mini-Gift	Kkomi_s Mini-Gift	gifts/9830.webp
+9831	Keywordless	3	envy	0	恐鱼研究记录	Sea Terror Notes	Sea Terror Notes	gifts/9831.webp
+9832	Keywordless	3	gluttony	0	黄金罗盘	Goldforged Compass	Goldforged Compass	gifts/9832.webp
+9833	Keywordless	4	sloth	0	银色的钥匙串	Silver Key Bundle	Silver Key Bundle	gifts/9833.webp
+9834	Keywordless	4	pride	0	恐鱼干	Sea Terror Jerky	Sea Terror Jerky	gifts/9834.webp
+9835	Keywordless	4	wrath	0	闪耀的提灯	Brilliant Lamplight	Brilliant Lamplight	gifts/9835.webp
+9836	Sinking	4	gloom	0	古旧乐谱残章	Aged Sheet Music	Aged Sheet Music	gifts/9836.webp
+9837	Rupture	4	gluttony	0	金属构造体	Metal Construct	Metal Construct	gifts/9837.webp
+9838	Poise	4	pride	0	宿月酒盏	Moonmirror Wine Cup	Moonmirror Wine Cup	gifts/9838.webp
+9839	Tremor	4	sloth	0	造型古典的拆信刀	Classical-design Letter Opener	Classical-design Letter Opener	gifts/9839.webp
+9840	Charge	2	envy	0	W公司制式帽子	W Corp. Standard Issue Cap	W Corp. Standard Issue Cap	gifts/9840.webp
+9841	Charge	4	envy	0	C型清扫人员装备套组	Cleanup Agent Gear Set C	Cleanup Agent Gear Set C	gifts/9841.webp
+9842	Bleed	3	lust	0	由血而成之肉，由肉而成之血	Bloody Flesh, Fleshy Blood	Bloody Flesh, Fleshy Blood	gifts/9842.webp
+9843	Bleed	3	lust	0	硬血长柄刀	Hardblood Glaive	Hardblood Glaive	gifts/9843.webp
+9991	Keywordless	1	lust	0	黯淡的残影	Dark Vestige	Dark Vestige	gifts/9991.webp
+9992	Keywordless	2	lust	0	微茫的残影	Faint Vestige	Faint Vestige	gifts/9992.webp
+9993	Keywordless	3	lust	0	闪耀的残影	Twinkling Vestige	Twinkling Vestige	gifts/9993.webp
+9994	Keywordless	4	lust	0	辉煌的残影	Brilliant Vestige	Brilliant Vestige	gifts/9994.webp
+9995	Keywordless	5	lust	0	月之残影	Lunar Vestige	Lunar Vestige	gifts/9995.webp

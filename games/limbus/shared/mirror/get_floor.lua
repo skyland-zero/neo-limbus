@@ -92,6 +92,11 @@ local function get_floor(previous_floor, setting_assets)
         if title_floor ~= nil then
             if title_floor ~= previous_floor + 1 then
                 log.info("楼层识别异常：上一层为 " .. tostring(previous_floor) .. "，预计当前为 " .. tostring(previous_floor + 1) .. "，实际识别为 " .. tostring(title_floor) .. "，使用识别结果继续")
+                -- @debug-begin
+                if type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "floor_anom_title", nil, { prev = previous_floor, expect = previous_floor + 1, got = title_floor, text = title_text }, title_floor)
+                end
+                -- @debug-end
             end
             log.info(string.format("楼层识别结果(标题OCR): 当前为第%d层 text='%s'", title_floor, title_text))
             return title_floor
@@ -113,6 +118,11 @@ local function get_floor(previous_floor, setting_assets)
                 current_floor = #clear_regions + 1
                 if current_floor ~= previous_floor + 1 then
                     log.info("楼层识别异常：上一层为 " .. tostring(previous_floor) .. "，预计当前为 " .. tostring(previous_floor + 1) .. "，实际识别为 " .. tostring(current_floor) .. "，使用识别结果继续")
+                    -- @debug-begin
+                    if type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "floor_anom_badge", nil, { prev = previous_floor, expect = previous_floor + 1, got = current_floor }, current_floor)
+                    end
+                    -- @debug-end
                 end
             end
         end

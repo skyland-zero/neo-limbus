@@ -52,9 +52,11 @@ pub const TaskHost = struct {
     retry_mon_clear_frames: u32 = 0,
     sc_ctx: ?*sc_ops.Ctx = null,
     game_dir: []u8 = &.{},
+    debug_run_dir: []u8 = &.{},
+    debug_seq: u32 = 0,
 };
 
-var debug_crop_seq: std.atomic.Value(u32) = .init(0);
+var debug_run_seq: std.atomic.Value(u32) = .init(0);
 
 pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *engine_mod.Engine, ctx: *context_mod.Context, game_dir: []const u8) !*TaskHost {
     const th = try allocator.create(TaskHost);
@@ -97,7 +99,155 @@ pub fn destroyTaskHost(th: *TaskHost) void {
     if (th.opts_json.len > 0) th.allocator.free(th.opts_json);
     if (th.model.len > 0) th.allocator.free(th.model);
     if (th.game_dir.len > 0) th.allocator.free(th.game_dir);
+    if (th.debug_run_dir.len > 0) th.allocator.free(th.debug_run_dir);
     th.allocator.destroy(th);
+}
+
+fn sanitizeDebugToken(buf: []u8, raw: []const u8, fallback: []const u8) []const u8 {
+    var len: usize = 0;
+    for (raw) |ch| {
+        if (len >= buf.len) break;
+        if (std.ascii.isAlphanumeric(ch) or ch == '_' or ch == '-') {
+            buf[len] = ch;
+            len += 1;
+        }
+    }
+    return if (len > 0) buf[0..len] else fallback;
+}
+
+fn ensureDebugRunDir(th: *TaskHost) ![]const u8 {
+    if (th.debug_run_dir.len > 0) return th.debug_run_dir;
+    const base = if (automation.env.getAlloc(th.allocator, "LIMBUS_DEBUG_DIR")) |env_dir|
+        env_dir
+    else if (th.game_dir.len > 0)
+        try std.fs.path.join(th.allocator, &.{ th.game_dir, "debug", "captures" })
+    else
+        try th.allocator.dupe(u8, "debug/captures");
+    defer th.allocator.free(base);
+
+    std.Io.Dir.cwd().createDirPath(th.io, base) catch {};
+
+    const keep_runs: usize = blk: {
+        const raw = automation.env.getAlloc(th.allocator, "LIMBUS_DEBUG_KEEP_RUNS") orelse break :blk 5;
+        defer th.allocator.free(raw);
+        const parsed = std.fmt.parseInt(usize, std.mem.trim(u8, raw, " \t\r\n"), 10) catch break :blk 5;
+        break :blk @max(1, @min(parsed, 50));
+    };
+
+    var st: SYSTEMTIME = undefined;
+    GetLocalTime(&st);
+    const run_idx = debug_run_seq.fetchAdd(1, .monotonic) + 1;
+    const run_name = try std.fmt.allocPrint(
+        th.allocator,
+        "{d:0>4}-{d:0>2}-{d:0>2}_{d:0>2}-{d:0>2}-{d:0>2}_{d:0>3}_r{d}",
+        .{ st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, run_idx },
+    );
+    defer th.allocator.free(run_name);
+
+    const run_dir = try std.fs.path.join(th.allocator, &.{ base, run_name });
+    errdefer th.allocator.free(run_dir);
+    std.Io.Dir.cwd().createDirPath(th.io, run_dir) catch {};
+    th.debug_run_dir = run_dir;
+
+    pruneOldDebugRuns(th.io, th.allocator, base, keep_runs);
+    return th.debug_run_dir;
+}
+
+fn isDebugRunDirName(name: []const u8) bool {
+    if (name.len < 11) return false;
+    // Matches "YYYY-MM-DD_..."
+    const digit_pos = [_]usize{ 0, 1, 2, 3, 5, 6, 8, 9 };
+    for (digit_pos) |idx| {
+        if (!std.ascii.isDigit(name[idx])) return false;
+    }
+    return name[4] == '-' and name[7] == '-' and name[10] == '_';
+}
+
+fn pruneOldDebugRuns(io: std.Io, alloc: std.mem.Allocator, base: []const u8, keep: usize) void {
+    var dir = (if (std.fs.path.isAbsolute(base))
+        std.Io.Dir.openDirAbsolute(io, base, .{ .iterate = true })
+    else
+        std.Io.Dir.cwd().openDir(io, base, .{ .iterate = true })) catch return;
+    defer dir.close(io);
+
+    var names: std.ArrayList([]u8) = .empty;
+    defer {
+        for (names.items) |n| alloc.free(n);
+        names.deinit(alloc);
+    }
+
+    var it = dir.iterate();
+    while (it.next(io) catch null) |ent| {
+        if (ent.kind != .directory) continue;
+        if (!isDebugRunDirName(ent.name)) continue;
+        const dup = alloc.dupe(u8, ent.name) catch continue;
+        names.append(alloc, dup) catch {
+            alloc.free(dup);
+            continue;
+        };
+    }
+
+    if (names.items.len <= keep) return;
+    std.mem.sort([]u8, names.items, {}, struct {
+        fn less(_: void, a: []u8, b: []u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+
+    const drop_count = names.items.len - keep;
+    for (names.items[0..drop_count]) |old_name| {
+        dir.deleteTree(io, old_name) catch {};
+    }
+}
+
+fn appendDebugIndex(
+    th: *TaskHost,
+    run_dir: []const u8,
+    seq: u32,
+    cat: []const u8,
+    tag: []const u8,
+    rel_file: []const u8,
+    crop: ?[4]i32,
+    floor_val: ?std.json.Value,
+    meta_val: ?std.json.Value,
+) void {
+    const idx_path = std.fs.path.join(th.allocator, &.{ run_dir, "index.jsonl" }) catch return;
+    defer th.allocator.free(idx_path);
+
+    var aw = std.Io.Writer.Allocating.init(th.allocator);
+    defer aw.deinit();
+    const w = &aw.writer;
+
+    w.print("{{\"seq\":{d},\"ts_ms\":{d},\"cat\":", .{ seq, unixWallMs() }) catch return;
+    writeStr(w, cat) catch return;
+    w.writeAll(",\"tag\":") catch return;
+    writeStr(w, tag) catch return;
+    if (floor_val) |fv| {
+        if (fv == .integer or fv == .float) {
+            w.writeAll(",\"floor\":") catch return;
+            std.json.Stringify.value(fv, .{}, w) catch return;
+        }
+    }
+    w.writeAll(",\"file\":") catch return;
+    writeStr(w, rel_file) catch return;
+    if (crop) |c| {
+        w.print(",\"crop\":[{d},{d},{d},{d}]", .{ c[0], c[1], c[2], c[3] }) catch return;
+    }
+    if (meta_val) |mv| {
+        w.writeAll(",\"meta\":") catch return;
+        std.json.Stringify.value(mv, .{}, w) catch return;
+    }
+    w.writeAll("}\n") catch return;
+    const line = aw.written();
+
+    const cwd = std.Io.Dir.cwd();
+    const file = cwd.openFile(th.io, idx_path, .{ .mode = .read_write }) catch |err| switch (err) {
+        error.FileNotFound => cwd.createFile(th.io, idx_path, .{ .truncate = false }) catch return,
+        else => return,
+    };
+    defer file.close(th.io);
+    const end_pos = file.length(th.io) catch return;
+    file.writePositionalAll(th.io, line, end_pos) catch return;
 }
 
 fn unixWallMs() i64 {
@@ -1329,30 +1479,41 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         return;
     }
     if (std.mem.eql(u8, op, "save_debug_crop")) {
-        if (!eng.has_frame or th.game_dir.len == 0) {
+        if (comptime !build_options.debug_logs) {
             try out.writeAll("{\"ok\":false,\"path\":\"\"}");
             return;
         }
-        const raw_tag = getStr(obj, "tag", "debug");
-        var tag_buf: [32]u8 = undefined;
-        var tag_len: usize = 0;
-        for (raw_tag) |ch| {
-            if (tag_len >= tag_buf.len) break;
-            if (std.ascii.isAlphanumeric(ch) or ch == '_' or ch == '-') {
-                tag_buf[tag_len] = ch;
-                tag_len += 1;
-            }
+        if (!eng.has_frame) {
+            try out.writeAll("{\"ok\":false,\"path\":\"\"}");
+            return;
         }
-        const tag = if (tag_len > 0) tag_buf[0..tag_len] else "debug";
-        const debug_dir = try std.fs.path.join(th.allocator, &.{ th.game_dir, "debug" });
-        defer th.allocator.free(debug_dir);
-        std.Io.Dir.cwd().createDirPath(th.io, debug_dir) catch {};
-        const seq = debug_crop_seq.fetchAdd(1, .monotonic) % 24;
-        const fname = try std.fmt.allocPrint(th.allocator, "{s}_{d:0>2}.png", .{ tag, seq });
+        var tag_buf: [48]u8 = undefined;
+        const tag = sanitizeDebugToken(&tag_buf, getStr(obj, "tag", "debug"), "debug");
+        var cat_buf: [24]u8 = undefined;
+        const cat = sanitizeDebugToken(&cat_buf, getStr(obj, "category", "misc"), "misc");
+        const crop = parseCrop(obj.get("crop"));
+
+        const run_dir = ensureDebugRunDir(th) catch {
+            try out.writeAll("{\"ok\":false,\"path\":\"\"}");
+            return;
+        };
+        const cat_dir = try std.fs.path.join(th.allocator, &.{ run_dir, cat });
+        defer th.allocator.free(cat_dir);
+        std.Io.Dir.cwd().createDirPath(th.io, cat_dir) catch {};
+
+        th.debug_seq += 1;
+        const seq = th.debug_seq;
+        const fname = try std.fmt.allocPrint(th.allocator, "{d:0>4}_{s}.png", .{ seq, tag });
         defer th.allocator.free(fname);
-        const full_path = try std.fs.path.join(th.allocator, &.{ debug_dir, fname });
+        const full_path = try std.fs.path.join(th.allocator, &.{ cat_dir, fname });
         defer th.allocator.free(full_path);
-        const saved = eng.saveFrameCrop(full_path, parseCrop(obj.get("crop")));
+
+        const saved = eng.saveFrameCrop(full_path, crop);
+        if (saved) {
+            const rel_file = try std.fmt.allocPrint(th.allocator, "{s}/{s}", .{ cat, fname });
+            defer th.allocator.free(rel_file);
+            appendDebugIndex(th, run_dir, seq, cat, tag, rel_file, crop, obj.get("floor"), obj.get("meta"));
+        }
         try out.print("{{\"ok\":{s},\"path\":", .{if (saved) "true" else "false"});
         try writeStr(out, full_path);
         try out.writeByte('}');
@@ -1377,6 +1538,72 @@ fn dispatch(th: *TaskHost, a: std.mem.Allocator, op: []const u8, obj: std.json.O
         for (0..cnt) |i| {
             if (i > 0) try out.writeByte(',');
             try writePoint(out, centers[i * 2], centers[i * 2 + 1]);
+        }
+        try out.writeAll("]}");
+        return;
+    }
+    if (std.mem.eql(u8, op, "match_gift") or std.mem.eql(u8, op, "match_portrait")) {
+        const is_portrait = std.mem.eql(u8, op, "match_portrait");
+        const take_ss = getBool(obj, "take_screenshot", false);
+        if (take_ss or !eng.has_frame) {
+            _ = try captureUntilOk(th, 0);
+        }
+        const crop = parseCrop(obj.get("crop"));
+        var sizes_buf: [8]i32 = undefined;
+        var sizes_len: usize = 0;
+        if (obj.get("sizes")) |sv| {
+            if (sv == .array) {
+                for (sv.array.items) |it| {
+                    if (sizes_len >= sizes_buf.len) break;
+                    const v = jsonToRoundedI32(it);
+                    if (v >= 16 and v <= 512) {
+                        sizes_buf[sizes_len] = v;
+                        sizes_len += 1;
+                    }
+                }
+            }
+        }
+        const default_gift_sizes = [_]i32{ 84, 96, 160 };
+        const default_portrait_sizes = [_]i32{ 72, 84, 96, 108 };
+        const sizes: []const i32 = if (sizes_len > 0)
+            sizes_buf[0..sizes_len]
+        else if (is_portrait)
+            &default_portrait_sizes
+        else
+            &default_gift_sizes;
+
+        var cids: std.ArrayList([]const u8) = .empty;
+        defer cids.deinit(a);
+        if (obj.get("candidate_ids")) |cv| {
+            if (cv == .array) {
+                for (cv.array.items) |it| {
+                    if (it == .string and it.string.len > 0) try cids.append(a, it.string);
+                }
+            }
+        }
+        const default_margin: f64 = if (is_portrait) 0.15 else 0.125;
+        const default_min: f64 = if (is_portrait) 0.70 else 0.72;
+        const margin: f32 = @floatCast(getF64(obj, "margin", default_margin));
+        const min_score: f32 = @floatCast(getF64(obj, "min_score", default_min));
+        const top_k: usize = @intCast(std.math.clamp(getI32(obj, "top_k", 5), 1, 16));
+        var hits: [16]automation.gifts.MatchHit = undefined;
+        const opts: automation.gifts.MatchOptions = .{
+            .crop = crop,
+            .sizes = sizes,
+            .candidate_ids = if (cids.items.len > 0) cids.items else null,
+            .margin_frac = margin,
+            .min_score = min_score,
+            .top_k = top_k,
+        };
+        const n = if (is_portrait) eng.matchPortrait(a, opts, &hits) else eng.matchGift(a, opts, &hits);
+        try out.print("{{\"ok\":true,\"found\":{s},\"hits\":[", .{if (n > 0) "true" else "false"});
+        for (hits[0..n], 0..) |h, i| {
+            if (i > 0) try out.writeByte(',');
+            try out.writeAll("{\"id\":");
+            try writeStr(out, h.id);
+            try out.print(",\"score\":{d:.4},\"x\":{d},\"y\":{d},\"size\":{d},\"tier\":{d}}}", .{
+                h.score, h.x, h.y, h.size, h.tier,
+            });
         }
         try out.writeAll("]}");
         return;

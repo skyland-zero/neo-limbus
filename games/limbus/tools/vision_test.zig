@@ -35,6 +35,9 @@ pub fn main(init: std.process.Init) !void {
     var probe_multi = false;
     var probe_crop: ?[4]i32 = null;
     var probe_ocr: ?[]const u8 = null;
+    var probe_ocr_rec = false;
+    var probe_gift_ids: ?[]const u8 = null;
+    var probe_gift_size: i32 = 88;
     var ai: usize = 1;
     while (ai < args.len) : (ai += 1) {
         const arg = args[ai];
@@ -55,6 +58,14 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, arg, "--ocr") and ai + 1 < args.len) {
             ai += 1;
             probe_ocr = args[ai];
+        } else if (std.mem.eql(u8, arg, "--ocr-rec")) {
+            probe_ocr_rec = true;
+        } else if (std.mem.eql(u8, arg, "--gift-ids") and ai + 1 < args.len) {
+            ai += 1;
+            probe_gift_ids = args[ai];
+        } else if (std.mem.eql(u8, arg, "--gift-size") and ai + 1 < args.len) {
+            ai += 1;
+            probe_gift_size = std.fmt.parseInt(i32, args[ai], 10) catch 88;
         } else if (std.mem.eql(u8, arg, "--crop") and ai + 1 < args.len) {
             ai += 1;
             var it = std.mem.splitScalar(u8, args[ai], ',');
@@ -84,6 +95,39 @@ pub fn main(init: std.process.Init) !void {
             if (eng.theme) |t| @tagName(t) else "null",
             if (eng.lang) |l| @tagName(l) else "null",
         });
+        if (probe_gift_ids) |gids_raw| {
+            var id_list: std.ArrayList([]const u8) = .empty;
+            defer id_list.deinit(alloc);
+            var it = std.mem.splitScalar(u8, gids_raw, ',');
+            while (it.next()) |part| {
+                const s = std.mem.trim(u8, part, " ");
+                if (s.len > 0) try id_list.append(alloc, s);
+            }
+            var hits: [10]automation.gifts.MatchHit = undefined;
+            const sizes = [_]i32{probe_gift_size};
+            const n = eng.matchGift(alloc, .{
+                .crop = probe_crop,
+                .sizes = &sizes,
+                .candidate_ids = if (id_list.items.len > 0) id_list.items else null,
+                .min_score = 0.0,
+                .top_k = 10,
+            }, &hits);
+            std.debug.print("gift hits={d} (size={d} crop={any}):\n", .{ n, probe_gift_size, probe_crop });
+            for (hits[0..n]) |h1| {
+                std.debug.print("  id={s} score={d:.4} pos=({d},{d}) tier={d}\n", .{ h1.id, h1.score, h1.x, h1.y, h1.tier });
+            }
+            return;
+        }
+        if (probe_ocr_rec) {
+            const crop = probe_crop orelse [4]i32{ 0, 0, eng.w, eng.h };
+            const r_raw = eng.recTextFullFrameGrayBinarize(crop, null, false, alloc);
+            const r_bin = eng.recTextFullFrameGrayBinarize(crop, 120, false, alloc);
+            const r_inv = eng.recTextFullFrameGrayBinarize(crop, 120, true, alloc);
+            std.debug.print("rec raw='{s}' bin120='{s}' inv120='{s}'\n", .{
+                r_raw orelse "", r_bin orelse "", r_inv orelse "",
+            });
+            return;
+        }
         if (probe_ocr) |ocr_text| {
             const lines = eng.ocrLinesBorrowed(null);
             std.debug.print("ocr lines={d}\n", .{lines.len});

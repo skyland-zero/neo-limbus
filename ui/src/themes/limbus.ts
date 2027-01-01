@@ -12,6 +12,13 @@ export type ShowcaseVariant = "normal" | "gacksung" | "cg";
 export type ShowcaseFocus = "left" | "center" | "right";
 export type ShowcaseDim = "light" | "medium" | "heavy";
 export type ShowcaseRotateOrder = "sequential" | "random";
+export type AmbientMotionLevel = "off" | "standard" | "rich";
+
+export const AMBIENT_MOTION_OPTIONS: readonly { id: AmbientMotionLevel; label: string }[] = [
+  { id: "off", label: "静态" },
+  { id: "standard", label: "标准" },
+  { id: "rich", label: "浓郁" },
+];
 
 export interface ShowcaseFavorite {
   kind: "identity" | "ego";

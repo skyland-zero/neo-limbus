@@ -51,8 +51,21 @@ function Shop:in_shop(layer)
         end
     end
 
+    local function wait_connecting_clear(max_s)
+        local deadline = Auto.now_s() + (max_s or 3.5)
+        while Auto.now_s() < deadline do
+            if Auto.find_element("base/connecting_assets.png", { threshold = 0.80 }) then
+                Auto.sleep(0.25)
+                if Auto.take_screenshot() == nil then Auto.sleep(0.15) end
+            else
+                return
+            end
+        end
+    end
+
     local function ensure_shop_home()
         Auto.set_model("clam")
+        wait_connecting_clear(3.5)
         if Auto.find_element("mirror/shop/shop_coins_assets.png") then
             return
         end
@@ -75,15 +88,15 @@ function Shop:in_shop(layer)
 
         ensure_shop_home()
 
-        if is_enabled(self.skill_replacement) and not skill then
-            run_phase("skill", function() self:replacement_skill() end)
-            skill = true
-            return true
-        end
         if not heal then
             heal = true
             if not is_enabled(self.do_not_heal) then
-                run_phase("heal", function() self:heal_sinner() end)
+                local heal_ok = run_phase("heal", function() return self:heal_sinner() end)
+                if heal_ok == false and not Auto.find_element("mirror/shop/shop_coins_assets.png") then
+                    log.warning(string.format("[shop F%s] 治疗后未能返回商店主页，跳过后续 buy/fuse/enhance 直接离店", tostring(layer)))
+                    sell, buy, fuse, enhance, skill = true, true, true, true, true
+                    return false
+                end
                 return true
             end
         end
@@ -102,6 +115,16 @@ function Shop:in_shop(layer)
                 run_phase("buy", function() self:buy_gifts() end)
                 return true
             end
+        end
+        -- 按速刷优先级：先买核心体系/合成材料饰品，再拿剩余经费执行技能替换。
+        if is_enabled(self.skill_replacement) and not skill then
+            if self._skill_post_buy_checked_floor == self.current_floor then
+                log.info(string.format("[shop F%s] 购买阶段已检查技能替换且未再刷新，跳过重复检查", tostring(layer)))
+            else
+                run_phase("skill", function() self:replacement_skill() end)
+            end
+            skill = true
+            return true
         end
         if not fuse then
             fuse = true
@@ -141,6 +164,11 @@ function Shop:in_shop(layer)
             log.warning(string.format("[shop F%s] 等待商店界面就绪超时", tostring(layer)))
             dump_shop_debug("shop_ready_timeout")
         end
+        -- @debug-begin
+        if ready_tries > 0 and type(Auto.debug_capture) == "function" then
+            Auto.debug_capture("shop", "shop_home_f" .. tostring(layer), nil, { floor = layer }, layer)
+        end
+        -- @debug-end
 
         while first_step() do end
 
@@ -166,6 +194,11 @@ function Shop:in_shop(layer)
             loop_count = loop_count - 1
             if loop_count == 32 then
                 log.warning(string.format("[shop F%s] 离店重试超过3次，切换 normal 识别模式", tostring(layer)))
+                -- @debug-begin
+                if type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("shop", "shop_leave_retry3_f" .. tostring(layer), nil, { floor = layer, retries = 3 }, layer)
+                end
+                -- @debug-end
                 Auto.set_model("normal")
             elseif loop_count < 32 then
                 Auto.set_model("normal")

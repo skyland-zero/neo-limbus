@@ -46,6 +46,7 @@ pub extern fn nlc_capture_screen(out: *Frame) c_int;
 pub extern fn nlc_capture_window(hwnd: ?*anyopaque, out: *Frame) c_int;
 pub extern fn nlc_capture_window_ex(hwnd: ?*anyopaque, known_seq: u64, out: *Frame, seq_out: ?*u64) c_int;
 pub extern fn nlc_capture_window_client_bgra_ex(hwnd: ?*anyopaque, dst_bgra: [*]u8, dst_cap: usize, known_seq: u64, w_out: *c_int, h_out: *c_int, backend_out: ?*c_int, seq_out: ?*u64) c_int;
+pub extern fn nlc_capture_window_client_bgra_pw(hwnd: ?*anyopaque, dst_bgra: [*]u8, dst_cap: usize, w_out: *c_int, h_out: *c_int) c_int;
 pub extern fn nlc_capture_window_client_bgra(hwnd: ?*anyopaque, dst_bgra: [*]u8, dst_cap: usize, w_out: *c_int, h_out: *c_int, backend_out: *c_int) c_int;
 pub extern fn nlc_wgc_shutdown() void;
 pub extern fn nlc_capture_trim_idle() void;

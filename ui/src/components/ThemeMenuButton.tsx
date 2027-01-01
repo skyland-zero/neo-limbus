@@ -1,16 +1,20 @@
 import { Canvas, Image, signal, Text, token, View, type CanvasRenderingContext2D } from "nsh";
 import { Button, Popover } from "nsh/base";
 import {
+  ambientMotionLevel,
   applyColorScheme,
   applyUiTheme,
   colorSchemePref,
   limbusBackdrop,
+  setAmbientMotionLevel,
   setLimbusBackdrop,
   uiTheme,
 } from "../store";
 import {
+  AMBIENT_MOTION_OPTIONS,
   LIMBUS_ASSETS,
   LIMBUS_BACKDROP_OPTIONS,
+  type AmbientMotionLevel,
   type LimbusBackdropId,
 } from "../themes/limbus";
 import type { ColorSchemePref } from "../types";
@@ -237,6 +241,21 @@ export function ThemeMenuButton() {
               }))}
               value={limbusBackdrop()}
               onChange={(v) => setLimbusBackdrop(v as LimbusBackdropId)}
+            />
+          </View>
+          <View class="gap-1.5">
+            <Text class="text-[11px] leading-[14px] font-medium text-muted-foreground">
+              氛围动效
+            </Text>
+            <SegmentedPills
+              testID="theme-menu-ambient-pills"
+              fullWidth
+              items={AMBIENT_MOTION_OPTIONS.map((o) => ({
+                value: o.id,
+                label: o.label,
+              }))}
+              value={ambientMotionLevel()}
+              onChange={(v) => setAmbientMotionLevel(v as AmbientMotionLevel)}
             />
           </View>
         </If>

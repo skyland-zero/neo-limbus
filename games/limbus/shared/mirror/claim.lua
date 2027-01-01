@@ -146,6 +146,45 @@ local function check_insufficient_modules_popup()
     return false
 end
 
+local function click_explore_end_reward_popup()
+    local h = tonumber(cfg.set_win_size) or 1080
+    local w = math.floor(h * 16 / 9)
+    local title = Auto.find_text_element({
+        "探索结束奖励", "探索結束獎勵", "exploration end reward",
+    }, {
+        math.floor(w * 0.30),
+        math.floor(h * 0.10),
+        math.floor(w * 0.70),
+        math.floor(h * 0.25),
+    })
+    if not title or title == false or type(title) ~= "table" then
+        return false
+    end
+    local btn = Auto.find_text_element({
+        "领取", "領取", "claim",
+    }, {
+        math.floor(w * 0.60),
+        math.floor(h * 0.70),
+        math.floor(w * 0.80),
+        math.floor(h * 0.82),
+    })
+    local bx, by
+    if btn and btn ~= false and type(btn) == "table" and btn[1] and btn[2] then
+        bx, by = btn[1], btn[2]
+    else
+        bx = math.floor(w * 0.672)
+        by = math.floor(h * 0.757)
+        log.warning(string.format(
+            "[claim] 探索结束奖励弹窗未识别到领取按钮，坐标兜底点击 (%d,%d)", bx, by
+        ))
+    end
+    log.info(string.format("[claim] 检测到探索结束奖励弹窗，点击领取 (%d,%d)", bx, by))
+    Auto.mouse_click({ bx, by })
+    Auto.sleep(0.8)
+    return true
+end
+M._click_explore_end_reward_popup = click_explore_end_reward_popup
+
 local function _run_reward_phase(self, run_start_time)
     log.info("开始进行镜牢奖励领取")
     local claim_t0 = Auto.wall_s()
@@ -195,11 +234,26 @@ local function _run_reward_phase(self, run_start_time)
         }) then
             return "continue"
         end
+        if click_explore_end_reward_popup() then
+            return "continue"
+        end
         if failed then
             Auto.mouse_click_blank()
             Auto.sleep(0.5)
             local complete_mirror_bbox = Auto.get_bbox("mirror/claim_reward/complete_mirror_100%_assets.png")
-            if Auto.find_text_element("100", complete_mirror_bbox) then
+            local c100_hit = Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png", { my_crop = complete_mirror_bbox, threshold = 0.85 }) ~= nil
+            if c100_hit then
+                log.info("[ocr_tpl] hit=complete_mirror_100 slot=claim_100")
+            else
+                c100_hit = Auto.find_text_element("100", complete_mirror_bbox) and true or false
+                log.info("[ocr_tpl] fallback=claim_100 hit=" .. tostring(c100_hit))
+                -- @debug-begin
+                if c100_hit and type(Auto.debug_capture) == "function" then
+                    Auto.debug_capture("ocr", "ocr_fb_claim_100", complete_mirror_bbox, { slot = "claim_100", ocr_hit = c100_hit }, nil)
+                end
+                -- @debug-end
+            end
+            if c100_hit then
                 failed = false
                 return "continue"
             end

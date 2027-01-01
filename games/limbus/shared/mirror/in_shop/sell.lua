@@ -70,6 +70,10 @@ function Shop:sell_gifts()
 
         if system_sell then
             local prot = self:get_protected_gift_names(self.current_floor)
+            local prot_ids = type(self.get_protected_gift_ids) == "function" and self:get_protected_gift_ids(self.current_floor) or {}
+            local h = tonumber(cfg.set_win_size) or 1080
+            local w = math.floor(h * 16 / 9)
+            local sc1080 = h / 1080
             for _, sell_system in ipairs(self.shop_sell_list) do
                 local my_sell_system = "mirror/shop/enhance_gifts/" .. sell_system .. ".png"
                 local sell_gift = Auto.find_element(my_sell_system)
@@ -80,10 +84,58 @@ function Shop:sell_gifts()
                     else
                         Auto.mouse_click({ sell_gift[1], sell_gift[2] })
                         Auto.sleep(tonumber(cfg.mouse_action_interval) or 0.18)
-                        if (#prot.zh > 0 or #prot.en > 0) and Auto.find_language_text(prot.zh, prot.en) then
+                        if #prot_ids > 0 and type(Auto.match_gift) == "function" then
+                            local modal_crop = {
+                                math.floor(w * 0.22),
+                                math.floor(h * 0.18),
+                                math.floor(w * 0.82),
+                                math.floor(h * 0.70),
+                            }
+                            local hits = Auto.match_gift({
+                                crop = modal_crop,
+                                sizes = { math.max(16, math.floor(160 * sc1080 + 0.5)) },
+                                candidate_ids = prot_ids,
+                                min_score = 0.75,
+                                top_k = 1,
+                            })
+                            if type(hits) == "table" and hits[1] ~= nil then
+                                protected = true
+                                log.info(string.format("[gift_match] slot=sell_protect id=%s score=%.3f sys=%s", tostring(hits[1].id), tonumber(hits[1].score) or 0, tostring(sell_system)))
+                                Auto.mouse_click_blank({ times = 1 })
+                            end
+                        end
+                        if not protected and (#prot.zh > 0 or #prot.en > 0) and Auto.find_language_text(prot.zh, prot.en) then
                             protected = true
                             log.info("[shop:protect] 跳过出售路线目标饰品: " .. tostring(sell_system))
+                            -- @debug-begin
+                            if type(Auto.debug_capture) == "function" then
+                                Auto.debug_capture("ocr", "ocr_need_sell_protect", nil, { slot = "sell_protect", sys = tostring(sell_system) }, self.current_floor)
+                            end
+                            -- @debug-end
                             Auto.mouse_click_blank({ times = 1 })
+                        end
+                        if not protected and (#prot.zh > 0 or #prot.en > 0) and type(Auto.get_text_from_screenshot) == "function" then
+                            local ok_r, raw_items = pcall(Auto.get_text_from_screenshot, nil, { only_text = true })
+                            if not ok_r then
+                                if util.is_cancel(raw_items) then error(raw_items, 0) end
+                            elseif type(raw_items) == "table" then
+                                local lines = raw_items.txts or raw_items
+                                for _, line in ipairs(lines) do
+                                    local snapped, dist = util.fuzzy_best_match(line, prot.zh)
+                                    if not snapped then snapped, dist = util.fuzzy_best_match(line, prot.en) end
+                                    if snapped ~= nil then
+                                        protected = true
+                                        log.info(string.format("[ocr_fuzzy] slot=sell_protect raw='%s' -> '%s' (d=%s)", util.utf8_trunc(line, 48), snapped, tostring(dist)))
+                                        -- @debug-begin
+                                        if type(Auto.debug_capture) == "function" then
+                                            Auto.debug_capture("ocr", "ocr_need_sell_protect", nil, { slot = "sell_protect_fuzzy", raw = util.utf8_trunc(line, 48), snapped = snapped }, self.current_floor)
+                                        end
+                                        -- @debug-end
+                                        Auto.mouse_click_blank({ times = 1 })
+                                        break
+                                    end
+                                end
+                            end
                         end
                     end
                     if not protected then
