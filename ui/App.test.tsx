@@ -7,14 +7,19 @@ import {
   cycleShowcaseFavorite,
   exportTeamsJson,
   importTeamsJson,
+  loadRemoteTeams,
   moveRotationTeam,
   moveShowcaseFavorite,
+  onAgentStatus,
   orderedRotationTeams,
+  persistTeamsRemote,
   pinRotationTeamFirst,
+  remoteTeamsLoaded,
   removeShowcaseFavoriteAt,
   rotateQueueOnce,
   rotationOverlaps,
   runningSummary,
+  setDataMode,
   setShowcaseMode,
   setShowcaseRotateIntervalSec,
   setShowcaseRotateOrder,
@@ -214,7 +219,7 @@ test("opens real built-in presets dialog and applies spiderweb exp preset", asyn
   await app.waitFor("经验采光（按属性）");
   await app.waitFor("纽本采光（按星期）");
   await app.press("id:preset-new-btn");
-  await app.waitFor("从内置预设新建（共 18 套）");
+  await app.waitFor("从内置预设新建（共 21 套）");
   await app.press("id:preset-card-spiderweb_exp_lux");
   await app.press("id:preset-apply-btn");
   await app.waitFor("新建编队 #04");
@@ -227,7 +232,7 @@ test("applies full 9-dimension preset, switches route/opening tabs, checks 15F i
   const app = await open("./App.tsx", WIDE);
   await app.press("id:dock-teams-btn");
   await app.press("id:preset-new-btn");
-  await app.waitFor("从内置预设新建（共 18 套）");
+  await app.waitFor("从内置预设新建（共 21 套）");
   await app.press("id:preset-card-hos_ryoshu_solo_hard");
   await app.press("id:preset-apply-btn");
   await app.waitFor("出战 12/12 · 首发 7 · 替补 5");
@@ -310,16 +315,16 @@ test("switches stats views (runs/days/teams), opens run detail dialog, and confi
   await app.press("取消");
 });
 
-test("validates all 18 presets, 16 routes, embedded team codes, strategies, and JSON codec", () => {
-  expect(TEAM_PRESETS.length).toBe(18);
-  expect(MIRROR_ROUTES.length).toBe(16);
+test("validates all 21 presets, 19 routes, embedded team codes, strategies, and JSON codec", () => {
+  expect(TEAM_PRESETS.length).toBe(21);
+  expect(MIRROR_ROUTES.length).toBe(19);
   expect(OBSERVE_GIFTS.length).toBe(12);
   expect(OBSERVE_GIFTS.find((g) => g.key === "spiderweb_entangled_in_red")?.verified).toBe(true);
   expect(BUILTIN_STRATEGIES.length).toBe(8);
 
   const mirrorCount = TEAM_PRESETS.filter((p) => p.purpose === "mirror").length;
   const dailyCount = TEAM_PRESETS.filter((p) => p.purpose === "luxcavation").length;
-  expect(mirrorCount).toBe(15);
+  expect(mirrorCount).toBe(18);
   expect(dailyCount).toBe(3);
 
   const routeIds = new Set(MIRROR_ROUTES.map((r) => r.routeId));
@@ -351,8 +356,27 @@ test("validates all 18 presets, 16 routes, embedded team codes, strategies, and 
   const hcPreset = TEAM_PRESETS.find((p) => p.id === "haute_couture_dual_template")!;
   const hcDraft = applyPresetToDraft(hcPreset, 4);
   expect(hcDraft.mirror.routeId).toBe("haute_couture_charge_tremor_route");
+  expect(hcDraft.difficultyLimit).toBe("normal");
+  expect(hcDraft.mirror.floorCount).toBe(5);
+  expect(hcDraft.mirror.ignoreShop).toEqual([0, 0, 0, 0, 1]);
+  expect(hcDraft.mirror.secondSystemFuseIV).toBe(false);
   expect(hcDraft.mirror.skillReplacement).toBe(true);
   expect(hcDraft.mirror.skillReplacementSelect).toBe(2);
+  const rougePreset = TEAM_PRESETS.find((p) => p.id === "le_rouge_bleed_s8")!;
+  const rougeDraft = applyPresetToDraft(rougePreset, 7);
+  expect(rougeDraft.mirror.routeId).toBe("le_rouge_bleed_route");
+  expect(rougeDraft.mirror.secondSystem).toBe("charge");
+  const poiseModernPreset = TEAM_PRESETS.find((p) => p.id === "poise_modern_spider_bl")!;
+  const poiseModernDraft = applyPresetToDraft(poiseModernPreset, 8);
+  expect(poiseModernDraft.mirror.routeId).toBe("poise_modern_route");
+  expect(poiseModernDraft.mirror.secondSystem).toBe("slash");
+  const hc15Preset = TEAM_PRESETS.find((p) => p.id === "haute_couture_dual_15f_hard")!;
+  const hc15Draft = applyPresetToDraft(hc15Preset, 6);
+  expect(hc15Draft.mirror.routeId).toBe("haute_couture_charge_tremor_15f_route");
+  expect(hc15Draft.difficultyLimit).toBe("hard");
+  expect(hc15Draft.mirror.floorCount).toBe(15);
+  expect(hc15Draft.mirror.ignoreShop).toEqual([0, 0, 0, 0, 0]);
+  expect(hc15Draft.mirror.secondSystemFuseIV).toBe(true);
   const low15Preset = TEAM_PRESETS.find((p) => p.id === "hos_ryoshu_solo_15f_low_starlight")!;
   const low15Draft = applyPresetToDraft(low15Preset, 5);
   expect(low15Draft.mirror.routeId).toBe("hos_ryoshu_solo_15f_low_starlight_route");
@@ -705,4 +729,76 @@ test("defaults drive tab to preview and picks overflow tasks via grouped popover
   await app.waitFor("启动");
   expect(app.texts()).toContain("经验本");
   expect(app.texts()).not.toContain("运行监控");
+});
+
+test("retries remote team loading when backend comes online or restarts and skips mock overwrite", async () => {
+  const savedFetch = globalThis.fetch;
+  const savedExport = exportTeamsJson("all");
+  const baseTeam = teams()[0]!;
+  const backendPayload = {
+    version: 1,
+    teams: [
+      { ...baseTeam, id: "team-1", number: 1, name: "远端单通", purpose: "mirror", enabledInRotation: true, queuePosition: 1 },
+      { ...baseTeam, id: "team-4", number: 4, name: "远端黑派", purpose: "mirror", enabledInRotation: true, queuePosition: 2 },
+    ],
+  };
+  let teamsGetCount = 0;
+  let teamsPutCount = 0;
+  let failTeams = true;
+
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method ?? "GET").toUpperCase();
+    if (url.endsWith("/api/teams")) {
+      if (method === "PUT") {
+        teamsPutCount++;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      teamsGetCount++;
+      if (failTeams) {
+        throw new Error("backend offline");
+      }
+      return new Response(JSON.stringify(backendPayload), { status: 200 });
+    }
+    if (url.endsWith("/api/status")) {
+      return new Response(JSON.stringify({ connected: true, status_rev: 1, task_id: "", stage: "空闲", instance_id: 100 }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true, items: [], devices: [], identities: [], egos: [] }), { status: 200 });
+  }) as typeof globalThis.fetch;
+
+  try {
+    setDataMode("real", true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(remoteTeamsLoaded()).toBe(false);
+    expect(teamsGetCount >= 1).toBe(true);
+
+    // Must not overwrite backend with mock teams before remote load succeeds
+    persistTeamsRemote();
+    expect(teamsPutCount).toBe(0);
+
+    // Backend comes online with a new instance_id: onAgentStatus triggers reload
+    failTeams = false;
+    onAgentStatus({ connected: true, status_rev: 2, task_id: "", stage: "空闲", instance_id: 101 });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(remoteTeamsLoaded()).toBe(true);
+    expect(orderedRotationTeams().map((t) => t.number)).toEqual([1, 4]);
+
+    // Backend restarts (new instance_id): reloads remote teams again
+    const prevGets = teamsGetCount;
+    onAgentStatus({ connected: true, status_rev: 1, task_id: "", stage: "空闲", instance_id: 202 });
+    await new Promise((r) => setTimeout(r, 40));
+    expect(teamsGetCount > prevGets).toBe(true);
+    expect(remoteTeamsLoaded()).toBe(true);
+
+    // Direct loadRemoteTeams resolves true
+    expect(await loadRemoteTeams({ force: true })).toBe(true);
+
+    // Now that remote teams are loaded, persistTeamsRemote is allowed to PUT
+    persistTeamsRemote();
+    expect(teamsPutCount).toBe(1);
+  } finally {
+    setDataMode("mock", true);
+    globalThis.fetch = savedFetch;
+    importTeamsJson(savedExport, "all");
+  }
 });

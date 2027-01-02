@@ -26,30 +26,71 @@
     },
     {
       "routeId": "haute_couture_charge_tremor_route",
-      "nameZh": "黑派充震 · 双系震充路线",
-      "nameEn": "Haute Couture Le Noir Charge-Tremor Route",
-      "summaryZh": "主充能副震颤：1F 自动工厂/泛用 → 2F 地狱鸡 → 3F 句点 → 4F 憎恶与绝望 → 5F 2号线/20区奇迹；困牢中后期补时杀、LCB体检、快车复刻与教材。",
-      "floorCounts": [5, 15],
+      "nameZh": "黑派充震 · 普牢 5F 速刷路线",
+      "nameEn": "Haute Couture Le Noir Normal 5F Speed Route",
+      "summaryZh": "普牢 5F 速刷：1F 赌徒/遗忘/信仰 → 2F 地狱鸡/赌徒 → 3F 当斩/当贯 → 4F 句点/20区奇迹/某个世界 → 5F 某个世界/穿刺者（避开压抑/落泪/清扫/时杀/沉迷）；1–4F 进店跳过 5F（实测压低战斗耗时），关闭副系 T4 强合与治疗，移除快感/黑焰烟斗/齿轮碎片。",
+      "floorCounts": [5],
       "floorThemePacks": [
-        { "startFloor": 1, "endFloor": 1, "packs": ["automated", "自动", "unloving", "无慈悲", "forgot", "遗忘", "gambl", "赌徒"] },
-        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘", "automated", "自动"] },
-        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "certain", "某个世界", "chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘"] },
-        { "startFloor": 4, "endFloor": 4, "packs": ["Hatred", "憎恶与绝望", "bullet", "句点", "certain", "某个世界", "chick", "地狱鸡"] },
-        { "startFloor": 5, "endFloor": 5, "packs": ["line2", "2号线", "miracle", "第20区的奇迹", "time", "时间杀人", "certain", "某个世界", "bullet", "句点"] },
-        { "startFloor": 6, "endFloor": 10, "packs": ["time", "时间杀人", "体检", "line2", "2号线", "miracle", "第20区的奇迹", "Text", "教材"] },
+        { "startFloor": 1, "endFloor": 1, "packs": ["gambl", "赌徒", "forgot", "遗忘", "faith", "信仰", "automated", "自动"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["cleaved", "当斩", "pierced", "当贯", "certain", "某个世界", "gambl", "赌徒", "forgot", "遗忘"] },
+        { "startFloor": 4, "endFloor": 4, "packs": ["bullet", "句点", "miracle", "第20区的奇迹", "区的奇", "certain", "某个世界", "chick", "地狱鸡"] },
+        { "startFloor": 5, "endFloor": 5, "packs": ["certain", "某个世界", "penetra", "穿刺者"] }
+      ],
+      "targetGifts": [
+        { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": false },
+        { "id": "charge_type_gloves", "nameZh": "充能式手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "coupled_oscillation", "nameZh": "震颤耦合", "nameEn": "Coupled Oscillation", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "perpetual_motion_i", "nameZh": "第一类永动机", "nameEn": "T-1 Perpetual Motion Machine", "startFloor": 1, "endFloor": 5, "priority": 15, "protected": true, "required": false },
+        { "id": "crushed_memory", "nameZh": "粉碎的记忆", "nameEn": "Crushed Memory", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false },
+        { "id": "melted_eyeball", "nameZh": "融化的眼球", "nameEn": "Melted Eyeball", "startFloor": 1, "endFloor": 5, "priority": 25, "protected": true, "required": false },
+        { "id": "chicken_sauce", "nameZh": "探戈鸡酱料", "nameEn": "Tango Marinade", "startFloor": 2, "endFloor": 5, "priority": 30, "protected": true, "required": false },
+        { "id": "camellia_branch", "nameZh": "山茶花枝", "nameEn": "Spicebush Branch", "startFloor": 1, "endFloor": 5, "priority": 45, "protected": false, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "perpetual_motion_i", "resultNameZh": "第一类永动机", "materials": ["护腕", "物理屏蔽力场", "1B型八角螺栓"], "startFloor": 1, "endFloor": 5, "keyword": "charge", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": true, "targetOrder": 2, "mode": 1 },
+      "shopDefaults": {
+        "shopStrategy": "balanced",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "haute_couture_charge_tremor_15f_route",
+      "nameZh": "黑派充震完全体 · 困难 15F 路线",
+      "nameEn": "Haute Couture Le Noir Hard 15F Complete Route",
+      "summaryZh": "困难 15F 完全体：1F 赌徒/遗忘/自动 → 2F 地狱鸡 → 3F 句点/某个世界 → 4–10F 保存的信念（黑派专属包，掉休闲裤/玛丽珍鞋/珠针）/憎恶与绝望/时杀/LCB体检/2号线/教材 → 11–15F WARP快车复刻/时杀/3号线/1号线/教材；全开双系双 T4 合成与全层商店。",
+      "floorCounts": [15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["gambl", "赌徒", "forgot", "遗忘", "automated", "自动", "faith", "信仰"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒", "forgot", "遗忘"] },
+        { "startFloor": 3, "endFloor": 3, "packs": ["bullet", "句点", "certain", "某个世界", "chick", "地狱鸡", "gambl", "赌徒"] },
+        { "startFloor": 4, "endFloor": 5, "packs": ["creed", "保存的", "Hatred", "憎恶与绝望", "bullet", "句点", "miracle", "第20区的奇迹", "区的奇", "certain", "某个世界"] },
+        { "startFloor": 6, "endFloor": 10, "packs": ["creed", "保存的", "time", "时间杀人", "体检", "line2", "2号线", "miracle", "第20区的奇迹", "Text", "教材"] },
         { "startFloor": 11, "endFloor": 15, "packs": ["WARP", "warp", "快车", "mowe", "time", "时间杀人", "line3", "3号线", "line1", "1号线", "Text", "教材"] }
       ],
       "targetGifts": [
         { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 15, "priority": 1, "protected": true, "required": false },
-        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 15, "priority": 5, "protected": true, "required": false },
-        { "id": "coupled_oscillation", "nameZh": "震颤耦合", "nameEn": "Coupled Oscillation", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": false },
-        { "id": "perpetual_motion_i", "nameZh": "第一类永动机", "nameEn": "Perpetual Motion Machine I", "startFloor": 1, "endFloor": 15, "priority": 15, "protected": true, "required": false },
-        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine V", "startFloor": 1, "endFloor": 15, "priority": 20, "protected": true, "required": false },
-        { "id": "charge_type_gloves", "nameZh": "充能式手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 25, "protected": true, "required": false },
-        { "id": "darkflame_smoking_pipe", "nameZh": "黑焰烟斗", "nameEn": "Darkflame Smoking Pipe", "startFloor": 3, "endFloor": 15, "priority": 30, "protected": true, "required": false },
-        { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 15, "priority": 35, "protected": true, "required": false },
+        { "id": "coupled_oscillation", "nameZh": "震颤耦合", "nameEn": "Coupled Oscillation", "startFloor": 1, "endFloor": 15, "priority": 5, "protected": true, "required": false },
+        { "id": "perpetual_motion_i", "nameZh": "第一类永动机", "nameEn": "T-1 Perpetual Motion Machine", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": false },
+        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "T-5 Perpetual Motion Machine", "startFloor": 1, "endFloor": 15, "priority": 15, "protected": true, "required": false },
+        { "id": "charge_type_gloves", "nameZh": "充能式手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 20, "protected": true, "required": false },
+        { "id": "maison_du_noir_slacks", "nameZh": "黑派品牌世家休闲裤", "nameEn": "Maison du Noir Slacks", "startFloor": 4, "endFloor": 15, "priority": 22, "protected": true, "required": false },
+        { "id": "le_noir_mary_janes", "nameZh": "黑派玛丽珍鞋", "nameEn": "Le Noir Mary Janes", "startFloor": 4, "endFloor": 15, "priority": 24, "protected": true, "required": false },
+        { "id": "straight_pin_needleworks", "nameZh": "裁缝之王的珠针", "nameEn": "Straight Pin of the King of Needleworks", "startFloor": 4, "endFloor": 15, "priority": 26, "protected": true, "required": false },
+        { "id": "melted_eyeball", "nameZh": "融化的眼球", "nameEn": "Melted Eyeball", "startFloor": 1, "endFloor": 15, "priority": 30, "protected": true, "required": false },
+        { "id": "crushed_memory", "nameZh": "粉碎的记忆", "nameEn": "Crushed Memory", "startFloor": 1, "endFloor": 15, "priority": 35, "protected": true, "required": false },
         { "id": "chicken_sauce", "nameZh": "探戈鸡酱料", "nameEn": "Tango Marinade", "startFloor": 2, "endFloor": 15, "priority": 40, "protected": true, "required": false },
-        { "id": "camellia_branch", "nameZh": "山茶花枝", "nameEn": "Camellia Branch", "startFloor": 1, "endFloor": 15, "priority": 45, "protected": true, "required": false }
+        { "id": "camellia_branch", "nameZh": "山茶花枝", "nameEn": "Spicebush Branch", "startFloor": 1, "endFloor": 15, "priority": 45, "protected": true, "required": false }
       ],
       "fusionRecipes": [
         { "resultId": "perpetual_motion_i", "resultNameZh": "第一类永动机", "materials": ["护腕", "物理屏蔽力场", "1B型八角螺栓"], "startFloor": 1, "endFloor": 15, "keyword": "charge", "skipIfPseudoSolo": false },
@@ -290,7 +331,7 @@
         { "id": "ashes_to_ashes", "nameZh": "土归土", "nameEn": "Ashes to Ashes", "startFloor": 1, "endFloor": 5, "priority": 20, "protected": true, "required": false }
       ],
       "fusionRecipes": [
-        { "resultId": "soothe_the_dead", "resultNameZh": "镇魂", "materials": ["尘归尘", "土归土"], "startFloor": 2, "endFloor": 5, "keyword": "burn", "skipIfPseudoSolo": false }
+        { "resultId": "soothe_the_dead", "resultNameZh": "镇魂", "materials": ["尘归尘", "土归土", "烹饪秘诀书"], "startFloor": 2, "endFloor": 5, "keyword": "burn", "skipIfPseudoSolo": false }
       ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
@@ -318,11 +359,14 @@
       ],
       "targetGifts": [
         { "id": "bloody_mist", "nameZh": "血雾", "nameEn": "Bloody Mist", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "the_familys_resentment", "nameZh": "家人的怨恨", "nameEn": "The Family's Resentment", "startFloor": 1, "endFloor": 15, "priority": 8, "protected": true, "required": false },
         { "id": "smokes_and_wires", "nameZh": "烟霾与铁丝网", "nameEn": "Smokes and Wires", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "bloody_flesh_fleshy_blood", "nameZh": "由血而成之肉，由肉而成之血", "nameEn": "Bloody Flesh, Fleshy Blood", "startFloor": 1, "endFloor": 15, "priority": 18, "protected": true, "required": false },
+        { "id": "hardblood_glaive", "nameZh": "硬血长柄刀", "nameEn": "Hardblood Glaive", "startFloor": 1, "endFloor": 15, "priority": 22, "protected": true, "required": false },
         { "id": "white_gossypium", "nameZh": "白棉花", "nameEn": "White Gossypium", "startFloor": 1, "endFloor": 5, "priority": 40, "protected": false, "required": false }
       ],
       "fusionRecipes": [
-        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "锈蚀的笼头"], "startFloor": 1, "endFloor": 5, "keyword": "bleed", "skipIfPseudoSolo": false }
+        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "锈蚀的笼头", "虔诚"], "startFloor": 1, "endFloor": 5, "keyword": "bleed", "skipIfPseudoSolo": false }
       ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
@@ -353,11 +397,14 @@
       "targetGifts": [
         { "id": "chicken_breast", "nameZh": "干巴柴涩鸡胸肉", "nameEn": "Dry-to-the-Bone Breast", "startFloor": 2, "endFloor": 5, "priority": 1, "protected": true, "required": true },
         { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "cultivation_cut_file_carve_polish", "nameZh": "切磋琢磨", "nameEn": "Cultivation: Cut, File, Carve, Polish", "startFloor": 1, "endFloor": 15, "priority": 8, "protected": true, "required": false },
         { "id": "thunderbranch", "nameZh": "雷击木", "nameEn": "Thunderbranch", "startFloor": 1, "endFloor": 5, "priority": 10, "protected": true, "required": false },
         { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 12, "protected": true, "required": false },
         { "id": "gear_shrapnel", "nameZh": "齿轮碎片", "nameEn": "Gear Shrapnel", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
       ],
-      "fusionRecipes": [],
+      "fusionRecipes": [
+        { "resultId": "cultivation_cut_file_carve_polish", "resultNameZh": "切磋琢磨", "materials": ["品德 - 智", "品德 - 勇", "品德 - 仁"], "startFloor": 1, "endFloor": 15, "keyword": "rupture", "skipIfPseudoSolo": false }
+      ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
         "shopStrategy": "aggressive_fuse",
@@ -418,11 +465,13 @@
       "targetGifts": [
         { "id": "lucky_pouch", "nameZh": "福袋", "nameEn": "Lucky Pouch", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
         { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
-        { "id": "native_sword_manual", "nameZh": "本国剑谱", "nameEn": "Cultivation / Sword Manual", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
+        { "id": "the_book_of_the_homeland_swordplay", "nameZh": "本国剑谱", "nameEn": "The Book of the Homeland Swordplay", "startFloor": 3, "endFloor": 5, "priority": 10, "protected": true, "required": false },
         { "id": "broken_greatsword", "nameZh": "破碎的巨剑", "nameEn": "Broken Greatsword", "startFloor": 3, "endFloor": 5, "priority": 15, "protected": true, "required": false },
         { "id": "sundered_memory", "nameZh": "切开的记忆", "nameEn": "Sundered Memory", "startFloor": 3, "endFloor": 5, "priority": 20, "protected": true, "required": false }
       ],
-      "fusionRecipes": [],
+      "fusionRecipes": [
+        { "resultId": "the_book_of_the_homeland_swordplay", "resultNameZh": "本国剑谱", "materials": ["磨损的砥石", "红色流苏", "无纹的刀镡"], "startFloor": 3, "endFloor": 15, "keyword": "slash", "skipIfPseudoSolo": false }
+      ],
       "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 3 },
       "shopDefaults": {
         "shopStrategy": "aggressive_fuse",
@@ -441,16 +490,19 @@
       "routeId": "charge_warp_route",
       "nameZh": "充能 W社 · 第五类永动机路线",
       "nameEn": "Charge W-Corp Perpetual Motion Route",
-      "summaryZh": "走 WRAP 快车复刻包凑充能组件并合第五类永动机，稳健全自动无断层风险。",
+      "summaryZh": "走 WRAP 快车复刻包凑充能组件，合成第五类永动机与 C 型清扫人员装备套组，稳健全自动无断层风险。",
       "floorCounts": [5, 15],
       "floorThemePacks": [
         { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "automated", "自动", "chick", "地狱鸡"] },
         { "startFloor": 3, "endFloor": 5, "packs": ["WARP", "快车", "mowe", "Hatred", "憎恶与绝望"] }
       ],
       "targetGifts": [
-        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true }
+        { "id": "perpetual_motion_v", "nameZh": "第五类永动机", "nameEn": "Perpetual Motion Machine", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
+        { "id": "cleanup_agent_gear_set_c", "nameZh": "C型清扫人员装备套组", "nameEn": "Cleanup Agent Gear Set C", "startFloor": 1, "endFloor": 15, "priority": 8, "protected": true, "required": false }
       ],
-      "fusionRecipes": [],
+      "fusionRecipes": [
+        { "resultId": "cleanup_agent_gear_set_c", "resultNameZh": "C型清扫人员装备套组", "materials": ["E型次元短剑", "便携式力场电池", "W公司制式帽子"], "startFloor": 1, "endFloor": 15, "keyword": "charge", "skipIfPseudoSolo": false }
+      ],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
       "shopDefaults": {
         "shopStrategy": "balanced",
@@ -469,7 +521,7 @@
       "routeId": "tremor_downpour_route",
       "nameZh": "震颤 · 快感暴雨真伤路线",
       "nameEn": "Tremor Downpour True-Damage Route",
-      "summaryZh": "优先凑暴雨与快感，配合全员守备触发真实伤害清场。",
+      "summaryZh": "黎明烧震 + 楔子呼震 + 拇指指挥官混合路线：优先暴雨/快感与指挥官专属「为了指挥官」，常规胜率 P 稳定推进。",
       "floorCounts": [5],
       "floorThemePacks": [
         { "startFloor": 1, "endFloor": 2, "packs": ["unloving", "无慈悲", "chick", "地狱鸡"] },
@@ -477,7 +529,8 @@
       ],
       "targetGifts": [
         { "id": "downpour", "nameZh": "暴雨", "nameEn": "Downpour", "startFloor": 1, "endFloor": 5, "priority": 1, "protected": true, "required": true },
-        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false }
+        { "id": "thrill", "nameZh": "快感", "nameEn": "Thrill", "startFloor": 1, "endFloor": 5, "priority": 5, "protected": true, "required": false },
+        { "id": "for_the_capo", "nameZh": "为了指挥官", "nameEn": "For the Capo", "startFloor": 1, "endFloor": 15, "priority": 10, "protected": true, "required": false }
       ],
       "fusionRecipes": [],
       "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
@@ -554,6 +607,77 @@
         "onlySystemFuse": false,
         "maxKeywordRefresh": 1,
         "maxNormalRefresh": 1
+      }
+    },
+    {
+      "routeId": "le_rouge_bleed_route",
+      "nameZh": "红派流血 · 充能血雾路线",
+      "nameEn": "Haute Couture Le Rouge Bleed Route",
+      "summaryZh": "Season 8 红派四核 + 环指双核：1F 赌徒/遗忘/无慈悲 → 2F 地狱鸡 → 3–5F 句点/某个世界/穿刺者（困难额外追保存的信念/血腥味）；强合血雾并保护过时的红派服饰与充能式手套。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["gambl", "赌徒", "forgot", "遗忘", "unloving", "无慈悲"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["bullet", "句点", "certain", "某个世界", "penetra", "穿刺者", "creed", "保存的", "血腥味"] }
+      ],
+      "targetGifts": [
+        { "id": "bloody_mist", "nameZh": "血雾", "nameEn": "Bloody Mist", "startFloor": 1, "endFloor": 15, "priority": 1, "protected": true, "required": true },
+        { "id": "smokes_and_wires", "nameZh": "烟霾与铁丝网", "nameEn": "Smokes and Wires", "startFloor": 1, "endFloor": 15, "priority": 8, "protected": true, "required": false },
+        { "id": "out_of_style_rouge_clothing", "nameZh": "过时的红派服饰", "nameEn": "Out-of-style Rouge Clothing", "startFloor": 1, "endFloor": 15, "priority": 12, "protected": true, "required": false },
+        { "id": "charge_type_gloves", "nameZh": "充能式手套", "nameEn": "Charge-type Gloves", "startFloor": 1, "endFloor": 15, "priority": 18, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "bloody_mist", "resultNameZh": "血雾", "materials": ["烟霾与铁丝网", "锈蚀的笼头", "虔诚"], "startFloor": 1, "endFloor": 15, "keyword": "bleed", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": false, "targetOrder": 0, "mode": 0 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
+      }
+    },
+    {
+      "routeId": "poise_modern_route",
+      "nameZh": "现代呼吸 · 蜘蛛巢剑契混搭路线",
+      "nameEn": "Modern Poise House of Spiders + BL Route",
+      "summaryZh": "蜘蛛巢良秀/李箱/辛克莱 + 剑契头领默 + LCD 玛 + 食指代行堂：1F 无慈悲/赌徒/自动 → 2F 地狱鸡 → 3–5F 肉斩骨断/句点/某个世界/经验记忆；合成并保本国剑谱、明镜止水与福袋。",
+      "floorCounts": [5, 15],
+      "floorThemePacks": [
+        { "startFloor": 1, "endFloor": 1, "packs": ["unloving", "无慈悲", "gambl", "赌徒", "automated", "自动"] },
+        { "startFloor": 2, "endFloor": 2, "packs": ["chick", "地狱鸡", "gambl", "赌徒"] },
+        { "startFloor": 3, "endFloor": 5, "packs": ["bones", "肉斩骨断", "bullet", "句点", "certain", "某个世界", "经验记忆"] }
+      ],
+      "targetGifts": [
+        { "id": "clear_mirror_calm_water", "nameZh": "明镜止水", "nameEn": "Clear Mirror, Calm Water", "startFloor": 1, "endFloor": 15, "priority": 1, "protected": true, "required": true },
+        { "id": "lucky_pouch", "nameZh": "福袋", "nameEn": "Lucky Pouch", "startFloor": 1, "endFloor": 15, "priority": 5, "protected": true, "required": false },
+        { "id": "the_book_of_the_homeland_swordplay", "nameZh": "本国剑谱", "nameEn": "The Book of the Homeland Swordplay", "startFloor": 3, "endFloor": 15, "priority": 10, "protected": true, "required": false },
+        { "id": "broken_greatsword", "nameZh": "破碎的巨剑", "nameEn": "Broken Greatsword", "startFloor": 3, "endFloor": 15, "priority": 15, "protected": true, "required": false },
+        { "id": "sundered_memory", "nameZh": "切开的记忆", "nameEn": "Sundered Memory", "startFloor": 3, "endFloor": 15, "priority": 20, "protected": true, "required": false },
+        { "id": "nebulizer", "nameZh": "雾化吸入器", "nameEn": "Nebulizer", "startFloor": 1, "endFloor": 15, "priority": 25, "protected": false, "required": false },
+        { "id": "stone_tomb", "nameZh": "石冢", "nameEn": "Stone Tomb", "startFloor": 1, "endFloor": 5, "priority": 35, "protected": true, "required": false }
+      ],
+      "fusionRecipes": [
+        { "resultId": "the_book_of_the_homeland_swordplay", "resultNameZh": "本国剑谱", "materials": ["磨损的砥石", "红色流苏", "无纹的刀镡"], "startFloor": 3, "endFloor": 15, "keyword": "slash", "skipIfPseudoSolo": false }
+      ],
+      "skillReplacement": { "enabled": true, "targetOrder": 0, "mode": 3 },
+      "shopDefaults": {
+        "shopStrategy": "aggressive_fuse",
+        "ignoreShop": [0, 0, 0, 0, 1],
+        "doNotBuy": false,
+        "doNotFuse": false,
+        "doNotEnhance": false,
+        "doNotSell": true,
+        "doNotHeal": true,
+        "onlySystemFuse": true,
+        "maxKeywordRefresh": 1,
+        "maxNormalRefresh": 2
       }
     }
   ]

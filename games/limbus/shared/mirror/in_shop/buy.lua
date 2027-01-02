@@ -127,7 +127,9 @@ function Shop:ego_gift_to_power_up()
                     return upgrades > 0, "confirm_missing", upgrades
                 end
                 upgrades = upgrades + 1
-                Auto.sleep(0.8)
+                util.poll_until(Auto, function()
+                    return not Auto.find_element("mirror/shop/power_up_confirm_assets.png")
+                end, 0.8, 0.15)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
                 end
@@ -387,6 +389,10 @@ function Shop:buy_gifts()
                 wait_connecting_clear(3.0)
             else
                 miss_streak = miss_streak + 1
+                log.info(string.format(
+                    "[shop:buy] 点击 %s 饰品未弹出购买按钮(可能已购买或经费不足) pos=(%.0f,%.0f) miss=%d",
+                    tostring(system_name), tonumber(gift[1]) or 0, tonumber(gift[2]) or 0, miss_streak
+                ))
                 if Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png", { take_screenshot = true }) then
                     Auto.sleep(0.2)
                 end
@@ -503,6 +509,7 @@ function Shop:buy_gifts()
         end
 
         -- 按镜牢速刷商店优先级：刷新后先买本体系/副体系核心饰品，再拿剩余经费做技能替换。
+        local skip_cost_ocr = false
         if pending_skill_after_refresh then
             pending_skill_after_refresh = false
             wait_connecting_clear(3.0)
@@ -512,15 +519,34 @@ function Shop:buy_gifts()
                 self:replacement_skill()
                 self._skill_post_buy_checked_floor = self.current_floor
                 -- Ensure shop coin box is visible again before reading remaining money.
-                local coins_deadline = Auto.now_s() + 2.5
-                for _ = 1, 13 do
+                local shop_home_ok = false
+                local coins_deadline = Auto.now_s() + 3.5
+                for _ = 1, 18 do
                     if Auto.find_element("mirror/shop/shop_coins_assets.png", { take_screenshot = true }) then
+                        shop_home_ok = true
                         break
                     end
                     if Auto.now_s() >= coins_deadline then
                         break
                     end
                     Auto.sleep(0.2)
+                end
+                if not shop_home_ok then
+                    if Auto.click_element("mirror/shop/return_assets.png")
+                        or Auto.click_element("mirror/shop/heal_sinner/heal_sinner_return_assets.png")
+                    then
+                        for _ = 1, 5 do
+                            Auto.sleep(0.2)
+                            if Auto.find_element("mirror/shop/shop_coins_assets.png", { take_screenshot = true }) then
+                                shop_home_ok = true
+                                break
+                            end
+                        end
+                    end
+                end
+                if not shop_home_ok then
+                    skip_cost_ocr = true
+                    log.warning("[shop:buy] 技能替换后未回到商店主页（可能仍被弹窗遮挡），跳过本轮余额 OCR")
                 end
             end
         end
@@ -529,11 +555,14 @@ function Shop:buy_gifts()
             error(RestartGame, 0)
         end
 
-        local my_remaining_money = self:_get_cost()
-        if my_remaining_money < 0 then
-            Auto.sleep(0.35)
-            if Auto.take_screenshot() ~= nil then
-                my_remaining_money = self:_get_cost()
+        local my_remaining_money = -1
+        if not skip_cost_ocr then
+            my_remaining_money = self:_get_cost()
+            if my_remaining_money < 0 then
+                Auto.sleep(0.35)
+                if Auto.take_screenshot() ~= nil then
+                    my_remaining_money = self:_get_cost()
+                end
             end
         end
         if money_start == nil or (money_start < 0 and my_remaining_money >= 0) then money_start = my_remaining_money end
@@ -581,10 +610,10 @@ function Shop:buy_gifts()
                     end
                 end
                 keyword_refresh_count = keyword_refresh_count + 1
-                bought_by_sys = {}
+                -- 已购买槽位在商店刷新后仍保留在底部，保留 bought_by_sys 防止重复点击灰掉的已购买饰品。
                 self._skill_post_buy_checked_floor = nil
                 Auto.mouse_click_blank()
-                Auto.sleep(0.45)
+                Auto.sleep(0.22)
                 wait_connecting_clear(4.0)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
@@ -594,15 +623,15 @@ function Shop:buy_gifts()
             end
         end
 
-        if normal_refresh_count < self.max_normal_refresh and my_remaining_money >= 200 then
+        if normal_refresh_count < self.max_normal_refresh and my_remaining_money >= 230 then
             if not Auto.find_element("mirror/shop/shop_coins_assets.png") then
                 Auto.mouse_click_blank({ times = 1 })
             end
             if Auto.click_element("mirror/shop/refresh_assets.png") then
                 normal_refresh_count = normal_refresh_count + 1
-                bought_by_sys = {}
+                -- 已购买槽位在商店刷新后仍保留在底部，保留 bought_by_sys 防止重复点击灰掉的已购买饰品。
                 self._skill_post_buy_checked_floor = nil
-                Auto.sleep(0.45)
+                Auto.sleep(0.22)
                 wait_connecting_clear(4.0)
                 if retry_mod.retry() == false then
                     error(RestartGame, 0)
@@ -612,7 +641,7 @@ function Shop:buy_gifts()
             end
         end
 
-        if my_remaining_money >= 0 and my_remaining_money < 200 then
+        if my_remaining_money >= 0 and my_remaining_money < 230 then
             stop_reason = "low_money"
         elseif keyword_refresh_count >= self.max_keyword_refresh and normal_refresh_count >= self.max_normal_refresh then
             stop_reason = "refresh_exhausted"

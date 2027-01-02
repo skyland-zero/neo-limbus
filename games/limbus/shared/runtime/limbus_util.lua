@@ -632,6 +632,29 @@ function U.is_cancel(err)
     return string.find(s, "__neo_cancelled__", 1, true) ~= nil or string.find(s, "flow lua: cancelled", 1, true) ~= nil
 end
 
+-- Poll a lightweight predicate after taking a fresh screenshot, exiting as soon as it succeeds.
+-- Bounded by both wall deadline and max_iters so frozen mock clocks cannot spin forever.
+function U.poll_until(auto, cond_fn, timeout_s, interval_s)
+    local step_s = math.max(0.05, tonumber(interval_s) or 0.15)
+    local max_s = math.max(step_s, tonumber(timeout_s) or 0.8)
+    local max_iters = math.max(1, math.ceil(max_s / step_s) + 1)
+    local deadline = auto.now_s() + max_s
+    for _ = 1, max_iters do
+        local remain = deadline - auto.now_s()
+        if remain <= 0 then break end
+        auto.sleep(math.min(step_s, remain))
+        if auto.take_screenshot() ~= nil then
+            local ok, res = pcall(cond_fn)
+            if not ok then
+                if U.is_cancel(res) then error(res, 0) end
+            elseif res then
+                return res
+            end
+        end
+    end
+    return nil
+end
+
 -- Module registry for genuine cyclic dependencies (e.g. retry <-> back_init_menu).
 local registry = {}
 function U.register(name, mod)

@@ -17,6 +17,8 @@ M.DEFAULT_TASK_STALL_TIMEOUT = 90
 M.MIN_TASK_STALL_TIMEOUT = 30
 M.MAX_AUTO_RESTARTS_PER_WINDOW = 2
 M.RESTART_WINDOW_SECONDS = 600
+M.GAME_EXIT_GRACE_SECONDS = 10
+M.RECOVERY_RETRY_BACKOFF_SECONDS = 15
 M._in_recovery = false
 M._restart_timestamps = {}
 
@@ -26,7 +28,7 @@ local MIN_TASK_STALL_TIMEOUT = M.MIN_TASK_STALL_TIMEOUT
 local is_enabled = util.is_enabled
 local recovery_handler = nil
 
-local function can_auto_restart(now_s)
+local function prune_restart_timestamps(now_s)
     local now = now_s or time.wall_s()
     local kept = {}
     local window = M.RESTART_WINDOW_SECONDS or 600
@@ -36,6 +38,11 @@ local function can_auto_restart(now_s)
         end
     end
     M._restart_timestamps = kept
+    return kept, now
+end
+
+local function can_auto_restart(now_s)
+    local kept = prune_restart_timestamps(now_s)
     if M._in_recovery then
         return false, "in_recovery"
     end
@@ -97,12 +104,36 @@ local function restart_game()
     end
     M._in_recovery = true
     local ok, res = pcall(function()
-        lifecycle.init_game()
-        Auto.sleep(3)
-        if recovery_handler ~= nil then
-            return recovery_handler()
+        local max_attempts = math.max(1, tonumber(M.MAX_AUTO_RESTARTS_PER_WINDOW) or 2)
+        for attempt = 1, max_attempts do
+            if attempt > 1 then
+                local kept, now = prune_restart_timestamps(time.wall_s())
+                if #kept >= max_attempts then
+                    log.error("重启恢复已达窗口上限，停止再次重启")
+                    return false
+                end
+                local backoff = tonumber(M.RECOVERY_RETRY_BACKOFF_SECONDS) or 15
+                log.warning(string.format("重启恢复失败，等待%ds后重试 (%d/%d)", backoff, attempt, max_attempts))
+                if backoff > 0 then
+                    Auto.sleep(backoff)
+                end
+                record_auto_restart(now)
+            end
+            local init_res = lifecycle.init_game()
+            if init_res ~= false then
+                Auto.sleep(3)
+                if recovery_handler == nil then
+                    return true
+                end
+                local rec_res = recovery_handler()
+                if rec_res ~= false then
+                    return rec_res
+                end
+            else
+                log.warning(string.format("游戏启动/窗口初始化失败 (attempt=%d/%d)", attempt, max_attempts))
+            end
         end
-        return true
+        return false
     end)
     M._in_recovery = false
     if not ok then
@@ -164,10 +195,15 @@ local function check_times(start_time, timeout, logs)
     if now_time - start_time > timeout then
         local allowed, reason = can_auto_restart(now_time)
         if not allowed then
-            log.warning(string.format(
+            local msg = string.format(
                 "已卡死超过%s秒，但触发防循环重启保护(%s)，不再强杀重启游戏",
                 tostring(timeout), tostring(reason)
-            ))
+            )
+            if reason == "restart_limit" then
+                log.error(msg)
+            else
+                log.warning(msg)
+            end
             return true
         end
         record_auto_restart(now_time)
@@ -181,6 +217,7 @@ end
 
 local function retry()
     local start_time = time.wall_s()
+    local dead_since = nil
     local config = type(cfg.config) == "table" and cfg.config or cfg
     local is_windows = not is_enabled(config.simulator)
     local saved_hwnd = is_windows and Auto.get_hwnd() or nil
@@ -190,6 +227,7 @@ local function retry()
         repeat
             if M.ensure_simulator_game_started() then
                 start_time = time.wall_s()
+                dead_since = nil
                 keep_going = true
                 break
             end
@@ -207,7 +245,26 @@ local function retry()
             if M.check_times(start_time) then
                 return false
             end
-            if Auto.take_screenshot() == nil or Auto.find_element("base/connecting_assets.png") then
+            local frame = Auto.take_screenshot()
+            if frame == nil then
+                if is_windows and type(Auto.check_game_running) == "function" and Auto.check_game_running() == false then
+                    local now_s = time.wall_s()
+                    if dead_since == nil then
+                        dead_since = now_s
+                    elseif now_s - dead_since >= (tonumber(M.GAME_EXIT_GRACE_SECONDS) or 10) then
+                        log.warning(string.format("检测到游戏进程已退出超过%ds，提前触发恢复/重启", tonumber(M.GAME_EXIT_GRACE_SECONDS) or 10))
+                        M.check_times(start_time, -1, false)
+                        return false
+                    end
+                else
+                    dead_since = nil
+                end
+                Auto.sleep(0.5)
+                keep_going = true
+                break
+            end
+            dead_since = nil
+            if Auto.find_element("base/connecting_assets.png") then
                 Auto.sleep(0.5)
                 keep_going = true
                 break

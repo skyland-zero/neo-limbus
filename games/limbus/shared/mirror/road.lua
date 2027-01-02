@@ -12,6 +12,7 @@ local back_init_menu_mod = require("shared.system.back_init_menu")
 local event_handling_mod = require("shared.battle.event_handling")
 local search_road_mod = require("shared.mirror.search_road")
 local battle_mod = require("shared.battle.battle")
+local battle_common = require("shared.battle.battle_parts.common")
 
 local M = {}
 
@@ -87,37 +88,43 @@ local function _search_road_impl(self)
         return ok_val
     end
     local ok, err = pcall(function()
-        -- Avoid Lua `a and b or c` trap: peek_next_step() returning false would invoke get_next_step() and double-pop!
-        local next_node
-        if has_peek then
-            next_node = self.mirror_map:peek_next_step()
-        else
-            next_node = self.mirror_map:get_next_step()
+        local function fetch_next_step()
+            -- Avoid Lua `a and b or c` trap: peek_next_step() returning false would invoke get_next_step() and double-pop!
+            if has_peek then
+                return self.mirror_map:peek_next_step()
+            end
+            return self.mirror_map:get_next_step()
         end
-        if next_node then
-            if next_node == true then
+
+        local function try_enter_step(step_node, src_suffix)
+            if step_node == true then
                 routed = true
                 routed_src = "direct"
-                return
+                return true
             end
-            local entered, enter_src = self.mirror_map:enter_next_node(next_node)
+            local entered, enter_src = self.mirror_map:enter_next_node(step_node)
             if entered then
                 routed = true
-                routed_dir = next_node
-                routed_src = enter_src or "node"
-                return
+                routed_dir = step_node
+                routed_src = (enter_src or "node") .. (src_suffix or "")
+                return true
             end
             if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
-                log.info("进入下一节点(" .. tostring(next_node) .. ")期间已离开地图，保留队列并跳过回退")
+                log.info("进入下一节点(" .. tostring(step_node) .. ")期间已离开地图，保留队列并跳过回退")
                 routed = true
-                routed_dir = next_node
+                routed_dir = step_node
                 routed_src = "left_map"
-                return
+                return true
             end
             road_info.src = "enter_fail"
-            road_info.dir = tostring(next_node)
-            log.info("路线已规划(方向=" .. tostring(next_node) .. ")但进入节点失败，保留队列并回退最近节点法")
-            return
+            road_info.dir = tostring(step_node)
+            log.info("路线" .. (src_suffix == "_retry" and "重规划成功" or "已规划") .. "(方向=" .. tostring(step_node) .. ")但进入节点失败，保留队列并回退最近节点法")
+            return true
+        end
+
+        local next_node = fetch_next_step()
+        if next_node then
+            return try_enter_step(next_node, "")
         end
         if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
             local map_ready = false
@@ -138,35 +145,23 @@ local function _search_road_impl(self)
                 routed_src = "not_on_map"
                 return
             end
-            if has_peek then
-                next_node = self.mirror_map:peek_next_step()
-            else
-                next_node = self.mirror_map:get_next_step()
-            end
+            next_node = fetch_next_step()
             if next_node then
-                if next_node == true then
-                    routed = true
-                    routed_src = "direct"
-                    return
+                return try_enter_step(next_node, "_retry")
+            end
+        end
+        -- Floor-entry fade-in (black overlay + revive banner) can match legend_assets faintly before nodes render.
+        -- Wait briefly and retry planning before emitting plan_empty / falling back to fb_default.
+        for retry_idx, wait_s in ipairs({ 0.3, 0.5 }) do
+            Auto.sleep(wait_s)
+            if Auto.take_screenshot() ~= nil
+                and Auto.find_element("mirror/road_in_mir/legend_assets.png")
+            then
+                next_node = fetch_next_step()
+                if next_node then
+                    log.info(string.format("地图淡入后第%d次重规划成功", retry_idx))
+                    return try_enter_step(next_node, "_retry")
                 end
-                local entered, enter_src = self.mirror_map:enter_next_node(next_node)
-                if entered then
-                    routed = true
-                    routed_dir = next_node
-                    routed_src = (enter_src or "node") .. "_retry"
-                    return
-                end
-                if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
-                    log.info("进入下一节点(" .. tostring(next_node) .. ")期间已离开地图，保留队列并跳过回退")
-                    routed = true
-                    routed_dir = next_node
-                    routed_src = "left_map"
-                    return
-                end
-                road_info.src = "enter_fail"
-                road_info.dir = tostring(next_node)
-                log.info("路线重规划成功(方向=" .. tostring(next_node) .. ")但进入节点失败，保留队列并回退最近节点法")
-                return
             end
         end
         road_info.src = "plan_empty"
@@ -403,12 +398,64 @@ end
 M.search_road = search_road
 
 local function re_start(self)
+    local start_t = Auto.wall_s()
+    local max_wait_s = retry_mod.DEFAULT_TASK_STALL_TIMEOUT or 90
+    if type(retry_mod.get_task_stall_timeout) == "function" then
+        local configured = tonumber(retry_mod.get_task_stall_timeout())
+        if configured ~= nil and configured >= 30 then
+            max_wait_s = configured
+        end
+    end
+    local attempts = 0
+    local dead_all_fails = 0
+    log.info("[re_start] 开始放弃重开")
     while true do
+        attempts = attempts + 1
+        local restore_time = type(Auto.get_restore_time) == "function" and Auto.get_restore_time() or nil
+        if restore_time ~= nil and restore_time > start_t then
+            start_t = restore_time
+        end
+        local elapsed = math.max(0, Auto.wall_s() - start_t)
+        if elapsed >= max_wait_s then
+            log.warning(string.format(
+                "[re_start] 放弃重开超时(%.1fs, attempts=%d)，尝试返回主界面兜底",
+                elapsed, attempts
+            ))
+            call_back_init_menu()
+            return false
+        end
+        if attempts % 10 == 0 then
+            log.info(string.format(
+                "[re_start] 等待退出镜牢界面 attempts=%d elapsed=%.1fs",
+                attempts, elapsed
+            ))
+        end
+
         if Auto.take_screenshot() ~= nil then
             if Auto.click_element("mirror/road_in_mir/towindow&forfeit_confirm_assets.png") then
                 break
             end
-            if Auto.click_element("mirror/road_in_mir/forfeit_assets.png") then
+            if Auto.find_element("battle/dead_all.png") then
+                local opt_idx = (dead_all_fails % 2 == 1) and 3 or 1
+                log.warning(string.format(
+                    "[re_start] 检测到残留全灭弹窗(dead_all)，尝试选择选项 #%d 退出战斗",
+                    opt_idx
+                ))
+                local res = battle_common.dismiss_dead_all({
+                    option_index = opt_idx,
+                    max_attempts = 2,
+                    settle_s = 0.5,
+                    after_option_s = 0.3,
+                    after_confirm_s = 0.8,
+                    log_prefix = "[re_start]",
+                })
+                if res.closed then
+                    dead_all_fails = 0
+                else
+                    dead_all_fails = dead_all_fails + 1
+                    Auto.sleep(0.5)
+                end
+            elseif Auto.click_element("mirror/road_in_mir/forfeit_assets.png") then
                 Auto.sleep(1)
             elseif not Auto.click_element("battle/give_up_assets.png")
                 and not Auto.click_element("mirror/road_in_mir/setting_assets.png")
@@ -419,6 +466,8 @@ local function re_start(self)
                     return false
                 end
             end
+        else
+            Auto.sleep(0.5)
         end
     end
     -- TODO耗时

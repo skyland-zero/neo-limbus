@@ -124,7 +124,7 @@ local function search_road_from_road_map(hard_mode)
             local dx = 80 * scale - bus_position[1]
             local dy = 690 * scale - bus_position[2]
             log.debug(string.format("[plan:dbg] drag_align #%d bus=(%.0f,%.0f) dx=%.0f dy=%.0f", bus_drags + 1, bus_position[1], bus_position[2], dx, dy))
-            Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.8, dx = dx, dy = dy })
+            Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.55, dx = dx, dy = dy })
             bus_drags = bus_drags + 1
             Auto.sleep(0.25)
             Auto.mouse_to_blank()
@@ -219,7 +219,7 @@ local function search_road_from_road_map(hard_mode)
                 local dx = 550 * scale - bus_position[1]
                 local dy = set_y - bus_position[2]
                 log.debug(string.format("[plan:dbg] drag_row=%s bus=(%.0f,%.0f) dx=%.0f dy=%.0f", tostring(reset_position), bus_position[1], bus_position[2], dx, dy))
-                Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.8, dx = dx, dy = dy })
+                Auto.mouse_drag({ bus_position[1], bus_position[2] }, { drag_time = 0.55, dx = dx, dy = dy })
                 bus_drags = bus_drags + 1
                 Auto.sleep(0.25)
                 Auto.mouse_to_blank()

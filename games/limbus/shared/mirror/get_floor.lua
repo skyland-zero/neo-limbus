@@ -85,7 +85,7 @@ local function get_floor(previous_floor, setting_assets)
     if setting_assets == "mirror/theme_pack/theme_pack_setting_assets.png" then
         local title_floor, title_text = read_floor_from_title()
         if title_floor == nil then
-            Auto.sleep(0.45)
+            Auto.sleep(0.25)
             Auto.take_screenshot()
             title_floor, title_text = read_floor_from_title()
         end
@@ -107,8 +107,10 @@ local function get_floor(previous_floor, setting_assets)
     local setting_button = Auto.find_element(setting_assets, { take_screenshot = true })
     if setting_button then
         Auto.mouse_action_with_pos(setting_button)
-        Auto.sleep(1)
-        if Auto.find_element("mirror/road_in_mir/to_window_assets.png", { threshold = 0.75, take_screenshot = true }) then
+        local menu_open = util.poll_until(Auto, function()
+            return Auto.find_element("mirror/road_in_mir/to_window_assets.png", { threshold = 0.75 })
+        end, 1.0, 0.15)
+        if menu_open then
             local clear_regions = Auto.find_regions_by_color(FLOOR_BAND_ROI, {
                 min_area = FLOOR_CLEAR_MIN_AREA,
                 min_dist = 80,
@@ -127,7 +129,9 @@ local function get_floor(previous_floor, setting_assets)
             end
         end
         Auto.mouse_click_blank({ times = 1 })
-        Auto.sleep(1)
+        util.poll_until(Auto, function()
+            return not Auto.find_element("mirror/road_in_mir/to_window_assets.png", { threshold = 0.75 })
+        end, 1.0, 0.15)
     end
     if current_floor == 0 then
         log.error("楼层识别异常：未能确认当前楼层，标记为 0（未知）")

@@ -165,7 +165,7 @@ local function select_observe_ego_gift(self)
                     dy = -s,
                     drag_time = 1.5,
                 })
-                Auto.sleep(1.5)
+                Auto.sleep(0.55)
             end
             Auto.mouse_click({ select_gift_point[1], select_gift_point[2] - height })
         end
@@ -185,7 +185,7 @@ local function select_observe_ego_gift(self)
             if point then
                 second_point = point
                 Auto.mouse_click({ point[1], point[2] })
-                Auto.sleep(0.5)
+                Auto.sleep(0.22)
             end
         end
         if not first_point then
@@ -196,15 +196,24 @@ local function select_observe_ego_gift(self)
             if point then
                 first_point = point
                 Auto.mouse_click({ point[1], point[2] })
-                Auto.sleep(0.5)
+                Auto.sleep(0.22)
             end
         end
         if (not first_point or not second_point) and attempt < 6 then
-            Auto.sleep(0.35)
+            Auto.sleep(0.18)
         end
     end
 
     if not first_point or not second_point then
+        local on_other_page = Auto.find_element("mirror/shop/shop_coins_assets.png") ~= nil
+            or Auto.find_element("mirror/shop/leave_assets.png") ~= nil
+            or Auto.find_element("mirror/road_in_mir/legend_assets.png") ~= nil
+            or Auto.find_element("home/drive_assets.png") ~= nil
+            or Auto.find_element("home/window_assets.png") ~= nil
+        if on_other_page then
+            log.warning("[observe] 未找到双锚点且当前位于非观测页面（如商店/地图/主界面），退回主循环重新识别")
+            return false
+        end
         if self.require_spiderweb then
             abort_missing_spiderweb(
                 "observe_anchors_missing",
@@ -280,11 +289,11 @@ local function select_observe_ego_gift(self)
 
         -- 选择体系，先点一下其他体系，再点回来，重置页面
         Auto.mouse_click({ first_point[1], first_point[2] })
-        Auto.sleep(0.5)
+        Auto.sleep(0.22)
         Auto.mouse_click({ second_point[1], second_point[2] })
-        Auto.sleep(0.5)
+        Auto.sleep(0.22)
         Auto.mouse_click({ first_point[1] + system_distance * system_index, first_point[2] })
-        Auto.sleep(0.5)
+        Auto.sleep(0.22)
 
         local level_asset = "mirror/road_to_mir/observe_ego_gift/Level_"
             .. string.rep("I", math.max(0, gift_level))
@@ -312,7 +321,7 @@ local function select_observe_ego_gift(self)
         end
 
         _select_gift(level_point)
-        Auto.sleep(0.45)
+        Auto.sleep(0.28)
         Auto.take_screenshot()
         local picked, cap, raw_cnt = read_select_counter(select_gift_bbox)
         log.info(string.format(
@@ -326,9 +335,9 @@ local function select_observe_ego_gift(self)
         -- @debug-end
         if picked ~= nil and picked == 0 then
             -- Retry clicking once in case scroll/animation absorbed the first click.
-            Auto.sleep(0.3)
+            Auto.sleep(0.18)
             _select_gift(level_point)
-            Auto.sleep(0.45)
+            Auto.sleep(0.28)
             Auto.take_screenshot()
             picked, cap, raw_cnt = read_select_counter(select_gift_bbox)
             log.info(string.format(

@@ -16,6 +16,7 @@ local battle_mod = require("shared.battle.battle")
 local make_enkephalin_mod = require("shared.daily.make_enkephalin_module")
 local select_theme_pack_mod = require("shared.mirror.select_theme_pack")
 local team_formation_mod = require("shared.team.team_formation")
+local game_settings_mod = require("shared.system.game_settings")
 
 local M = {}
 
@@ -222,8 +223,36 @@ local function run(self)
     local battle = get_battle()
     local main_loop_count = self.LOOP_COUNT
     local back_menu_count = 0
+    local retry_fail_streak = 0
     local theme_pack_active = false -- 同一卡包页选包重试时，不重复识别和重新计时。
     local preparing = false -- 新镜牢的准备过程不计入某一层的耗时。
+    local settings_done = game_settings_mod.is_cached_ok()
+    local settings_attempts = 0
+    local function maybe_check_game_settings(entry)
+        if settings_done or settings_attempts >= 2 then return false end
+        settings_attempts = settings_attempts + 1
+        local ok = game_settings_mod.ensure_mirror_settings({ entry = entry })
+        if ok then
+            settings_done = true
+        end
+        return ok
+    end
+
+    local function wait_screenshot_or_retry()
+        for _ = 1, 5 do
+            if Auto.take_screenshot() ~= nil then
+                return true
+            end
+            Auto.sleep(0.2)
+        end
+        if call_retry() == false then
+            retry_fail_streak = retry_fail_streak + 1
+            if retry_fail_streak >= 3 then
+                error(core.cannotOperateGameError("连续重启恢复失败且无法获取游戏画面，已中止任务"), 0)
+            end
+        end
+        return Auto.take_screenshot() ~= nil
+    end
 
     self.observe_bbox = Auto.get_bbox("mirror/road_to_mir/observe_ego_gift/observe_bbox.png")
 
@@ -231,10 +260,18 @@ local function run(self)
         if main_loop_count >= 50 then
             Auto.set_model("clam") -- 防止函数内修改后未还原
         end
-        -- 自动截图
+        -- 自动截图（游戏崩溃/退出返回 nil 时也必须走 call_retry，避免静默空转）
         if Auto.take_screenshot() == nil then
+            if call_retry() == false then
+                retry_fail_streak = retry_fail_streak + 1
+                if retry_fail_streak >= 3 then
+                    error(core.cannotOperateGameError("连续重启恢复失败且无法获取游戏画面，已中止任务"), 0)
+                end
+                Auto.sleep(1)
+            end
             return "continue"
         end
+        retry_fail_streak = 0
 
         call_retry()
 
@@ -394,7 +431,9 @@ local function run(self)
         if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
             theme_pack_active = false
             Auto.mouse_to_blank()
-            while Auto.take_screenshot() == nil do end
+            if not wait_screenshot_or_retry() then
+                return "continue"
+            end
             if Auto.click_element("mirror/road_in_mir/ego_gift_get_confirm_assets.png") then
                 return "continue"
             end
@@ -420,8 +459,17 @@ local function run(self)
                 return "continue"
             end
 
-            while Auto.take_screenshot() == nil do end
+            if not wait_screenshot_or_retry() then
+                return "continue"
+            end
             if Auto.find_element("mirror/road_in_mir/legend_assets.png") then
+                if (not settings_done) and settings_attempts < 2
+                    and Auto.find_element("mirror/road_in_mir/setting_assets.png")
+                then
+                    -- 无论成功或失败都重新截帧回到主循环，避免残留暂停菜单遮挡 bus 触发重进镜牢。
+                    maybe_check_game_settings("road")
+                    return "continue"
+                end
                 local _, elapsed = self:_time_call(function()
                     return self:search_road()
                 end)
@@ -527,6 +575,12 @@ local function run(self)
         -- 在战斗中
         if Auto.find_element("battle/more_information_assets.png")
             or Auto.find_element("battle/in_mirror_assets.png") then
+            if (not settings_done) and settings_attempts < 2
+                and Auto.find_element("battle/setting_assets.png")
+            then
+                maybe_check_game_settings("battle")
+                return "continue"
+            end
             self:_fight()
             return "continue"
         elseif battle.identify_keyword_turn and (self.LOOP_COUNT - main_loop_count < 5) then
@@ -536,20 +590,33 @@ local function run(self)
                 return "continue"
             end
         else
-            local turn_bbox = Auto.get_bbox("battle/turn_assets.png")
-            local turn_tpl = Auto.find_element("battle/turn_assets.png", { my_crop = turn_bbox, threshold = 0.72 })
-            local turn_hit = turn_tpl ~= nil
-            if turn_hit then
-                log.info("[ocr_tpl] hit=battle/turn_assets.png slot=run_turn")
+            local on_shop = Auto.find_element("mirror/shop/shop_coins_assets.png") ~= nil
+                or Auto.find_element("mirror/shop/leave_assets.png") ~= nil
+            local on_home = Auto.find_element("home/drive_assets.png") ~= nil
+                or Auto.find_element("home/window_assets.png") ~= nil
+            if on_shop or on_home then
+                -- Known non-battle screen; skip expensive OCR fallback for "turn".
+                turn_hit = false
             else
-                local turn_ocr_result = Auto.find_text_element("turn", turn_bbox)
-                turn_hit = turn_ocr_result ~= false and turn_ocr_result ~= nil
-                log.info("[ocr_tpl] fallback=run_turn hit=" .. tostring(turn_hit))
-                -- @debug-begin
-                if turn_hit and type(Auto.debug_capture) == "function" then
-                    Auto.debug_capture("ocr", "ocr_fb_run_turn", turn_bbox, { slot = "run_turn", ocr_hit = turn_hit }, self.floor)
+                local turn_bbox = Auto.get_bbox("battle/turn_assets.png")
+                local turn_tpl = Auto.find_element("battle/turn_assets.png", { my_crop = turn_bbox, threshold = 0.72 })
+                turn_hit = turn_tpl ~= nil
+                if turn_hit then
+                    log.info("[ocr_tpl] hit=battle/turn_assets.png slot=run_turn")
+                elseif main_loop_count % 3 == 0 or main_loop_count < 30 then
+                    local turn_ocr_result = Auto.find_text_element("turn", turn_bbox)
+                    turn_hit = turn_ocr_result ~= false and turn_ocr_result ~= nil
+                    if turn_hit then
+                        log.info("[ocr_tpl] fallback=run_turn hit=true")
+                    else
+                        log.debug("[ocr_tpl] fallback=run_turn hit=false")
+                    end
+                    -- @debug-begin
+                    if turn_hit and type(Auto.debug_capture) == "function" then
+                        Auto.debug_capture("ocr", "ocr_fb_run_turn", turn_bbox, { slot = "run_turn", ocr_hit = turn_hit }, self.floor)
+                    end
+                    -- @debug-end
                 end
-                -- @debug-end
             end
             if turn_hit then
                 self:_fight()
@@ -632,7 +699,8 @@ local function run(self)
         end
 
         -- 商店事件
-        if Auto.find_element("mirror/shop/shop_coins_assets.png") then
+        if Auto.find_element("mirror/shop/shop_coins_assets.png")
+            or Auto.find_element("mirror/shop/leave_assets.png") then
             local _, elapsed = self:_time_call(function()
                 return self:in_shop()
             end)
@@ -703,8 +771,10 @@ local function run(self)
         end
 
         if self.observe_ego_gift and (not self.observe_done) and (not self.spiderweb_confirmed)
-            and (Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
-            or Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox })) then
+            and not Auto.find_element("mirror/shop/shop_coins_assets.png")
+            and not Auto.find_element("mirror/shop/leave_assets.png")
+            and Auto.find_element("mirror/road_to_mir/observe_ego_gift/bleed.png", { my_crop = self.observe_bbox })
+            and Auto.find_element("mirror/road_to_mir/observe_ego_gift/burn.png", { my_crop = self.observe_bbox }) then
             preparing = true
             self.entered_prepare = true
             self.current_floor_start_time = nil
@@ -739,6 +809,12 @@ local function run(self)
 
         -- 10F 之后开启极限模式时的“设置制约”页：默认 0/6 直接挑战进入下一层
         if handle_constraint_setup_screen(self) then
+            return "continue"
+        end
+
+        -- 若启动时游戏恰好停在设置弹窗，直接校验一次（避免防卡死误点取消）
+        if (not settings_done) and settings_attempts < 2 and game_settings_mod.is_settings_open() then
+            maybe_check_game_settings("modal")
             return "continue"
         end
 

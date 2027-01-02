@@ -57,6 +57,8 @@ pub const TaskHost = struct {
 };
 
 var debug_run_seq: std.atomic.Value(u32) = .init(0);
+var g_runtime_state_mutex: std.Io.Mutex = .init;
+const max_runtime_state_bytes: usize = 64 << 10;
 
 pub fn createTaskHost(allocator: std.mem.Allocator, io: std.Io, engine: *engine_mod.Engine, ctx: *context_mod.Context, game_dir: []const u8) !*TaskHost {
     const th = try allocator.create(TaskHost);
@@ -610,6 +612,108 @@ pub fn hostRpc(
         const s = std.fmt.bufPrint(out_ptr[0..out_cap], "{{\"ok\":true,\"identities\":{d},\"egos\":{d},\"added_identities\":{d},\"added_egos\":{d}}}", .{
             outcome.identities, outcome.egos, outcome.added_identities, outcome.added_egos,
         }) catch return -4;
+        out_len_ptr.* = s.len;
+        return 0;
+    }
+    if (std.mem.eql(u8, op, "runtime_state_get")) {
+        var arena = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+        const path = std.fs.path.join(alloc, &.{ th.game_dir, "config", "runtime_state.json" }) catch {
+            const s = "{\"ok\":false,\"error\":\"path\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        g_runtime_state_mutex.lockUncancelable(th.io);
+        defer g_runtime_state_mutex.unlock(th.io);
+        const raw = std.Io.Dir.cwd().readFileAlloc(th.io, path, alloc, .limited(max_runtime_state_bytes)) catch |err| switch (err) {
+            error.FileNotFound => {
+                const s = "{\"ok\":true,\"state\":{}}";
+                @memcpy(out_ptr[0..s.len], s);
+                out_len_ptr.* = s.len;
+                return 0;
+            },
+            else => {
+                const s = "{\"ok\":false,\"error\":\"read\"}";
+                @memcpy(out_ptr[0..s.len], s);
+                out_len_ptr.* = s.len;
+                return 0;
+            },
+        };
+        const parsed = std.json.parseFromSlice(std.json.Value, alloc, raw, .{}) catch {
+            const s = "{\"ok\":true,\"state\":{}}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        defer parsed.deinit();
+        const trimmed = if (parsed.value == .object) std.mem.trim(u8, raw, " \t\r\n") else "{}";
+        const s = std.fmt.bufPrint(out_ptr[0..out_cap], "{{\"ok\":true,\"state\":{s}}}", .{trimmed}) catch return -4;
+        out_len_ptr.* = s.len;
+        return 0;
+    }
+    if (std.mem.eql(u8, op, "runtime_state_set")) {
+        var arena = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
+        defer arena.deinit();
+        const alloc = arena.allocator();
+        const parsed = std.json.parseFromSlice(std.json.Value, alloc, args_ptr[0..args_len], .{}) catch {
+            const s = "{\"ok\":false,\"error\":\"invalid_args\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        defer parsed.deinit();
+        if (parsed.value != .object) {
+            const s = "{\"ok\":false,\"error\":\"invalid_args\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        }
+        const path = std.fs.path.join(alloc, &.{ th.game_dir, "config", "runtime_state.json" }) catch {
+            const s = "{\"ok\":false,\"error\":\"path\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        g_runtime_state_mutex.lockUncancelable(th.io);
+        defer g_runtime_state_mutex.unlock(th.io);
+        var merged: std.json.ObjectMap = .empty;
+        const existing_raw = std.Io.Dir.cwd().readFileAlloc(th.io, path, alloc, .limited(max_runtime_state_bytes)) catch null;
+        if (existing_raw) |er| {
+            if (std.json.parseFromSlice(std.json.Value, alloc, er, .{})) |ep| {
+                if (ep.value == .object) {
+                    var eit = ep.value.object.iterator();
+                    while (eit.next()) |e| {
+                        merged.put(alloc, e.key_ptr.*, e.value_ptr.*) catch {};
+                    }
+                }
+            } else |_| {}
+        }
+        var pit = parsed.value.object.iterator();
+        while (pit.next()) |e| {
+            merged.put(alloc, e.key_ptr.*, e.value_ptr.*) catch {};
+        }
+        const encoded = std.json.Stringify.valueAlloc(alloc, std.json.Value{ .object = merged }, .{}) catch {
+            const s = "{\"ok\":false,\"error\":\"encode\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        if (encoded.len > max_runtime_state_bytes) {
+            const s = "{\"ok\":false,\"error\":\"too_large\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        }
+        collection_store.writeFileAtomic(th.io, path, encoded) catch {
+            const s = "{\"ok\":false,\"error\":\"write\"}";
+            @memcpy(out_ptr[0..s.len], s);
+            out_len_ptr.* = s.len;
+            return 0;
+        };
+        const s = "{\"ok\":true}";
+        @memcpy(out_ptr[0..s.len], s);
         out_len_ptr.* = s.len;
         return 0;
     }

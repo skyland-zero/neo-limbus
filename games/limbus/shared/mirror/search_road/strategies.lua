@@ -371,7 +371,7 @@ function MirrorMap:enter_next_node(next_step)
         local _dbg_panel_polls = 0
         local _dbg_panel_t0 = Auto.wall_s()
         -- @debug-end
-        for _ = 1, 6 do
+        for poll_idx = 1, 8 do
             -- @debug-begin
             _dbg_panel_polls = _dbg_panel_polls + 1
             -- @debug-end
@@ -379,6 +379,10 @@ function MirrorMap:enter_next_node(next_step)
             if Auto.find_element("mirror/road_in_mir/enter_assets.png", { take_screenshot = true }) then
                 panel_shown = true
                 break
+            end
+            if poll_idx == 4 then
+                -- Re-click once in case the first click landed during map camera settle.
+                Auto.mouse_click({ next_position[1], next_position[2] })
             end
         end
         -- @debug-begin

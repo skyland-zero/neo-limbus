@@ -51,12 +51,22 @@ local function init_game()
     end
     Auto.init_input()
     start_game()
-    while true do
+    local max_wait_rounds = 12
+    local found_hwnd = false
+    for round = 1, max_wait_rounds do
         local hwnd = Auto.init_handle()
         if is_enabled(hwnd) then
+            found_hwnd = true
             break
         end
+        if round % 3 == 0 then
+            log.warning(string.format("等待游戏窗口句柄中 (%ds/%ds)", round * 10, max_wait_rounds * 10))
+        end
         Auto.sleep(10)
+    end
+    if not found_hwnd then
+        log.error(string.format("启动游戏等待窗口句柄超时(%ds)", max_wait_rounds * 10))
+        return false
     end
     if is_enabled(cfg.set_windows) then
         for _ = 1, 5 do
@@ -64,6 +74,7 @@ local function init_game()
             Auto.sleep(1)
         end
     end
+    return true
 end
 
 local function ensure_simulator_game_started()

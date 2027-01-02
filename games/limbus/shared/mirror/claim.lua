@@ -180,7 +180,11 @@ local function click_explore_end_reward_popup()
     end
     log.info(string.format("[claim] 检测到探索结束奖励弹窗，点击领取 (%d,%d)", bx, by))
     Auto.mouse_click({ bx, by })
-    Auto.sleep(0.8)
+    util.poll_until(Auto, function()
+        return Auto.find_element("mirror/claim_reward/claim_rewards_assets.png")
+            or Auto.find_element("mirror/claim_reward/rewards_acquired_assets.png")
+            or Auto.find_element("home/drive_assets.png")
+    end, 0.8, 0.15)
     return true
 end
 M._click_explore_end_reward_popup = click_explore_end_reward_popup
@@ -239,7 +243,7 @@ local function _run_reward_phase(self, run_start_time)
         end
         if failed then
             Auto.mouse_click_blank()
-            Auto.sleep(0.5)
+            Auto.sleep(0.25)
             local complete_mirror_bbox = Auto.get_bbox("mirror/claim_reward/complete_mirror_100%_assets.png")
             local c100_hit = Auto.find_element("mirror/claim_reward/complete_mirror_100%_assets.png", { my_crop = complete_mirror_bbox, threshold = 0.85 }) ~= nil
             if c100_hit then
@@ -260,23 +264,35 @@ local function _run_reward_phase(self, run_start_time)
             -- 即使未满100%（如途中战败）也尝试领取阶段性通行证经验与星光，绝不点击「放弃领取奖励」。
             if Auto.click_element("mirror/claim_reward/claim_rewards_assets.png") then
                 log.info("未满100%结算，尝试领取阶段性奖励（不放弃）")
-                Auto.sleep(1)
+                util.poll_until(Auto, function()
+                    return Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png")
+                        or Auto.find_element("mirror/claim_reward/rewards_acquired_assets.png")
+                        or Auto.find_element("home/drive_assets.png")
+                end, 1.0, 0.15)
                 return "continue"
             end
         else
             if self.hard_reward_eligible and cfg.save_rewards then
                 Auto.click_element("mirror/claim_reward/claim_rewards_assets.png")
-                Auto.sleep(1)
+                util.poll_until(Auto, function()
+                    return Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png")
+                end, 1.0, 0.15)
                 local pos = Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png", {
                     take_screenshot = true,
                 })
                 if pos then
                     Auto.mouse_click({ pos[1] - 300 * (cfg.set_win_size / 1440), pos[2] })
-                    Auto.sleep(1)
+                    util.poll_until(Auto, function()
+                        return not Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png")
+                            or Auto.find_element("home/drive_assets.png")
+                    end, 1.0, 0.15)
                 end
                 return "continue"
             elseif Auto.click_element("mirror/claim_reward/claim_rewards_assets.png") then
-                Auto.sleep(1)
+                util.poll_until(Auto, function()
+                    return Auto.find_element("mirror/claim_reward/use_enkephalin_assets.png")
+                        or Auto.find_element("mirror/claim_reward/weekly_bonuses.png")
+                end, 1.0, 0.15)
                 if cfg.no_weekly_bonuses then
                     local bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
                         find_type = "image_with_multiple_targets",
@@ -292,7 +308,9 @@ local function _run_reward_phase(self, run_start_time)
                 end
                 if cfg.hard_mirror_single_bonuses then
                     log.debug("开启了困牢单次领取奖励，如果存在多次奖励，则将单次领取")
-                    Auto.sleep(1)
+                    util.poll_until(Auto, function()
+                        return Auto.find_element("mirror/claim_reward/weekly_bonuses.png")
+                    end, 1.0, 0.15)
                     local bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
                         find_type = "image_with_multiple_targets",
                         take_screenshot = true,
@@ -308,7 +326,7 @@ local function _run_reward_phase(self, run_start_time)
                             end
                             local position = bonuses[#bonuses]
                             Auto.mouse_click({ position[1], position[2] })
-                            Auto.sleep(0.5)
+                            Auto.sleep(0.22)
                             bonuses = Auto.find_element("mirror/claim_reward/weekly_bonuses.png", {
                                 find_type = "image_with_multiple_targets",
                                 take_screenshot = true,
@@ -398,7 +416,11 @@ local function _run_reward_phase(self, run_start_time)
                 if Auto.click_element("mirror/claim_reward/use_enkephalin_assets.png", {
                     take_screenshot = true,
                 }) then
-                    Auto.sleep(1)
+                    util.poll_until(Auto, function()
+                        return Auto.find_element("mirror/claim_reward/rewards_acquired_assets.png")
+                            or Auto.find_element("mirror/claim_reward/claim_rewards_confirm_assets.png")
+                            or Auto.find_element("home/drive_assets.png")
+                    end, 1.0, 0.15)
                     check_insufficient_modules_popup()
                 end
                 call_retry()
@@ -406,7 +428,11 @@ local function _run_reward_phase(self, run_start_time)
             end
         end
         if Auto.click_element("mirror/claim_reward/use_enkephalin_assets.png", { threshold = 0.75 }) then -- 降低识别阈值
-            Auto.sleep(1)
+            util.poll_until(Auto, function()
+                return Auto.find_element("mirror/claim_reward/rewards_acquired_assets.png")
+                    or Auto.find_element("mirror/claim_reward/claim_rewards_confirm_assets.png")
+                    or Auto.find_element("home/drive_assets.png")
+            end, 1.0, 0.15)
             check_insufficient_modules_popup()
             return "continue"
         end

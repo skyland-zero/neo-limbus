@@ -148,7 +148,7 @@ return {
     { id = "10814", sinner = 8, mod = 14, rarity = 3, title_zh = "蜘蛛巢 中指 子辈", name_en = "The House of Spiders: The Middle Apprentice" },
     { id = "10815", sinner = 8, mod = 15, rarity = 3, title_zh = "LCD 现场推理小队", name_en = "LCD OSIR Team" },
     { id = "10816", sinner = 8, mod = 16, rarity = 3, title_zh = "高级定制:: 红派精品店", name_en = "Haute Couture:: Boutique du Rouge" },
-    { id = "10817", sinner = 8, mod = 17, rarity = 3, title_zh = "Haute Couture:: Le Noir B2F Dyehouse", name_en = "Haute Couture:: Le Noir B2F Dyehouse" },
+    { id = "10817", sinner = 8, mod = 17, rarity = 3, title_zh = "高级定制:: 黑派 B2F 染色室", name_en = "Haute Couture:: Le Noir B2F Dyehouse" },
     { id = "10901", sinner = 9, mod = 1, rarity = 1, title_zh = "LCB 罪人", name_en = "LCB Sinner" },
     { id = "10902", sinner = 9, mod = 2, rarity = 3, title_zh = "黑云会 若众", name_en = "Kurokumo Clan Wakashu" },
     { id = "10903", sinner = 9, mod = 3, rarity = 2, title_zh = "LCCB 系长", name_en = "LCCB Assistant Manager" },

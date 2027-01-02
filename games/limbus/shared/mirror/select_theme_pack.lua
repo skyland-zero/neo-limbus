@@ -28,6 +28,15 @@ local function format_weight_pairs(names, weights)
     return "[" .. table.concat(parts, ", ") .. "]"
 end
 
+local function format_sorted_sig(names, weights)
+    local items = {}
+    for i = 1, #names do
+        items[i] = tostring(names[i]) .. ":" .. tostring(weights[i])
+    end
+    table.sort(items)
+    return table.concat(items, "|")
+end
+
 local function list_max(list)
     if #list == 0 then
         error("cannot find max of empty list", 0)
@@ -288,6 +297,29 @@ local CHECKUP_AVOID_PACKS_EN = {
     ["checkup"] = -5,
 }
 
+local NORMAL_F5_SLOW_PACK_AVOID_ZH = {
+    ["压抑的"] = -5,
+    ["壓抑的"] = -5,
+    ["落泪"] = -5,
+    ["落淚"] = -5,
+    ["深夜清扫"] = -5,
+    ["深夜清掃"] = -5,
+    ["清扫"] = -5,
+    ["清掃"] = -5,
+    ["时间杀人"] = -5,
+    ["時間殺人"] = -5,
+    ["沉迷的"] = -5,
+}
+
+local NORMAL_F5_SLOW_PACK_AVOID_EN = {
+    oppress = -5,
+    tearful = -5,
+    sweeping = -5,
+    timekilling = -5,
+    ["time killing"] = -5,
+    addict = -5,
+}
+
 local function build_route_pack_overrides(route_id, floor, hard_mode)
     local packs = routes_data.get_floor_packs(route_id, floor)
     local ov_zh, ov_en = nil, nil
@@ -300,6 +332,16 @@ local function build_route_pack_overrides(route_id, floor, hard_mode)
             else
                 ov_zh[p] = w
             end
+        end
+    end
+    if (not is_enabled(hard_mode)) and (tonumber(floor) or 0) == 5 then
+        ov_zh = ov_zh or {}
+        ov_en = ov_en or {}
+        for k, v in pairs(NORMAL_F5_SLOW_PACK_AVOID_ZH) do
+            if ov_zh[k] == nil then ov_zh[k] = v end
+        end
+        for k, v in pairs(NORMAL_F5_SLOW_PACK_AVOID_EN) do
+            if ov_en[k] == nil then ov_en[k] = v end
         end
     end
     if route_id == "hos_ryoshu_solo_normal_route" then
@@ -375,6 +417,7 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
     local same_sig_count = 0
     local scans = 0
     local refreshes = 0
+    local refresh_miss_count = 0
     local unknowns = 0
     local select_reason = "none"
     local DONE = {}
@@ -473,10 +516,11 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
 
                 local max_weight = list_max(weight_list)
                 local cur_sig = format_weight_pairs(pack_name, weight_list)
-                if cur_sig == prev_sig then
+                local norm_sig = format_sorted_sig(pack_name, weight_list)
+                if norm_sig == prev_sig then
                     same_sig_count = same_sig_count + 1
                 else
-                    prev_sig = cur_sig
+                    prev_sig = norm_sig
                     same_sig_count = 1
                 end
                 log.info(string.format(
@@ -539,20 +583,31 @@ local function select_theme_pack_impl(hard_mode, floor, team_num, use_custom_the
         end
         if finished then return DONE end
 
-        if refresh_times > 0 and Auto.click_element("mirror/theme_pack/refresh_assets.png") then
-            refresh_times = refresh_times - 1
-            refreshes = refreshes + 1
-            Auto.mouse_to_blank()
-            Auto.sleep(1.2)
-            local c_deadline = Auto.now_s() + 3.0
-            while Auto.now_s() < c_deadline do
-                if Auto.take_screenshot() ~= nil and Auto.find_element("base/connecting_assets.png", { threshold = 0.80 }) then
-                    Auto.sleep(0.25)
-                else
-                    break
+        if refresh_times > 0 then
+            if Auto.click_element("mirror/theme_pack/refresh_assets.png") then
+                refresh_times = refresh_times - 1
+                refreshes = refreshes + 1
+                refresh_miss_count = 0
+                Auto.mouse_to_blank()
+                Auto.sleep(1.2)
+                local c_deadline = Auto.now_s() + 3.0
+                while Auto.now_s() < c_deadline do
+                    if Auto.take_screenshot() ~= nil and Auto.find_element("base/connecting_assets.png", { threshold = 0.80 }) then
+                        Auto.sleep(0.25)
+                    else
+                        break
+                    end
                 end
+                return nil
             end
-            return nil
+            refresh_miss_count = refresh_miss_count + 1
+            if refresh_miss_count >= 2 then
+                log.info(string.format(
+                    "[theme_pack F%s] 连续%d次未命中刷新按钮，停止空扫直接选择最高权重主题包",
+                    tostring(floor), refresh_miss_count
+                ))
+                refresh_times = 0
+            end
         end
         if refresh_times > 0 and loop_count < 15 then
             Auto.mouse_to_blank({ move_back = false })
@@ -636,6 +691,7 @@ local function select_theme_pack(hard_mode, floor, team_num, use_custom_theme_pa
 end
 
 M._drag_select_pack = drag_select_pack
+M._format_sorted_sig = format_sorted_sig
 M._apply_pack_overrides = apply_pack_overrides
 M._build_route_pack_overrides = build_route_pack_overrides
 M._fuzzy_match_theme_pack = fuzzy_match_theme_pack

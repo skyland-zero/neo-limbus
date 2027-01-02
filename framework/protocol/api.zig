@@ -5,7 +5,7 @@
 //! 本文件只放纯数据，不依赖任何实现。
 
 pub const protocol_version: u32 = 3;
-pub const server_version: []const u8 = "0.0.0-dev";
+pub const server_version: []const u8 = "0.0.1";
 
 // 默认兼容端口 60715 落在 IANA Dynamic 段 (49152-65535)，Windows 临时端口池
 // 也在这个范围，启动绑定有小概率撞上临时分配——所以监听做了顺延兜底。

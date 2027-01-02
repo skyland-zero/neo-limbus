@@ -1,7 +1,7 @@
 {
   "name": "neo-limbus",
   "id": "com.example.neolimbus",
-  "version": "1.0.0",
+  "version": "0.0.1",
   "build": 1,
   "icon": "../assets/branding/app_icon_1024.png",
   "appearance": "dark",

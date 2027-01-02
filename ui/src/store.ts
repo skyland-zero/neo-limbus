@@ -752,6 +752,9 @@ export function selectTeams(subView?: TeamsSubView): void {
   }
   if (dataMode() === "real") {
     void loadRemoteCollection();
+    if (!remoteTeamsLoaded()) {
+      void loadRemoteTeams({ force: true });
+    }
   }
   activePage.set("teams");
 }
@@ -916,6 +919,7 @@ export function setDataMode(next: DataMode, silent = false): void {
     lastAgentLogId = 0;
     lastAgentStatusMs = 0;
     lastAgentStatusRev = 0;
+    resetRemoteTeamsSync();
     setCatalogHttpBase(null);
     availableDevices.set(MOCK_DEVICES);
     deviceStatusNote.set("");
@@ -942,7 +946,8 @@ export function setDataMode(next: DataMode, silent = false): void {
     void refreshDevices();
     startAgentStatusPolling();
     void loadRemoteSystemSettings();
-    void loadRemoteTeams();
+    resetRemoteTeamsSync();
+    void loadRemoteTeams({ force: true });
     void loadRemoteCollection();
     void loadRemoteUiPrefs();
     void refreshShowcaseCacheStats();
@@ -1344,18 +1349,75 @@ export const narrowTeamDetailOpen = signal(false);
 export const presetPickerOpen = signal(false);
 export const deletingTeamId = signal<string | null>(null);
 
-async function loadRemoteTeams(): Promise<void> {
-  if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return;
-  try {
-    const payload = await fetchTeams();
-    if (!payload || !Array.isArray(payload.teams) || payload.teams.length === 0) return;
-    const res = importTeamsJson(JSON.stringify(payload), "all");
-    if (res.ok) {
-      appendLog("info", `[编队] 已从后端加载 ${payload.teams.length} 个编队`);
-    }
-  } catch {
-    // Keep local presets when backend is older or offline
+export const remoteTeamsLoaded = signal(false);
+const REMOTE_TEAMS_RETRY_MS = 5000;
+let remoteTeamsLoadPromise: Promise<boolean> | null = null;
+let remoteTeamsLoadGen = 0;
+let lastRemoteTeamsAttemptMs = 0;
+let lastRemoteTeamsError = "";
+
+function resetRemoteTeamsSync(): void {
+  remoteTeamsLoadGen += 1;
+  remoteTeamsLoaded.set(false);
+  remoteTeamsLoadPromise = null;
+  lastRemoteTeamsAttemptMs = 0;
+  lastRemoteTeamsError = "";
+}
+
+export async function loadRemoteTeams(opts?: { force?: boolean }): Promise<boolean> {
+  if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return false;
+  if (remoteTeamsLoadPromise !== null) return remoteTeamsLoadPromise;
+  const force = opts?.force === true;
+  const now = Date.now();
+  if (!force && !remoteTeamsLoaded() && lastRemoteTeamsAttemptMs > 0 && now - lastRemoteTeamsAttemptMs < REMOTE_TEAMS_RETRY_MS) {
+    return false;
   }
+  lastRemoteTeamsAttemptMs = now;
+  const gen = ++remoteTeamsLoadGen;
+  const runPromise = (async (): Promise<boolean> => {
+    try {
+      const payload = await fetchTeams();
+      if (dataMode() !== "real" || remoteTeamsLoadGen !== gen) return false;
+      if (!payload || !Array.isArray(payload.teams)) {
+        if (lastRemoteTeamsError !== "invalid_payload") {
+          lastRemoteTeamsError = "invalid_payload";
+          appendLog("warn", "[编队] 后端返回的编队数据格式无效，保留本地列表");
+        }
+        return false;
+      }
+      if (payload.teams.length === 0) {
+        remoteTeamsLoaded.set(true);
+        lastRemoteTeamsError = "";
+        return true;
+      }
+      const res = importTeamsJson(JSON.stringify(payload), "all");
+      if (res.ok) {
+        remoteTeamsLoaded.set(true);
+        lastRemoteTeamsError = "";
+        appendLog("info", `[编队] 已从后端加载 ${payload.teams.length} 个编队`);
+        return true;
+      }
+      if (lastRemoteTeamsError !== res.error) {
+        lastRemoteTeamsError = res.error;
+        appendLog("warn", `[编队] 后端编队校验失败，保留本地列表：${res.error}`);
+      }
+      return false;
+    } catch (err) {
+      if (dataMode() !== "real" || remoteTeamsLoadGen !== gen) return false;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (lastRemoteTeamsError !== msg) {
+        lastRemoteTeamsError = msg;
+        appendLog("warn", `[编队] 暂未加载后端编队，稍后自动重试：${msg}`);
+      }
+      return false;
+    } finally {
+      if (remoteTeamsLoadGen === gen) {
+        remoteTeamsLoadPromise = null;
+      }
+    }
+  })();
+  remoteTeamsLoadPromise = runPromise;
+  return runPromise;
 }
 
 // ---------------------------------------------------------------- Owned Collection (BOX)
@@ -1464,6 +1526,10 @@ export function missingSummaryText(missing: CollectionMissing): string {
 
 export function persistTeamsRemote(): void {
   if (dataMode() !== "real" || typeof globalThis.fetch !== "function") return;
+  if (!remoteTeamsLoaded()) {
+    appendLog("warn", "[编队] 尚未同步后端编队，已跳过覆盖写入以免丢失远端配置");
+    return;
+  }
   const payload = {
     version: 1,
     teams: teams().slice().sort((a, b) => a.number - b.number),
@@ -2521,6 +2587,13 @@ export function onAgentStatus(payload: AgentStatusPayload): void {
   }
   if (updatedMs > 0) lastAgentStatusMs = updatedMs;
 
+  if (epochChanged) {
+    resetRemoteTeamsSync();
+    void loadRemoteTeams({ force: true });
+  } else if (!remoteTeamsLoaded()) {
+    void loadRemoteTeams();
+  }
+
   const taskId = typeof payload.task_id === "string" ? payload.task_id : "";
   const running = taskId.length > 0;
   const prev = taskStatus();
@@ -3100,6 +3173,12 @@ async function launchRealMirrorTask(): Promise<void> {
     pushToast("当前环境不支持发起后端请求", "error");
     return;
   }
+  if (!remoteTeamsLoaded()) {
+    await loadRemoteTeams({ force: true });
+    if (!remoteTeamsLoaded()) {
+      appendLog("warn", "[编队] 尚未从后端加载编队，当前使用本地列表启动");
+    }
+  }
   const hardMirror = getTaskOpt("mirror_dungeon", "difficulty") === "hard";
   const allTeams = teams();
   let rot = orderedRotationTeams().filter((t) =>
@@ -3244,7 +3323,7 @@ export const appSettings = signal<AppSettings>({
   humanInputEnabled: true,
   humanInputPreset: "fast",
   screenshotIntervalMs: 200,
-  mouseActionIntervalMs: 90,
+  mouseActionIntervalMs: 60,
   mouseDownDurationMs: null,
   keepScreenAwake: true,
   hdrWarning: true,
@@ -3411,7 +3490,7 @@ const PRESET_OUTER_THROTTLE: Record<
   HumanInputPreset,
   { screenshotIntervalMs: number; mouseActionIntervalMs: number }
 > = {
-  fast: { screenshotIntervalMs: 200, mouseActionIntervalMs: 90 },
+  fast: { screenshotIntervalMs: 200, mouseActionIntervalMs: 60 },
   balanced: { screenshotIntervalMs: 280, mouseActionIntervalMs: 150 },
   relaxed: { screenshotIntervalMs: 380, mouseActionIntervalMs: 240 },
 };

@@ -248,6 +248,8 @@ local function fuse_system_for(self, target_sys)
 
         -- Priority A: built-in official recipe table + limbus_gifts.bin grid matcher.
         if can_match_gift then
+            local scan_t0 = Auto.wall_s()
+            local scanned_pages = 1
             local cur_page = 1
             local owned, matched_n = scan_fuse_grid(needed_ids, 1)
             local rec, mats, slots = find_ready_recipe(candidates, owned, protected_mats)
@@ -263,6 +265,7 @@ local function fuse_system_for(self, target_sys)
                         break
                     end
                     cur_page = moved_page
+                    scanned_pages = scanned_pages + 1
                     local owned_p, matched_p = scan_fuse_grid(needed_ids, cur_page)
                     for id, slot in pairs(owned_p) do
                         local prev = owned[id]
@@ -278,6 +281,10 @@ local function fuse_system_for(self, target_sys)
                     if rec then break end
                 end
             end
+            log.info(string.format(
+                "[shop:fuse_sys] 扫描结束 sys=%s iter=%d pages=%d matched=%d ready=%s dt=%.2fs",
+                tostring(target_sys), iter, scanned_pages, matched_n, tostring(rec ~= nil), Auto.wall_s() - scan_t0
+            ))
             if rec and slots and #slots >= 2 then
                 local pages_seen = {}
                 local page_order = { cur_page }

@@ -241,7 +241,7 @@ export function buildMirrorStartPayload(opts: BuildMirrorStartOptions): MirrorSt
     ...(opts.achievementMode && opts.achievementMode !== "none" ? { achievement_mode: opts.achievementMode } : {}),
     ...(opts.allowCoinPowerTrial ? { allow_coin_power_trial: true } : {}),
     screenshot_interval_ms: Math.max(50, Math.floor(opts.screenshotIntervalMs || 200)),
-    mouse_action_interval_ms: Math.max(0, Math.floor(opts.mouseActionIntervalMs || 90)),
+    mouse_action_interval_ms: Math.max(0, Math.floor(opts.mouseActionIntervalMs || 60)),
   };
 
   if (opts.rotationTeams.length >= 2) {

@@ -26,8 +26,8 @@ local BATTLE_ROSTER_SAMPLE_INTERVAL = 0.15
 local BATTLE_ROSTER_CENTER_TOLERANCE_RATIO = 0.01
 local BATTLE_OBSERVATION_RETRY_SECONDS = 2.5
 local BATTLE_OBSERVATION_MAX_ATTEMPTS = 5
-local SLOT_CLASSIFY_MAX_SAMPLES = 3
-local SLOT_CLASSIFY_INTERVAL = 0.12
+local SLOT_CLASSIFY_MAX_SAMPLES = 4
+local SLOT_CLASSIFY_INTERVAL = 0.16
 local MAX_DEBUG_CROPS_PER_RUN = 20
 
 local OBS_UNKNOWN = "unknown"
@@ -443,10 +443,11 @@ local function unique_alive_from_slots(res)
     return #reps > 0 and #reps or nil
 end
 
-function BattleRosterObserver:read_battle_slots(slot_geo)
+function BattleRosterObserver:read_battle_slots(slot_geo, refresh_geo)
     if type(slot_geo) ~= "table" or type(slot_geo.centers) ~= "table" or #slot_geo.centers == 0 then
         return nil, nil
     end
+    local cur_geo = slot_geo
     local max_count = math.min(math.max(self.selected_count, 1), 12)
     local h = tonumber(cfg.set_win_size) or 1080
     local w = math.floor(h * 16 / 9)
@@ -456,14 +457,25 @@ function BattleRosterObserver:read_battle_slots(slot_geo)
     local stable = 0
     local last_res = nil
     local locked_res = nil
+    local geo_refreshes = 0
 
     for s = 1, SLOT_CLASSIFY_MAX_SAMPLES do
         if s > 1 then Auto.sleep(SLOT_CLASSIFY_INTERVAL) end
-        local res = Auto.classify_battle_slots(slot_geo.centers, slot_geo.center_y or 0, {
+        local res = Auto.classify_battle_slots(cur_geo.centers, cur_geo.center_y or 0, {
             max_count = max_count,
             take_screenshot = (s > 1),
         })
         last_res = res
+        if type(res) == "table" and res.reason == "no_alive_slot"
+            and type(refresh_geo) == "function" and geo_refreshes < 2 and s < SLOT_CLASSIFY_MAX_SAMPLES
+        then
+            -- Command bar may still be sliding into place; re-measure anchor geometry on the fresh frame.
+            local next_geo = refresh_geo()
+            if type(next_geo) == "table" and type(next_geo.centers) == "table" and #next_geo.centers > 0 then
+                cur_geo = next_geo
+                geo_refreshes = geo_refreshes + 1
+            end
+        end
         local cnt = type(res) == "table" and tonumber(res.live_count) or nil
         if cnt ~= nil then
             cnt = math.floor(cnt)
@@ -486,7 +498,7 @@ function BattleRosterObserver:read_battle_slots(slot_geo)
     local summary = format_slot_summary(locked_res or last_res)
     self.last_slot_summary = summary
     if locked_res == nil then
-        log.info(string.format("伪单通槽位识别UNKNOWN(%s): %s", tostring(slot_geo.source or "?"), summary))
+        log.info(string.format("伪单通槽位识别UNKNOWN(%s): %s", tostring(cur_geo.source or "?"), summary))
         self:save_debug_crop("battle_slots_unknown", bottom_crop)
         return nil, last_res
     end
@@ -500,7 +512,7 @@ function BattleRosterObserver:read_battle_slots(slot_geo)
     local slot_count = math.floor(tonumber(locked_res.slot_count) or 0)
     log.info(string.format(
         "伪单通槽位识别锁定(%s): %s",
-        tostring(slot_geo.source or "?"), summary
+        tostring(cur_geo.source or "?"), summary
     ))
 
     -- Monotonic lock once solo is definitively confirmed (at least one dark empty extra slot).
@@ -724,7 +736,7 @@ function PseudoSoloDefenseState:begin_battle()
     end
 end
 
-function PseudoSoloDefenseState:should_defend(slot_geo)
+function PseudoSoloDefenseState:should_defend(slot_geo, refresh_geo)
     local now = Auto.now_s()
     local authoritative = self:team_page_authoritative()
     local cached = self.observer and self.observer:run_live_count() or nil
@@ -738,7 +750,7 @@ function PseudoSoloDefenseState:should_defend(slot_geo)
 
     -- 2. Primary per-turn anchor-relative slot classification (P0 + P1).
     if slot_geo ~= nil and self.observer ~= nil and type(self.observer.read_battle_slots) == "function" then
-        local slot_live, slot_res = self.observer:read_battle_slots(slot_geo)
+        local slot_live, slot_res = self.observer:read_battle_slots(slot_geo, refresh_geo)
         if slot_live ~= nil then
             local slot_unique = math.floor(tonumber(slot_res and slot_res.unique_alive) or slot_live)
             if slot_unique <= 1 then

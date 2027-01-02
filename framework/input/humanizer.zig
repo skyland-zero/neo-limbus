@@ -320,7 +320,7 @@ pub const Humanizer = struct {
             .arc_bias = uniformFrom(prng, -0.18, 0.18),
             .arc_amp = uniformFrom(prng, 0.06, 0.16),
             .overshoot_rate = uniformFrom(prng, 0.03, 0.10),
-            .click_hold_mean_ms = uniformFrom(prng, 115.0, 150.0),
+            .click_hold_mean_ms = uniformFrom(prng, 85.0, 110.0),
             .click_hold_sigma = uniformFrom(prng, 0.16, 0.24),
             .click_drift_amp = uniformFrom(prng, 0.3, 1.5),
             .click_drift_angle = uniformFrom(prng, 0.0, two_pi),
@@ -583,12 +583,12 @@ pub const Humanizer = struct {
         var cur = clampIntoBox(@floatFromInt(tx), @floatFromInt(ty), tx, ty, box_w, box_h, win_w, win_h);
         for (0..n) |i| {
             const pre_us: u32 = if (!is_touch and i == 0)
-                @intFromFloat(@round(self.nextLogNormal(36_000.0, 0.22, 24_000.0, 62_000.0)))
+                @intFromFloat(@round(self.nextLogNormal(20_000.0, 0.22, 12_000.0, 32_000.0)))
             else
                 0;
 
-            // Keep Unity/Win32 clicks long enough (>=105ms) to survive 30-60 FPS & RDP frames,
-            // and never shrink an explicit click_hold_override_ms by effectiveSpeed().
+            // Agent injects locally inside the game session (no RDP hop); keep hold >= 75ms
+            // to safely span 2.25x 30FPS / 4.5x 60FPS frames without dropping clicks.
             const hold_med_us = if (self.config.click_hold_override_ms) |ov_ms|
                 ov_ms * 1000.0
             else
@@ -596,8 +596,8 @@ pub const Humanizer = struct {
             const hold_min_us: f64 = if (self.config.click_hold_override_ms) |ov_ms|
                 @min(105_000.0, ov_ms * 850.0)
             else
-                105_000.0;
-            const hold_cap_base: f64 = if (is_touch) 200_000.0 else 210_000.0;
+                75_000.0;
+            const hold_cap_base: f64 = if (is_touch) 180_000.0 else 170_000.0;
             const hold_max_us: f64 = @max(hold_cap_base, hold_med_us * 1.35);
             const hold_us: u32 = @intFromFloat(@round(self.nextLogNormal(hold_med_us, self.persona.click_hold_sigma, hold_min_us, hold_max_us)));
 
@@ -1271,7 +1271,7 @@ test "100 distinct seeds produce spread-out valid personas" {
         try testing.expect(p.arc_bias >= -0.18 and p.arc_bias <= 0.18);
         try testing.expect(p.arc_amp >= 0.06 and p.arc_amp <= 0.16);
         try testing.expect(p.overshoot_rate >= 0.03 and p.overshoot_rate <= 0.10);
-        try testing.expect(p.click_hold_mean_ms >= 115.0 and p.click_hold_mean_ms <= 150.0);
+        try testing.expect(p.click_hold_mean_ms >= 85.0 and p.click_hold_mean_ms <= 110.0);
         try testing.expect(p.tremor_freq_hz >= 7.5 and p.tremor_freq_hz <= 12.5);
         try testing.expect(p.sample_hz >= 130.0 and p.sample_hz <= 240.0);
         if (p.speed_factor < min_speed) min_speed = p.speed_factor;
@@ -1366,22 +1366,22 @@ test "planMove overshoot passes target and corrects back cleanly" {
     try testing.expect(found_overshoot);
 }
 
-test "planClick enforces anti-drop hold floor >= 105ms" {
+test "planClick enforces anti-drop hold floor >= 75ms" {
     const testing = std.testing;
     var h = Humanizer.initWithSeed(99, .{});
-    h.persona.click_hold_mean_ms = 120.0;
+    h.persona.click_hold_mean_ms = 96.0;
     for (0..200) |_| {
         const cp = h.planClick(true, 3, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (cp.slice()) |a| {
-            try testing.expect(a.hold_us >= 105_000);
+            try testing.expect(a.hold_us >= 75_000);
             try testing.expectEqual(@as(u32, 0), a.pre_us);
             try testing.expect(@abs(a.up_x - 500) <= 30);
             try testing.expect(@abs(a.up_y - 500) <= 16);
         }
         const mp = h.planClick(false, 2, 1.0, 500, 500, 80, 40, 1920, 1080);
         for (mp.slice(), 0..) |a, idx| {
-            try testing.expect(a.hold_us >= 105_000 and a.hold_us <= 215_000);
-            if (idx == 0) try testing.expect(a.pre_us >= 24_000 and a.pre_us <= 62_000);
+            try testing.expect(a.hold_us >= 75_000 and a.hold_us <= 175_000);
+            if (idx == 0) try testing.expect(a.pre_us >= 12_000 and a.pre_us <= 32_000);
         }
     }
 

@@ -312,6 +312,15 @@ function Shop:_should_recheck_skill_after_refresh()
 end
 
 function Shop:replacement_skill()
+    if self._last_known_money ~= nil and self._last_known_money < 50 then
+        log.info(string.format(
+            "[shop:skill] 已知剩余经费过低(%d < 50)，跳过技能替换检查",
+            self._last_known_money
+        ))
+        self._skill_checked_floor = self.current_floor
+        self._skill_post_buy_checked_floor = self.current_floor
+        return
+    end
     log.info(string.format(
         "[shop:skill] 开始技能替换 select=%s mode=%s",
         tostring(self.skill_replacement_select), tostring(self.skill_replacement_mode)

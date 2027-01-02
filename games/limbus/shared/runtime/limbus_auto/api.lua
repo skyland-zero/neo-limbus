@@ -932,7 +932,7 @@ function Auto.mouse_action_with_pos(coords, opts)
     local req = opts or {}
     local base_interval = tonumber(req.interval)
     if base_interval == nil or base_interval == 0.5 then
-        base_interval = tonumber(cfg_get("mouse_action_interval", 0.09)) or 0.09
+        base_interval = tonumber(cfg_get("mouse_action_interval", 0.06)) or 0.06
     end
     local function action_payload(x, y, interval_s)
         local dt = req.drag_time
@@ -949,7 +949,7 @@ function Auto.mouse_action_with_pos(coords, opts)
         }
     end
     if type(coords) == "table" and req.find_type == "image_with_multiple_targets" then
-        local multi_iv = tonumber(req.interval) or 1.0
+        local multi_iv = tonumber(req.interval) or 0.25
         for _, c in ipairs(coords) do
             local x, y = ensure_pos(c)
             call("mouse_action_with_pos", action_payload(x, y, multi_iv))
@@ -1203,6 +1203,20 @@ function Auto.collection_save(identities, egos, replace)
     local ok, v = pcall(call, "collection_save", payload)
     if ok and type(v) == "table" then return v end
     return { ok = false, error = ok and "invalid_response" or tostring(v) }
+end
+
+function Auto.get_runtime_state()
+    local ok, v = pcall(call, "runtime_state_get")
+    if ok and type(v) == "table" and v.ok == true and type(v.state) == "table" then
+        return v.state, true
+    end
+    return nil, false
+end
+
+function Auto.set_runtime_state(patch)
+    if type(patch) ~= "table" then return false end
+    local ok, v = pcall(call, "runtime_state_set", patch)
+    return ok and type(v) == "table" and v.ok == true
 end
 
 M.auto = Auto

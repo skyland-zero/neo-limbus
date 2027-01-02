@@ -14,6 +14,7 @@ local is_enabled = core.is_enabled
 function Shop:in_shop(layer)
     local heal, sell, buy, fuse, enhance, skill = false, false, false, false, false, false
     self.current_floor = tonumber(layer) or 1
+    self._last_known_money = nil
     local shop_t0 = Auto.wall_s()
     local phase_times = {}
     local shop_ignored = layer >= 1 and layer <= 5 and is_enabled(self.ignore_shop[layer])
@@ -140,7 +141,13 @@ function Shop:in_shop(layer)
             if not is_enabled(self.do_not_enhance)
                 and not (self.fuse_aggressive_switch and self.aggressive_also_enhance == false)
             then
-                run_phase("enhance", function() self:enhance_gifts() end)
+                local known_money = tonumber(self._last_known_money)
+                if known_money ~= nil and known_money >= 0 and known_money < 100 then
+                    log.info(string.format("[shop F%s] 已知剩余经费过低(%d < 100)，跳过强化检查", tostring(layer), known_money))
+                    phase_times[#phase_times + 1] = "enhance=0.0s"
+                else
+                    run_phase("enhance", function() self:enhance_gifts() end)
+                end
                 return true
             end
         end

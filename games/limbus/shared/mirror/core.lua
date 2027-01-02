@@ -601,7 +601,7 @@ local function ensure_parallel_toggle(want_parallel, already_toggled)
     if (is_off or not is_on) and not already_toggled then
         local clicked = Auto.click_element("mirror/road_to_mir/infinity_mirror_enter_assets.png", { take_screenshot = true })
         if clicked then
-            Auto.sleep(0.45)
+            Auto.sleep(0.25)
             Auto.take_screenshot()
             log.info("[parallel] 检测到平行叠加开关未开启，已点击切换 (want=15F)")
             -- @debug-begin
@@ -650,7 +650,9 @@ function Mirror:road_to_mir()
         local want_parallel = is_enabled(self.parallel_mode) or (tonumber(self.floor_count) or 5) >= 10
         parallel_toggled = ensure_parallel_toggle(want_parallel, parallel_toggled)
         if Auto.click_element("mirror/road_to_mir/enter_assets.png") then
-            Auto.sleep(0.5)
+            util.poll_until(Auto, function()
+                return not Auto.find_element("mirror/road_to_mir/enter_assets.png")
+            end, 0.6, 0.15)
             return nil
         end
         if Auto.click_element("home/mirror_dungeons_assets.png") then
@@ -659,8 +661,9 @@ function Mirror:road_to_mir()
         if Auto.find_element("home/inferno_bus_assets.png")
             and not Auto.find_element("home/mirror_dungeons_assets.png")
         then
-            Auto.sleep(1)
-            if not Auto.find_element("home/mirror_dungeons_assets.png") then
+            if not util.poll_until(Auto, function()
+                return Auto.find_element("home/mirror_dungeons_assets.png")
+            end, 1.0, 0.15) then
                 Auto.click_element("home/window_assets.png")
                 return nil
             end
@@ -680,7 +683,9 @@ function Mirror:road_to_mir()
             end
         end
         if Auto.click_element("home/drive_assets.png", { model = "normal" }) then
-            Auto.sleep(0.5)
+            util.poll_until(Auto, function()
+                return not Auto.find_element("home/drive_assets.png", { model = "normal" })
+            end, 0.6, 0.15)
             return nil
         end
         if Auto.find_element("mirror/road_to_mir/select_team_stars_assets.png")

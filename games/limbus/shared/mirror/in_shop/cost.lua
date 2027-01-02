@@ -197,6 +197,9 @@ function Shop:_get_cost(in_heal)
         end
         if parsed_money ~= nil then
             my_remaining_money = parsed_money
+            if my_remaining_money >= 0 then
+                self._last_known_money = my_remaining_money
+            end
         end
         if parsed_money == nil or my_remaining_money < 0 then
             log.error("获取剩余金钱失败")

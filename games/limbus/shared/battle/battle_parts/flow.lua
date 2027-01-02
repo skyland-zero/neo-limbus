@@ -63,6 +63,7 @@ local function fight(self, opts)
     local turn_index = 1
     local acted_this_turn = false
     local defense_for_solo_used_this_turn = false
+    local deferred_streak = 0
     local start_time = Auto.wall_s()
     local battle_t0 = start_time
     local last_turn_t = start_time
@@ -145,11 +146,14 @@ local function fight(self, opts)
             use_damage_p = use_damage_p,
             defense_for_solo_state = defense_for_solo_state,
             defense_for_solo_used_this_turn = defense_for_solo_used_this_turn,
+            bypass_anchor_wait = deferred_streak >= 2,
         })
         if deferred then
-            log.debug(string.format("[battle:dbg] op_deferred turn=%d polls=%d", turn_index, total_count))
+            deferred_streak = deferred_streak + 1
+            log.debug(string.format("[battle:dbg] op_deferred turn=%d streak=%d polls=%d", turn_index, deferred_streak, total_count))
             return false
         end
+        deferred_streak = 0
         if not acted_this_turn then
             local now_op = Auto.wall_s()
             if turns_acted > 0 then
@@ -224,30 +228,35 @@ local function fight(self, opts)
         end
 
         if Auto.find_element("battle/dead_all.png") then
-            local dead_select = Auto.find_element("battle/dead_all.png", { find_type = "image_with_multiple_targets" })
-            if #dead_select == 3 then
-                dead_select = util.sorted(dead_select, function(p) return p[2] end)
-                Auto.mouse_click({ dead_select[2][1] * 1.1, dead_select[2][2] })
+            local limit = tonumber(defeat_limit)
+            if limit == nil then
+                limit = defense_for_solo_state ~= nil and 1 or 5
             else
-                local confirm_button = Auto.find_element("battle/dead_all_confirm_assets.png")
-                local ok, err = pcall(function()
-                    local my_scale = common.scale()
-                    Auto.mouse_click({
-                        confirm_button[1] + 200 * my_scale,
-                        confirm_button[2] - 350 * my_scale,
-                    })
-                end)
-                if not ok then
-                    if util.is_cancel(err) then error(err, 0) end
-                    return "continue"
-                end
+                limit = math.max(1, math.floor(limit))
             end
-
-            Auto.click_element("battle/dead_all_confirm_assets.png")
-            Auto.sleep(1)
+            local will_reach_limit = (self.fail_times + 1) >= limit
+            local option_index = will_reach_limit and 1 or 2
+            local res = common.dismiss_dead_all({
+                option_index = option_index,
+                max_attempts = 3,
+                settle_s = 0.5,
+                after_option_s = 0.3,
+                after_confirm_s = 0.8,
+                log_prefix = "[battle]",
+            })
+            if not res.closed then
+                log.warning(string.format(
+                    "[battle] 全灭界面(dead_all)未能关闭，暂不计入 fail_times option=%d branch=%s attempts=%d",
+                    option_index, tostring(res.branch), tonumber(res.attempts) or 0
+                ))
+                return "continue"
+            end
             start_time = Auto.wall_s()
             self.fail_times = self.fail_times + 1
-            log.info(string.format("[battle] 检测到全灭界面(dead_all) fail_times=%d turns=%d", self.fail_times, turns_acted))
+            log.info(string.format(
+                "[battle] 检测到全灭界面(dead_all) option=%d fail_times=%d turns=%d",
+                option_index, self.fail_times, turns_acted
+            ))
             defense_for_solo_used_this_turn = false
             if self:reached_defeat_limit(defense_for_solo_state, defeat_limit) then
                 end_reason = "defeat"

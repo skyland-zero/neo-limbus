@@ -60,19 +60,26 @@ local function battle_operation(self, opts)
 
     Auto.mouse_click_blank()
     if is_dynamic_solo and not defense_for_solo_used_this_turn then
-        -- @debug-begin
-        local _dbg_anc_t0 = Auto.wall_s()
-        -- @debug-end
-        if not wait_for_battle_anchors(req.anchor_wait_s or BATTLE_ANCHOR_WAIT_SECONDS) then
-            log.info(string.format(
-                "伪单通等待战斗操作锚点超时，暂缓本帧操作 [turn=%d]",
+        if req.bypass_anchor_wait == true then
+            log.warning(string.format(
+                "伪单通连续等待战斗操作锚点超时，跳过锚点等待降级继续 [turn=%d]",
                 turn_index
             ))
-            return false, true
+        else
+            -- @debug-begin
+            local _dbg_anc_t0 = Auto.wall_s()
+            -- @debug-end
+            if not wait_for_battle_anchors(req.anchor_wait_s or BATTLE_ANCHOR_WAIT_SECONDS) then
+                log.info(string.format(
+                    "伪单通等待战斗操作锚点超时，暂缓本帧操作 [turn=%d]",
+                    turn_index
+                ))
+                return false, true
+            end
+            -- @debug-begin
+            log.debug(string.format("[battle:op:dbg] anchors_ready turn=%d dt=%.2fs", turn_index, Auto.wall_s() - _dbg_anc_t0))
+            -- @debug-end
         end
-        -- @debug-begin
-        log.debug(string.format("[battle:op:dbg] anchors_ready turn=%d dt=%.2fs", turn_index, Auto.wall_s() - _dbg_anc_t0))
-        -- @debug-end
     end
 
     local is_creature_battle = not Auto.find_element("battle/gear_left.png", { threshold = 0.75 }) and (
@@ -83,10 +90,14 @@ local function battle_operation(self, opts)
     if defense_for_solo_state ~= nil and not defense_for_solo_used_this_turn then
         if is_dynamic_solo then
             local slot_geo = nil
+            local refresh_geo = nil
             if type(defense_part.get_battle_slot_geometry) == "function" then
                 slot_geo = defense_part.get_battle_slot_geometry(is_creature_battle)
+                refresh_geo = function()
+                    return defense_part.get_battle_slot_geometry(is_creature_battle)
+                end
             end
-            use_limited_defense = defense_for_solo_state:should_defend(slot_geo) == true
+            use_limited_defense = defense_for_solo_state:should_defend(slot_geo, refresh_geo) == true
         else
             use_limited_defense = (tonumber(defense_for_solo_state.remaining_turns) or 0) > 0
         end
@@ -243,15 +254,22 @@ local function battle_operation(self, opts)
                 tostring(entered_combat), tostring(saw_server_err), p_dt
             ))
             -- @debug-end
-            if not entered_combat and not saw_server_err and not self.mouse_click_rate then
+            local still_on_command = false
+            if not entered_combat and not saw_server_err then
+                still_on_command = Auto.find_element("battle/win_rate_card.png", { threshold = 0.72 }) ~= nil
+                    or Auto.find_element("battle/win_rate_assets.png", { threshold = 0.72 }) ~= nil
+            end
+            if not entered_combat and not saw_server_err and still_on_command and not self.mouse_click_rate then
                 log.info(string.format("[battle] P+Enter未进入战斗(dt=%.2fs)，切换点击胜率按钮模式", p_dt))
                 -- @debug-begin
                 if type(Auto.debug_capture) == "function" then
                     Auto.debug_capture("misc", "battle_p_enter_fail", nil, { dt = p_dt, turn = turn_index }, nil)
                 end
                 -- @debug-end
+            elseif not entered_combat and not saw_server_err and not still_on_command then
+                log.info(string.format("[battle] P+Enter等待后已离开指令栏(dt=%.2fs，可能处于加载/过场)，保持键盘模式", p_dt))
             end
-            if not saw_server_err then
+            if not saw_server_err and still_on_command then
                 self.mouse_click_rate = not entered_combat
             end
         end

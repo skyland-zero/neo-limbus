@@ -96,8 +96,8 @@ function Shop:heal_sinner()
                 local s = (tonumber(cfg.set_win_size) or 1080) / 1080
                 Auto.mouse_click({ math.floor(1675 * s), math.floor(968 * s) })
             end
-            for _ = 1, 8 do
-                Auto.sleep(0.3)
+            for _ = 1, 12 do
+                Auto.sleep(0.2)
                 if Auto.take_screenshot() ~= nil then
                     local still_heal = Auto.find_element("mirror/shop/heal_sinner/heal_all_sinner_assets.png")
                     if not still_heal and Auto.find_element("mirror/shop/shop_coins_assets.png") then

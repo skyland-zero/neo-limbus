@@ -1597,7 +1597,7 @@ local function run_tests()
     -- 13) skilled-user speed defaults + shop home skip + disabled power_up_confirm early exit
     do
         check(defs.cfg.screenshot_interval == 0.20, "default screenshot_interval=0.20")
-        check(defs.cfg.mouse_action_interval == 0.09, "default mouse_action_interval=0.09")
+        check(defs.cfg.mouse_action_interval == 0.06, "default mouse_action_interval=0.06")
         check(defs.cfg.mouse_down_duration == 0.13, "default mouse_down_duration=0.13")
 
         local blank_clicks = 0
@@ -2119,12 +2119,16 @@ local function run_tests()
         do
             local r4p = rd.get_floor_packs("haute_couture_charge_tremor_route", 2)
             check(#r4p > 0 and r4p[1] == "chick", "routes_data charge-tremor F2 picks Hell's Chicken")
-            local r4p15 = rd.get_floor_packs("haute_couture_charge_tremor_route", 8)
+            local r4p15 = rd.get_floor_packs("haute_couture_charge_tremor_15f_route", 8)
             local has_time = false
-            for _, p in ipairs(r4p15) do if p == "时间杀人" then has_time = true end end
-            check(has_time, "routes_data charge-tremor F8 includes Time-killing")
-            local r4gifts = rd.get_protected_gifts("haute_couture_charge_tremor_route", 8)
-            check(#r4gifts >= 1 and r4gifts[1].id == "downpour", "routes_data charge-tremor protects Downpour")
+            local has_creed = false
+            for _, p in ipairs(r4p15) do
+                if p == "时间杀人" then has_time = true end
+                if p == "保存的" then has_creed = true end
+            end
+            check(has_time and has_creed, "routes_data charge-tremor 15F F8 includes Time-killing and Creed of Preservation")
+            local r4gifts = rd.get_protected_gifts("haute_couture_charge_tremor_15f_route", 8)
+            check(#r4gifts >= 1 and r4gifts[1].id == "downpour", "routes_data charge-tremor 15F protects Downpour")
         end
         local ov_zh_b, ov_en_b = stp._build_route_pack_overrides("burn_glimpse_route", 2)
         check(ov_zh_b ~= nil and (ov_zh_b["地狱鸡"] or 0) >= 2, "route pack overrides work for burn_glimpse_route F2")
@@ -3448,21 +3452,28 @@ local function run_tests()
 
             -- Wiki/catalog integration tests (Phases 1–3)
             local rd_mod = require("shared.mirror.routes_data")
-            local hc_pri = rd_mod.get_priority_gift_ids("haute_couture_charge_tremor_route", 2)
-            local hc_pri_set = {}
-            for _, gid in ipairs(hc_pri) do hc_pri_set[gid] = true end
-            check(hc_pri_set["9055"] and hc_pri_set["9091"] and hc_pri_set["9182"] and hc_pri_set["9703"],
-                "routes_data resolves target and recipe material IDs (9055/9091/9182/9703)")
-            local hc_prot = rd_mod.get_protected_gift_ids("haute_couture_charge_tremor_route", 2)
-            local hc_prot_set = {}
-            for _, gid in ipairs(hc_prot) do hc_prot_set[gid] = true end
-            check(hc_prot_set["9055"] and hc_prot_set["9092"] and hc_prot_set["9100"] and not hc_prot_set["9091"],
-                "routes_data.get_protected_gift_ids returns only protected target IDs")
+            do
+                local hc_pri = rd_mod.get_priority_gift_ids("haute_couture_charge_tremor_15f_route", 2)
+                local hc_pri_set = {}
+                for _, gid in ipairs(hc_pri) do hc_pri_set[gid] = true end
+                check(hc_pri_set["9055"] and hc_pri_set["9091"] and hc_pri_set["9182"] and hc_pri_set["9703"] and hc_pri_set["9152"] and hc_pri_set["9024"],
+                    "routes_data 15F resolves target and recipe material IDs (9055/9091/9182/9703/9152/9024)")
+                local hc_5f_pri = rd_mod.get_priority_gift_ids("haute_couture_charge_tremor_route", 2)
+                local hc_5f_set = {}
+                for _, gid in ipairs(hc_5f_pri) do hc_5f_set[gid] = true end
+                check(hc_5f_set["9055"] and hc_5f_set["9075"] and hc_5f_set["9182"] and hc_5f_set["9152"] and hc_5f_set["9024"] and not hc_5f_set["9091"],
+                    "routes_data Normal 5F drops forced tremor T4 material 9091 while keeping core targets")
+                local hc_prot = rd_mod.get_protected_gift_ids("haute_couture_charge_tremor_15f_route", 2)
+                local hc_prot_set = {}
+                for _, gid in ipairs(hc_prot) do hc_prot_set[gid] = true end
+                check(hc_prot_set["9055"] and hc_prot_set["9092"] and hc_prot_set["9100"] and not hc_prot_set["9091"],
+                    "routes_data.get_protected_gift_ids returns only protected target IDs")
+            end
 
             -- buy_gifts prioritizes route priority gift (via match_gift) above generic Tier III
             local sh_gid = in_shop.Shop.new(defs.make_team_setting({
                 team_system = 2, -- tremor
-                route_id = "haute_couture_charge_tremor_route",
+                route_id = "haute_couture_charge_tremor_15f_route",
                 max_keyword_refresh = 0,
                 max_normal_refresh = 0,
                 ignore_shop = { 0, 0, 0, 0, 0 },
@@ -4436,6 +4447,926 @@ local function run_tests()
         Auto_r.get_text_from_screenshot = saved_txt
         Auto_r.mouse_click = saved_click
         if not ok_r41 then error(err_r41, 0) end
+    end
+
+    -- 42) dead_all dialog dismissal and re_start residual-modal / timeout recovery
+    do
+        local common_t = require("shared.battle.battle_parts.common")
+        local battle_t = require("shared.battle.battle")
+        local road_t = require("shared.mirror.road")
+        local retry_t = require("shared.system.retry")
+        local back_t = require("shared.system.back_init_menu")
+        local mirror_t = require("shared.mirror.core")
+        local Auto_t = auto_mod.Auto
+
+        local saved_win = rawget(cfg_mod.cfg, "set_win_size")
+        local saved_fe = Auto_t.find_element
+        local saved_ce = Auto_t.click_element
+        local saved_mc = Auto_t.mouse_click
+        local saved_ts = Auto_t.take_screenshot
+        local saved_sl = Auto_t.sleep
+        local saved_ws = Auto_t.wall_s
+        local saved_grt = Auto_t.get_restore_time
+        local saved_kp = Auto_t.key_press
+        local saved_bim = back_t.back_init_menu
+        local saved_retry = retry_t.retry
+        local saved_timeout = retry_t.get_task_stall_timeout
+        local saved_resp = rpc_responder
+
+        local ok_d, err_d = pcall(function()
+            rawset(cfg_mod.cfg, "set_win_size", 1080)
+            Auto_t.sleep = function() end
+            Auto_t.get_restore_time = function() return nil end
+            Auto_t.take_screenshot = function() return {} end
+            Auto_t.key_press = function() return true end
+            retry_t.retry = function() return nil end
+            retry_t.get_task_stall_timeout = function() return 30 end
+
+            -- 42a) resolve_dead_all_option_pos: multi-target sorting, confirm_offset, clamp, missing
+            Auto_t.find_element = function(target, opts)
+                if target == "battle/dead_all.png" and opts and opts.find_type == "image_with_multiple_targets" then
+                    return { { 946, 669 }, { 946, 393 }, { 946, 531 } }
+                end
+                return nil
+            end
+            local p1, b1 = common_t.resolve_dead_all_option_pos(1)
+            local p2, b2 = common_t.resolve_dead_all_option_pos(2)
+            local p3, b3 = common_t.resolve_dead_all_option_pos(3)
+            check(b1 == "multi" and p1[1] == 1193 and p1[2] == 393, "dead_all multi pos #1")
+            check(b2 == "multi" and p2[1] == 1193 and p2[2] == 531, "dead_all multi pos #2")
+            check(b3 == "multi" and p3[1] == 1193 and p3[2] == 669, "dead_all multi pos #3")
+
+            Auto_t.find_element = function(target)
+                if target == "battle/dead_all_confirm_assets.png" then return { 933, 790 } end
+                return nil
+            end
+            local o1, ob1 = common_t.resolve_dead_all_option_pos(1)
+            local o2, ob2 = common_t.resolve_dead_all_option_pos(2)
+            local o3, ob3 = common_t.resolve_dead_all_option_pos(3)
+            check(ob1 == "confirm_offset" and o1[1] == 1195 and o1[2] == 392, "dead_all offset pos #1")
+            check(ob2 == "confirm_offset" and o2[1] == 1195 and o2[2] == 531, "dead_all offset pos #2")
+            check(ob3 == "confirm_offset" and o3[1] == 1195 and o3[2] == 670, "dead_all offset pos #3")
+
+            Auto_t.find_element = function() return nil end
+            local onil, obnil = common_t.resolve_dead_all_option_pos(1)
+            check(onil == nil and obnil == "no_confirm", "dead_all missing confirm returns nil")
+
+            -- 42b) dismiss_dead_all retries when modal remains open after attempt 1
+            local clicks = {}
+            local confirms = 0
+            local dead_open = true
+            Auto_t.find_element = function(target, opts)
+                if target == "battle/dead_all.png" then
+                    if opts and opts.find_type == "image_with_multiple_targets" then
+                        return dead_open and { { 946, 393 }, { 946, 531 }, { 946, 669 } } or {}
+                    end
+                    return dead_open and { 946, 531 } or nil
+                end
+                return nil
+            end
+            Auto_t.mouse_click = function(pos) clicks[#clicks + 1] = { pos[1], pos[2] } end
+            Auto_t.click_element = function(target)
+                if target == "battle/dead_all_confirm_assets.png" then
+                    confirms = confirms + 1
+                    if confirms >= 2 then dead_open = false end
+                    return true
+                end
+                return false
+            end
+            local dres = common_t.dismiss_dead_all({ option_index = 1, max_attempts = 3, settle_s = 0, after_option_s = 0, after_confirm_s = 0 })
+            check(dres.closed == true and dres.attempts == 2 and #clicks == 2 and confirms == 2, "dismiss_dead_all retries until closed")
+            check(clicks[1][2] == 393 and clicks[2][2] == 393, "dismiss_dead_all clicks requested option #1")
+
+            -- Already closed after settle
+            dead_open = false
+            clicks = {}
+            local dres_gone = common_t.dismiss_dead_all({ option_index = 1, max_attempts = 3, settle_s = 0, after_option_s = 0, after_confirm_s = 0 })
+            check(dres_gone.closed == true and dres_gone.branch == "already_closed" and dres_gone.attempts == 0 and #clicks == 0,
+                "dismiss_dead_all exits without clicking if already closed")
+
+            -- 42c) flow.fight with defeat_limit=1 picks option #1 and does not count fail_times until closed
+            local b_inst = battle_t.Battle.new()
+            local flow_clicks = {}
+            local flow_confirms = 0
+            local flow_dead = true
+            local flow_stage = 0
+            Auto_t.find_element = function(target, opts)
+                if target == "battle/dead_all.png" then
+                    if opts and opts.find_type == "image_with_multiple_targets" then
+                        return flow_dead and { { 946, 393 }, { 946, 531 }, { 946, 669 } } or {}
+                    end
+                    return flow_dead and { 946, 531 } or nil
+                end
+                return nil
+            end
+            Auto_t.mouse_click = function(pos)
+                flow_clicks[#flow_clicks + 1] = { pos[1], pos[2] }
+            end
+            Auto_t.click_element = function(target)
+                if target == "battle/dead_all_confirm_assets.png" then
+                    flow_confirms = flow_confirms + 1
+                    -- Stay open through the first full dismiss cycle (3 attempts), close on poll 2 attempt 1
+                    if flow_confirms >= 4 then
+                        flow_dead = false
+                    end
+                    return true
+                end
+                return false
+            end
+            Auto_t.wall_s = function() return 1767225600 end
+            local f_ret = b_inst:fight({ defeat_limit = 1, choice_event_handling = false })
+            check(f_ret == false and b_inst.fail_times == 1, "flow.fight defeat_limit=1 waits until dead_all closes then returns false")
+            check(b_inst.last_battle_stats and b_inst.last_battle_stats.end_reason == "defeat", "flow.fight end_reason=defeat")
+            check(flow_confirms == 4 and flow_clicks[1][2] == 393 and flow_clicks[4][2] == 393,
+                "flow.fight defeat_limit=1 selects option #1 and retries across polls")
+
+            -- 42d) flow.fight with defeat_limit=5 picks option #2 and continues to legend
+            local b_multi = battle_t.Battle.new()
+            local m_dead = true
+            local m_clicks = {}
+            Auto_t.find_element = function(target, opts)
+                if target == "battle/dead_all.png" then
+                    if opts and opts.find_type == "image_with_multiple_targets" then
+                        return m_dead and { { 946, 393 }, { 946, 531 }, { 946, 669 } } or {}
+                    end
+                    return m_dead and { 946, 531 } or nil
+                end
+                if target == "mirror/road_in_mir/legend_assets.png" and not m_dead then
+                    return { 100, 100 }
+                end
+                return nil
+            end
+            Auto_t.mouse_click = function(pos) m_clicks[#m_clicks + 1] = { pos[1], pos[2] } end
+            Auto_t.click_element = function(target)
+                if target == "battle/dead_all_confirm_assets.png" then
+                    m_dead = false
+                    return true
+                end
+                return false
+            end
+            local fm_ret = b_multi:fight({ defeat_limit = 5, choice_event_handling = false })
+            check(fm_ret == false and b_multi.fail_times == 1 and b_multi.last_battle_stats.end_reason == "legend",
+                "flow.fight defeat_limit=5 continues after single dead_all")
+            check(#m_clicks >= 1 and m_clicks[1][2] == 531, "flow.fight defeat_limit=5 selects retry option #2")
+
+            -- 42e) re_start handles residual dead_all (falls back from option #1 to #3) then forfeits
+            local rs_recorded = {}
+            rpc_responder = function(op, a)
+                if op == "record_stat" then rs_recorded[#rs_recorded + 1] = a; return { ok = true, id = 1 } end
+                if op == "stat_progress" then return { ok = true } end
+                return { ok = true, clicked = false }
+            end
+            local rs_m = mirror_t.Mirror.new({ team_number = 1, team_system = 4, strategy_id = "ryoshu_pseudo_solo" }, 1)
+            rs_m.floor = 5
+            local rs_dead = true
+            local rs_opt_clicks = {}
+            local rs_confirms = 0
+            Auto_t.find_element = function(target, opts)
+                if target == "battle/dead_all.png" then
+                    if opts and opts.find_type == "image_with_multiple_targets" then
+                        return rs_dead and { { 946, 393 }, { 946, 531 }, { 946, 669 } } or {}
+                    end
+                    return rs_dead and { 946, 531 } or nil
+                end
+                return nil
+            end
+            Auto_t.mouse_click = function(pos) rs_opt_clicks[#rs_opt_clicks + 1] = { pos[1], pos[2] } end
+            Auto_t.click_element = function(target)
+                if target == "battle/dead_all_confirm_assets.png" then
+                    rs_confirms = rs_confirms + 1
+                    -- Fail first 2 attempts (option #1), succeed on option #3
+                    if rs_confirms >= 3 then rs_dead = false end
+                    return true
+                end
+                if target == "mirror/road_in_mir/towindow&forfeit_confirm_assets.png" and not rs_dead then
+                    return true
+                end
+                return false
+            end
+            local rs_ret = road_t.re_start(rs_m)
+            check(rs_ret == nil and #rs_recorded == 1 and rs_recorded[1].status == "defeated",
+                "re_start clears residual dead_all and completes forfeit")
+            check(#rs_opt_clicks >= 3 and rs_opt_clicks[1][2] == 393 and rs_opt_clicks[3][2] == 669,
+                "re_start alternates from option #1 to option #3 when option #1 fails")
+
+            -- 42f) re_start times out instead of spinning forever and calls back_init_menu
+            local fake_now = 1000
+            local bim_calls = 0
+            rs_recorded = {}
+            Auto_t.wall_s = function()
+                fake_now = fake_now + 10
+                return fake_now
+            end
+            Auto_t.find_element = function() return nil end
+            Auto_t.click_element = function() return false end
+            back_t.back_init_menu = function()
+                bim_calls = bim_calls + 1
+                return true
+            end
+            local rs_to = road_t.re_start(rs_m)
+            check(rs_to == false and bim_calls == 1 and #rs_recorded == 0,
+                "re_start times out cleanly, calls back_init_menu, and avoids fake defeated stat")
+        end)
+
+        rawset(cfg_mod.cfg, "set_win_size", saved_win)
+        Auto_t.find_element = saved_fe
+        Auto_t.click_element = saved_ce
+        Auto_t.mouse_click = saved_mc
+        Auto_t.take_screenshot = saved_ts
+        Auto_t.sleep = saved_sl
+        Auto_t.wall_s = saved_ws
+        Auto_t.get_restore_time = saved_grt
+        Auto_t.key_press = saved_kp
+        back_t.back_init_menu = saved_bim
+        retry_t.retry = saved_retry
+        retry_t.get_task_stall_timeout = saved_timeout
+        rpc_responder = saved_resp
+        if not ok_d then error(err_d, 0) end
+    end
+
+    -- 43) observe shop guard, road fade-in retry, F5 slow pack avoid, shop skill low-money skip, slot geo refresh, P+Enter transition guard
+    do
+        local obs_t = require("shared.mirror.observe")
+        local road_t = require("shared.mirror.road")
+        local tp_t = require("shared.mirror.select_theme_pack")
+        local shop_core = require("shared.mirror.in_shop.core")
+        require("shared.mirror.in_shop.skill")
+        local pseudo_t = require("shared.battle.pseudo_solo")
+        local op_t = require("shared.battle.battle_parts.operation")
+        local mirror_t = require("shared.mirror.core")
+        local Auto_t = auto_mod.Auto
+
+        local saved_fe = Auto_t.find_element
+        local saved_ce = Auto_t.click_element
+        local saved_mc = Auto_t.mouse_click
+        local saved_mb = Auto_t.mouse_click_blank
+        local saved_mtb = Auto_t.mouse_to_blank
+        local saved_ts = Auto_t.take_screenshot
+        local saved_sl = Auto_t.sleep
+        local saved_kp = Auto_t.key_press
+        local saved_cbs = Auto_t.classify_battle_slots
+        local saved_ns = Auto_t.now_s
+        local saved_ws = Auto_t.wall_s
+        local saved_dbg = Auto_t.debug_capture
+        local saved_save_dbg = Auto_t.save_debug_crop
+
+        local ok_43, err_43 = pcall(function()
+            Auto_t.sleep = function() end
+            Auto_t.take_screenshot = function() return {} end
+            Auto_t.mouse_click = function() end
+            Auto_t.mouse_click_blank = function() end
+            Auto_t.mouse_to_blank = function() end
+            Auto_t.key_press = function() return true end
+            Auto_t.debug_capture = function() end
+            Auto_t.save_debug_crop = function() return nil end
+
+            -- 43a) observe returns false (does not abort) when mistakenly invoked on shop screen
+            local m_obs = mirror_t.Mirror.new({
+                team_number = 1,
+                team_system = 4,
+                strategy_id = "ryoshu_pseudo_solo",
+                observe_ego_gift = true,
+                observe_ego_gift_selected = { "spiderweb_entangled_in_red" },
+            }, 1)
+            Auto_t.find_element = function(target)
+                if target == "mirror/shop/shop_coins_assets.png" then return { 880, 190 } end
+                return nil
+            end
+            local ok_o, res_o = pcall(function() return obs_t.select_observe_ego_gift(m_obs) end)
+            check(ok_o == true and res_o == false, "observe returns false instead of aborting on shop screen")
+
+            -- 43b) road.search_road retries planning across floor-entry fade-in before falling back
+            local peek_calls = 0
+            local entered_dir = nil
+            local consumed = 0
+            local m_road = {
+                floor = 5,
+                find_road_total_time = 0,
+                mirror_map = {
+                    peek_next_step = function()
+                        peek_calls = peek_calls + 1
+                        if peek_calls == 1 then return nil end
+                        return "U"
+                    end,
+                    consume_next_step = function()
+                        consumed = consumed + 1
+                    end,
+                    enter_next_node = function(_, dir)
+                        entered_dir = dir
+                        return true, "node"
+                    end,
+                },
+            }
+            Auto_t.find_element = function(target)
+                if target == "mirror/road_in_mir/legend_assets.png" and entered_dir == nil then
+                    return { 100, 100 }
+                end
+                return nil
+            end
+            local r_ok = road_t.search_road(m_road)
+            check(r_ok == true and entered_dir == "U" and peek_calls == 2 and consumed == 1 and m_road._last_road_stat.src == "node_retry",
+                "road.search_road retries planning after fade-in and avoids plan_empty fallback")
+
+            -- 43c) F5 normal slow packs penalized on charge-tremor route; time-killing removed from F5 preferred
+            local ov_zh, ov_en = tp_t._build_route_pack_overrides("haute_couture_charge_tremor_route", 5, false)
+            check(ov_zh["压抑的"] == -5 and ov_zh["落泪"] == -5 and ov_zh["清扫"] == -5 and ov_zh["时间杀人"] == -5 and ov_zh["沉迷的"] == -5,
+                "F5 normal charge route avoids slow packs including addict")
+            check(ov_zh["某个世界"] ~= nil and ov_zh["某个世界"] >= 2 and ov_zh["穿刺者"] ~= nil and ov_zh["穿刺者"] >= 2
+                and ov_en["timekilling"] == -5 and ov_en["addict"] == -5,
+                "F5 normal charge route keeps fast preferred packs and EN slow avoids")
+            local ov_zh_f6, ov_en_f6 = tp_t._build_route_pack_overrides("haute_couture_charge_tremor_15f_route", 6, true)
+            check(ov_zh_f6["保存的"] == 3 and ov_en_f6["creed"] == 3 and ov_zh_f6["时间杀人"] ~= nil and ov_zh_f6["时间杀人"] >= 2,
+                "F6 hard mode 15F route prioritizes Creed of Preservation and time-killing")
+
+            -- 43d) Shop:replacement_skill skips OCR check when _last_known_money < 50
+            local skill_find_calls = 0
+            Auto_t.find_element = function(target)
+                skill_find_calls = skill_find_calls + 1
+                return nil
+            end
+            local s_inst = shop_core.Shop.new({
+                team_system = 6,
+                skill_replacement = true,
+                skill_replacement_select = 0,
+                skill_replacement_mode = 1,
+                sinner_order = { 1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0 },
+            })
+            s_inst.current_floor = 2
+            s_inst._last_known_money = 30
+            s_inst:replacement_skill()
+            check(skill_find_calls == 0 and s_inst._skill_checked_floor == 2,
+                "Shop:replacement_skill skips checks when remaining money < 50")
+
+            -- 43e) BattleRosterObserver:read_battle_slots refreshes geometry on no_alive_slot and locks
+            local obs_br = pseudo_t.BattleRosterObserver.new(7, true)
+            local cls_calls = 0
+            local refresh_calls = 0
+            Auto_t.classify_battle_slots = function(centers, cy)
+                cls_calls = cls_calls + 1
+                if cy == 999 then
+                    return { live_count = nil, reason = "no_alive_slot", slot_count = 7, extra_count = 7, unknown_count = 0, slots = {} }
+                end
+                return { live_count = 6, unique_alive = 6, reason = "ok", slot_count = 7, extra_count = 1, unknown_count = 0, slots = {} }
+            end
+            local live_cnt = obs_br:read_battle_slots(
+                { centers = { 500, 600, 700 }, center_y = 999, source = "gear" },
+                function()
+                    refresh_calls = refresh_calls + 1
+                    return { centers = { 500, 600, 700 }, center_y = 950, source = "gear" }
+                end
+            )
+            check(live_cnt == 6 and refresh_calls == 1 and cls_calls == 3,
+                "read_battle_slots refreshes slot geometry on no_alive_slot and locks settled frame")
+
+            -- 43f) P+Enter wait does not flip mouse_click_rate=true when command bar disappeared (loading screen)
+            local fake_t = 100
+            Auto_t.now_s = function() fake_t = fake_t + 1.0; return fake_t end
+            Auto_t.wall_s = function() return fake_t end
+            Auto_t.find_element = function() return nil end
+            Auto_t.click_element = function() return false end
+            local op_self = {
+                mouse_click_rate = false,
+                defense_all_time = false,
+                _defense_this_round = function() return true end,
+                _defense_this_round_creature = function() return true end,
+            }
+            op_t.battle_operation(op_self, { first_turn = false, turn_index = 1, use_damage_p = false })
+            check(op_self.mouse_click_rate == false,
+                "P+Enter keeps keyboard mode when command anchors left screen (loading transition)")
+
+            -- Still on command bar after P+Enter timeout -> flips to click_rate
+            fake_t = 200
+            Auto_t.find_element = function(target)
+                if target == "battle/win_rate_card.png" then return { 1600, 900 } end
+                return nil
+            end
+            op_t.battle_operation(op_self, { first_turn = false, turn_index = 2, use_damage_p = false })
+            check(op_self.mouse_click_rate == true,
+                "P+Enter switches to click_rate mode when command bar remains visible")
+        end)
+
+        Auto_t.find_element = saved_fe
+        Auto_t.click_element = saved_ce
+        Auto_t.mouse_click = saved_mc
+        Auto_t.mouse_click_blank = saved_mb
+        Auto_t.mouse_to_blank = saved_mtb
+        Auto_t.take_screenshot = saved_ts
+        Auto_t.sleep = saved_sl
+        Auto_t.key_press = saved_kp
+        Auto_t.classify_battle_slots = saved_cbs
+        Auto_t.now_s = saved_ns
+        Auto_t.wall_s = saved_ws
+        Auto_t.debug_capture = saved_dbg
+        Auto_t.save_debug_crop = saved_save_dbg
+        if not ok_43 then error(err_43, 0) end
+    end
+
+    -- 44) dead-game early restart, recovery retry loop, bounded init_game, and run nil-screenshot guard
+    do
+        local retry_t = require("shared.system.retry")
+        local lifecycle_t = require("shared.system.game_lifecycle")
+        local back_menu_t = require("shared.system.back_init_menu")
+        local run_t = require("shared.mirror.run")
+        local Auto_t = require("shared.runtime.limbus_auto").Auto
+        local time_t = require("shared.runtime.limbus_time")
+
+        local saved_ts = Auto_t.take_screenshot
+        local saved_cgr = Auto_t.check_game_running
+        local saved_gh = Auto_t.get_hwnd
+        local saved_grt = Auto_t.get_restore_time
+        local saved_sl = Auto_t.sleep
+        local saved_fe = Auto_t.find_element
+        local saved_gb = Auto_t.get_bbox
+        local saved_init_h = Auto_t.init_handle
+        local saved_init_in = Auto_t.init_input
+        local saved_launch = Auto_t.launch
+        local saved_ws = time_t.wall_s
+        local saved_kill = retry_t.kill_game
+        local saved_restart = retry_t.restart_game
+        local saved_init_game = lifecycle_t.init_game
+        local saved_grace = retry_t.GAME_EXIT_GRACE_SECONDS
+        local saved_backoff = retry_t.RECOVERY_RETRY_BACKOFF_SECONDS
+        local saved_back_menu = back_menu_t.back_init_menu
+
+        local ok_44, err_44 = pcall(function()
+            -- 44a) retry() triggers early restart/return when game process exited for >= grace seconds
+            retry_t.reset_restart_guard()
+            retry_t.GAME_EXIT_GRACE_SECONDS = 10
+            local fake_now = 1000
+            time_t.wall_s = function() return fake_now end
+            Auto_t.get_hwnd = function() return 123 end
+            Auto_t.get_restore_time = function() return nil end
+            Auto_t.take_screenshot = function() return nil end
+            Auto_t.check_game_running = function() return false end
+            Auto_t.sleep = function(dt) fake_now = fake_now + (tonumber(dt) or 0) end
+            local killed_44a, restarted_44a = false, false
+            retry_t.kill_game = function() killed_44a = true end
+            retry_t.restart_game = function() restarted_44a = true end
+            local ret_44a = retry_t.retry()
+            check(ret_44a == false and killed_44a and restarted_44a and (fake_now - 1000) < 30,
+                "retry triggers early restart when game process exited instead of waiting 90s")
+
+            -- 44b) restart_game() retries once when recovery_handler returns false on attempt 1
+            retry_t.reset_restart_guard()
+            retry_t.RECOVERY_RETRY_BACKOFF_SECONDS = 0
+            local init_calls, rec_calls = 0, 0
+            lifecycle_t.init_game = function() init_calls = init_calls + 1; return true end
+            retry_t.set_recovery_handler(function()
+                rec_calls = rec_calls + 1
+                return rec_calls >= 2
+            end)
+            retry_t.kill_game = saved_kill
+            retry_t.restart_game = saved_restart
+            local rec_ok = retry_t.restart_game()
+            check(rec_ok == true and init_calls == 2 and rec_calls == 2 and retry_t._in_recovery == false,
+                "restart_game retries recovery after transient exit and clears _in_recovery")
+
+            -- 44c) restart_game() stops cleanly after max attempts when recovery keeps failing
+            retry_t.reset_restart_guard()
+            init_calls, rec_calls = 0, 0
+            retry_t.set_recovery_handler(function()
+                rec_calls = rec_calls + 1
+                return false
+            end)
+            local rec_fail = retry_t.restart_game()
+            check(rec_fail == false and init_calls == 2 and rec_calls == 2 and retry_t._in_recovery == false,
+                "restart_game stops after max attempts and clears _in_recovery")
+
+            -- 44d) init_game() returns false after bounded hwnd wait timeout
+            lifecycle_t.init_game = saved_init_game
+            Auto_t.init_input = function() end
+            Auto_t.check_game_running = function() return true end
+            Auto_t.init_handle = function() return 0 end
+            local init_sleeps = 0
+            Auto_t.sleep = function() init_sleeps = init_sleeps + 1 end
+            local init_ret = lifecycle_t.init_game()
+            check(init_ret == false and init_sleeps == 12,
+                "init_game times out cleanly instead of hanging forever when window never appears")
+
+            -- 44e) run.run() invokes call_retry on nil screenshot and aborts after 3 consecutive failures
+            local retry_calls_44e = 0
+            local orig_retry_fn = retry_t.retry
+            retry_t.retry = function()
+                retry_calls_44e = retry_calls_44e + 1
+                return false
+            end
+            Auto_t.take_screenshot = function() return nil end
+            Auto_t.get_bbox = function() return { 0, 0, 100, 100 } end
+            Auto_t.sleep = function() end
+            Auto_t.find_element = function() return nil end
+            local run_self = {
+                LOOP_COUNT = 250,
+                floor = 1,
+                floor_detect_failed = false,
+                first_battle = false,
+                defense_for_solo = false,
+                defense_for_solo_state = {},
+                defeat_limit = 5,
+                entered_prepare = false,
+                find_road_total_time = 0,
+                main_loop_miss_count = 0,
+                _floor_phase_s = {},
+            }
+            local run_ok, run_err = pcall(function() return run_t.run(run_self) end)
+            retry_t.retry = orig_retry_fn
+            check(not run_ok and retry_calls_44e == 3 and string.find(tostring(run_err), "无法获取游戏画面", 1, true) ~= nil,
+                "run.run calls retry on nil screenshot and aborts after 3 failures")
+        end)
+
+        retry_t.set_recovery_handler(saved_back_menu)
+        retry_t.GAME_EXIT_GRACE_SECONDS = saved_grace
+        retry_t.RECOVERY_RETRY_BACKOFF_SECONDS = saved_backoff
+        retry_t.kill_game = saved_kill
+        retry_t.restart_game = saved_restart
+        retry_t.reset_restart_guard()
+        lifecycle_t.init_game = saved_init_game
+        Auto_t.take_screenshot = saved_ts
+        Auto_t.check_game_running = saved_cgr
+        Auto_t.get_hwnd = saved_gh
+        Auto_t.get_restore_time = saved_grt
+        Auto_t.sleep = saved_sl
+        Auto_t.find_element = saved_fe
+        Auto_t.get_bbox = saved_gb
+        Auto_t.init_handle = saved_init_h
+        Auto_t.init_input = saved_init_in
+        Auto_t.launch = saved_launch
+        time_t.wall_s = saved_ws
+        if not ok_44 then error(err_44, 0) end
+    end
+
+    -- 45) theme pack sorted signature & refresh miss guard, shop low-money enhance skip, buy_gifts keeps bought_by_sys across refresh
+    do
+        local stp_t = require("shared.mirror.select_theme_pack")
+        local shop_core_t = require("shared.mirror.in_shop.core")
+        local Shop_t = shop_core_t.Shop
+        require("shared.mirror.in_shop.shop")
+        require("shared.mirror.in_shop.buy")
+        local Auto_t = require("shared.runtime.limbus_auto").Auto
+
+        local saved_ts = Auto_t.take_screenshot
+        local saved_fe = Auto_t.find_element
+        local saved_ce = Auto_t.click_element
+        local saved_flt = Auto_t.find_language_text
+        local saved_sl = Auto_t.sleep
+        local saved_mtb = Auto_t.mouse_to_blank
+        local saved_mc = Auto_t.mouse_click
+        local saved_mcb = Auto_t.mouse_click_blank
+        local saved_drag_down = Auto_t.mouse_drag_down
+        local saved_drag_move = Auto_t.mouse_drag_move
+        local saved_drag_up = Auto_t.mouse_drag_up
+        local saved_ns = Auto_t.now_s
+        local saved_ws = Auto_t.wall_s
+        local saved_dbg = Auto_t.debug_capture
+        local saved_map = Auto_t.mouse_action_with_pos
+
+        local ok_45, err_45 = pcall(function()
+            -- 45a) sorted signature ignores detection order
+            local sig1 = stp_t._format_sorted_sig({ "信仰", "无归属", "无法去爱", "工坊" }, { 0, -1, -5, 0 })
+            local sig2 = stp_t._format_sorted_sig({ "工坊", "无法去爱", "信仰", "无归属" }, { 0, -5, 0, -1 })
+            check(sig1 == sig2, "theme_pack sorted signature matches regardless of card detection order")
+
+            -- 45b) refresh button missing twice stops scanning and selects best pack immediately
+            local scan_n = 0
+            local dragged = false
+            local fake_t = 100
+            Auto_t.take_screenshot = function() return true end
+            Auto_t.sleep = function(dt) fake_t = fake_t + (tonumber(dt) or 0.5) end
+            Auto_t.mouse_to_blank = function() end
+            Auto_t.mouse_click = function() end
+            Auto_t.mouse_click_blank = function() end
+            Auto_t.mouse_drag_down = function() dragged = true end
+            Auto_t.mouse_drag_move = function() end
+            Auto_t.mouse_drag_up = function() end
+            Auto_t.now_s = function() fake_t = fake_t + 0.5; return fake_t end
+            Auto_t.wall_s = function() return fake_t end
+            Auto_t.debug_capture = function() end
+            local card_orders = {
+                { { 100, 300 }, { 400, 300 } },
+                { { 400, 300 }, { 100, 300 } },
+                { { 100, 300 }, { 400, 300 } },
+            }
+            Auto_t.find_element = function(target)
+                if target == "mirror/road_in_mir/legend_assets.png" then return dragged and { 100, 100 } or nil end
+                if target == "mirror/theme_pack/theme_pack_features.png" then
+                    if dragged then return nil end
+                    scan_n = scan_n + 1
+                    return card_orders[math.min(scan_n, #card_orders)]
+                end
+                return nil
+            end
+            Auto_t.click_element = function(target)
+                if target == "mirror/theme_pack/refresh_assets.png" then return false end
+                return false
+            end
+            Auto_t.find_language_text = function(_, _, crop)
+                if crop[1] < 50 then
+                    return { _is_text_match = true, text = "信仰", value = 0 }
+                end
+                return { _is_text_match = true, text = "无法去爱", value = -5 }
+            end
+            stp_t.select_theme_pack(false, 1, 1, false, "haute_couture_charge_tremor_route")
+            check(dragged and scan_n == 2,
+                "theme_pack stops repeated scans on reordered identical set (scan_n=" .. tostring(scan_n) .. ")")
+
+            -- 45c) Shop:in_shop skips enhance when _last_known_money < 100
+            local enhance_called = false
+            local leave_seen = 0
+            local mock_shop = setmetatable({
+                ignore_shop = { 0, 0, 0, 0, 0 },
+                do_not_heal = true,
+                do_not_sell = true,
+                do_not_buy = false,
+                do_not_fuse = true,
+                do_not_enhance = false,
+                skill_replacement = false,
+                fuse_switch = false,
+                _get_cost = function() return 49 end,
+                buy_gifts = function(self) self._last_known_money = 49 end,
+                enhance_gifts = function() enhance_called = true end,
+            }, { __index = Shop_t })
+            Auto_t.find_element = function(target)
+                if target == "mirror/road_in_mir/legend_assets.png" and leave_seen >= 1 then
+                    return { 100, 100 }
+                end
+                if target == "mirror/shop/shop_coins_assets.png" then return { 100, 100 } end
+                return nil
+            end
+            Auto_t.click_element = function(target)
+                if target == "mirror/shop/leave_assets.png" then
+                    leave_seen = leave_seen + 1
+                    return true
+                end
+                return false
+            end
+            mock_shop:in_shop(3)
+            check(enhance_called == false and leave_seen >= 1, "Shop:in_shop skips enhance when last known money < 100")
+
+            -- 45d) Shop:buy_gifts keeps bought_by_sys across refresh so sold-out gift isn't re-clicked
+            local buy_clicks = 0
+            local ref_done = false
+            local round_idx = 0
+            Auto_t.mouse_action_with_pos = function() buy_clicks = buy_clicks + 1 end
+            Auto_t.find_element = function(target)
+                if target == "mirror/shop/shop_coins_assets.png" then return { 400, 100 } end
+                if target == "mirror/shop/enhance_gifts/shop_charge.png" then
+                    return { { 900, 600 } }
+                end
+                return nil
+            end
+            Auto_t.click_element = function(target)
+                if target == "mirror/shop/purchase_assets.png" then return round_idx == 1 end
+                if target == "mirror/shop/refresh_assets.png" and not ref_done then
+                    ref_done = true
+                    return true
+                end
+                return false
+            end
+            local buy_shop = setmetatable({
+                system = "charge",
+                current_floor = 4,
+                shopping_strategy = false,
+                shopping_strategy_select = 2,
+                max_keyword_refresh = 0,
+                max_normal_refresh = 1,
+                second_system_enabled = false,
+                skill_replacement = false,
+                _get_cost = function()
+                    round_idx = round_idx + 1
+                    return (round_idx <= 2) and 400 or 238
+                end,
+            }, { __index = Shop_t })
+            buy_shop:buy_gifts()
+            check(buy_clicks == 1 and ref_done == true,
+                "Shop:buy_gifts preserves bought_by_sys across refresh (clicks=" .. tostring(buy_clicks) .. ")")
+        end)
+
+        Auto_t.take_screenshot = saved_ts
+        Auto_t.find_element = saved_fe
+        Auto_t.click_element = saved_ce
+        Auto_t.find_language_text = saved_flt
+        Auto_t.sleep = saved_sl
+        Auto_t.mouse_to_blank = saved_mtb
+        Auto_t.mouse_click = saved_mc
+        Auto_t.mouse_click_blank = saved_mcb
+        Auto_t.mouse_drag_down = saved_drag_down
+        Auto_t.mouse_drag_move = saved_drag_move
+        Auto_t.mouse_drag_up = saved_drag_up
+        Auto_t.now_s = saved_ns
+        Auto_t.wall_s = saved_ws
+        Auto_t.debug_capture = saved_dbg
+        Auto_t.mouse_action_with_pos = saved_map
+        if not ok_45 then error(err_45, 0) end
+    end
+
+    -- 46) One-time cached mirror game settings checker (Session 2 only, persistent state)
+    do
+        local gs = require("shared.system.game_settings")
+        local Auto_s = require("shared.runtime.limbus_auto").Auto
+        local cfg_s = require("shared.runtime.limbus_cfg").cfg
+        local saved_win = rawget(cfg_s, "set_win_size")
+        local saved_ts = Auto_s.take_screenshot
+        local saved_ce = Auto_s.click_element
+        local saved_fte = Auto_s.find_text_element
+        local saved_fr = Auto_s.find_regions_by_color
+        local saved_mc = Auto_s.mouse_click
+        local saved_sl = Auto_s.sleep
+        local saved_ns = Auto_s.now_s
+        local saved_grs = Auto_s.get_runtime_state
+        local saved_srs = Auto_s.set_runtime_state
+
+        local ok_46, err_46 = pcall(function()
+            rawset(cfg_s, "set_win_size", 720)
+            Auto_s.take_screenshot = function() return {} end
+            Auto_s.sleep = function() end
+            Auto_s.now_s = function() return 1798897000 end
+
+            local persisted = {}
+            local clicks = {}
+            local state_map = {}
+            local text_calls = 0
+
+            Auto_s.get_runtime_state = function() return persisted, true end
+            Auto_s.set_runtime_state = function(patch)
+                for k, v in pairs(patch) do persisted[k] = v end
+                return true
+            end
+            Auto_s.mouse_click = function(pos)
+                clicks[#clicks + 1] = { pos[1], pos[2] }
+            end
+            Auto_s.click_element = function(path)
+                return path == "battle/setting_assets.png"
+            end
+            Auto_s.find_text_element = function(pats, crop)
+                text_calls = text_calls + 1
+                local first = type(pats) == "table" and pats[1] or pats
+                if first == "基础设置" then return { 280, 240 } end
+                if first == "设置" then return { 640, 260 } end
+                if first == "取消" then return { 430, 555 } end
+                if first == "确认" then return { 840, 555 } end
+                if first == "继续游戏" then return { 640, 320 } end
+                if first == "播报员" then return { 460, 324 } end
+                if first == "编队顺序" then return { 460, 372 } end
+                return nil
+            end
+            Auto_s.find_regions_by_color = function(roi, opts)
+                local col_on = roi[1] < 1500
+                local row = (roi[2] < 1440 * 0.48) and "announcer_wait" or "restore_mirror_order"
+                local st = state_map[row]
+                if st == "on" then return col_on and { { 640, 330, 100 } } or {} end
+                if st == "off" then return (not col_on) and { { 870, 330, 100 } } or {} end
+                return {}
+            end
+
+            -- 46a) Already optimal -> clicks Cancel (not Confirm), resumes, persists cache
+            gs.reset_cache()
+            persisted = {}
+            clicks = {}
+            state_map = { announcer_wait = "off", restore_mirror_order = "on" }
+            local ok1, reason1 = gs.ensure_mirror_settings({ entry = "battle" })
+            local hit_cancel = false
+            local hit_confirm = false
+            for _, p in ipairs(clicks) do
+                if p[1] == 430 and p[2] == 555 then hit_cancel = true end
+                if p[1] == 840 and p[2] == 555 then hit_confirm = true end
+            end
+            check(ok1 == true and reason1 == "already_ok" and hit_cancel and not hit_confirm
+                and persisted.mirror_game_settings ~= nil and persisted.mirror_game_settings.checked == true,
+                "game_settings verifies already-optimal settings via Cancel and caches state")
+
+            -- 46b) Cache hit skips OCR/clicks completely (even after clearing memory cache)
+            gs.reset_cache()
+            text_calls = 0
+            clicks = {}
+            local ok2, reason2 = gs.ensure_mirror_settings({ entry = "battle" })
+            check(ok2 == true and reason2 == "cached" and text_calls == 0 and #clicks == 0,
+                "game_settings loads persistent cache with zero OCR/clicks")
+
+            -- 46c) Announcer wait ON -> clicks OFF box, re-verifies OFF, clicks Confirm, caches
+            gs.reset_cache()
+            persisted = {}
+            clicks = {}
+            state_map = { announcer_wait = "on", restore_mirror_order = "on" }
+            local orig_click = Auto_s.mouse_click
+            Auto_s.mouse_click = function(pos)
+                clicks[#clicks + 1] = { pos[1], pos[2] }
+                if pos[1] >= 840 and pos[1] <= 890 and pos[2] >= 315 and pos[2] <= 345 then
+                    state_map.announcer_wait = "off"
+                end
+            end
+            local ok3, reason3 = gs.ensure_mirror_settings({ entry = "battle" })
+            Auto_s.mouse_click = orig_click
+            local hit_conf3 = false
+            for _, p in ipairs(clicks) do
+                if p[1] == 840 and p[2] == 555 then hit_conf3 = true end
+            end
+            check(ok3 == true and reason3 == "updated" and hit_conf3
+                and persisted.mirror_game_settings ~= nil and persisted.mirror_game_settings.applied.announcer_wait == "changed_on_to_off",
+                "game_settings flips announcer wait OFF, verifies, confirms, and caches")
+
+            -- 46d) Ambiguous checkbox state -> does not blindly click or persist checked=true
+            gs.reset_cache()
+            persisted = {}
+            clicks = {}
+            state_map = { announcer_wait = "ambiguous", restore_mirror_order = "on" }
+            local orig_scroll = Auto_s.mouse_scroll
+            Auto_s.mouse_scroll = nil
+            local ok4, reason4 = gs.ensure_mirror_settings({ entry = "battle" })
+            Auto_s.mouse_scroll = orig_scroll
+            check(ok4 == false and reason4 == "incomplete" and persisted.mirror_game_settings == nil,
+                "game_settings refuses to cache ambiguous checkbox reads")
+
+            -- 46e) Older agent without runtime_state RPC falls back cleanly to memory cache
+            gs.reset_cache()
+            Auto_s.get_runtime_state = function() return nil, false end
+            Auto_s.set_runtime_state = function() return false end
+            state_map = { announcer_wait = "off", restore_mirror_order = "on" }
+            local ok5, reason5 = gs.ensure_mirror_settings({ entry = "battle" })
+            text_calls = 0
+            local ok6, reason6 = gs.ensure_mirror_settings({ entry = "battle" })
+            check(ok5 == true and reason5 == "already_ok" and ok6 == true and reason6 == "cached" and text_calls == 0,
+                "game_settings falls back to in-memory cache when RPC unavailable")
+
+            -- 46f) Failed open after opening pause menu takes fresh frame and dismisses pause via Resume or Esc
+            gs.reset_cache()
+            clicks = {}
+            local ts_calls_46f = 0
+            local esc_calls_46f = 0
+            local resume_shown_once = false
+            local orig_kp = require("shared.runtime.limbus_auto").key_press
+            local orig_ce_46f = Auto_s.click_element
+            Auto_s.click_element = function(path) return path == "mirror/road_in_mir/setting_assets.png" end
+            Auto_s.take_screenshot = function() ts_calls_46f = ts_calls_46f + 1 return {} end
+            Auto_s.find_text_element = function(patterns)
+                for _, p in ipairs(patterns) do
+                    if p == "设置" then return { 640, 260 } end
+                    if p == "继续游戏" and not resume_shown_once then
+                        resume_shown_once = true
+                        return { 640, 440 }
+                    end
+                end
+                return nil
+            end
+            require("shared.runtime.limbus_auto").key_press = function(k)
+                if k == "esc" then esc_calls_46f = esc_calls_46f + 1 end
+            end
+            local ok7, reason7 = gs.ensure_mirror_settings({ entry = "road" })
+            Auto_s.click_element = orig_ce_46f
+            require("shared.runtime.limbus_auto").key_press = orig_kp
+            local clicked_resume = false
+            for _, pt in ipairs(clicks) do
+                if pt[2] == 440 then clicked_resume = true end
+            end
+            check(ok7 == false and reason7 == "open_failed" and ts_calls_46f >= 2 and clicked_resume and esc_calls_46f == 0,
+                "game_settings takes fresh screenshot and dismisses pause menu on open_failed")
+        end)
+
+        rawset(cfg_s, "set_win_size", saved_win)
+        Auto_s.take_screenshot = saved_ts
+        Auto_s.click_element = saved_ce
+        Auto_s.find_text_element = saved_fte
+        Auto_s.find_regions_by_color = saved_fr
+        Auto_s.mouse_click = saved_mc
+        Auto_s.sleep = saved_sl
+        Auto_s.now_s = saved_ns
+        Auto_s.get_runtime_state = saved_grs
+        Auto_s.set_runtime_state = saved_srs
+        gs.reset_cache()
+        if not ok_46 then error(err_46, 0) end
+    end
+
+    -- 47) Sweet-spot util.poll_until helper (fast exit, frozen clock guard, cancel propagation)
+    do
+        local u_p = require("shared.runtime.limbus_util")
+        local sleep_calls = 0
+        local fake_now = 100
+        local fake_auto = {
+            now_s = function() return fake_now end,
+            sleep = function(dt)
+                sleep_calls = sleep_calls + 1
+                fake_now = fake_now + dt
+            end,
+            take_screenshot = function() return {} end,
+        }
+        -- 47a) Exits as soon as predicate succeeds on poll #2 (0.3s instead of full 1.0s sleep)
+        local n_chk = 0
+        local hit = u_p.poll_until(fake_auto, function()
+            n_chk = n_chk + 1
+            return n_chk == 2 and "ok" or nil
+        end, 1.0, 0.15)
+        check(hit == "ok" and sleep_calls == 2, "poll_until exits early on predicate hit")
+
+        -- 47b) Terminates cleanly even when now_s() is frozen
+        sleep_calls = 0
+        fake_auto.now_s = function() return 100 end
+        fake_auto.sleep = function() sleep_calls = sleep_calls + 1 end
+        local miss = u_p.poll_until(fake_auto, function() return false end, 0.6, 0.15)
+        check(miss == nil and sleep_calls > 0 and sleep_calls <= 6, "poll_until bounds iterations under frozen clock")
+
+        -- 47c) Propagates __neo_cancelled__ instead of swallowing
+        local ok_c, err_c = pcall(u_p.poll_until, fake_auto, function()
+            error("__neo_cancelled__", 0)
+        end, 0.6, 0.15)
+        check(not ok_c and u_p.is_cancel(err_c), "poll_until rethrows cancellation")
     end
 
     return failed

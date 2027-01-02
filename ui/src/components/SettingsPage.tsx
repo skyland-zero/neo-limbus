@@ -106,7 +106,7 @@ export function SettingsPage() {
         </Each>
         <View class="flex-1" />
         <Text class="px-2 text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-          v1.0.0 · Mock UI
+          v0.0.1 · Mock UI
         </Text>
       </View>
 
@@ -605,7 +605,7 @@ export function SettingsPage() {
                   fadeDuration={0}
                 />
                 <View class="gap-0.5">
-                  <Text class="text-[15px] font-semibold text-foreground">Neo Limbus v1.0.0</Text>
+                  <Text class="text-[15px] font-semibold text-foreground">Neo Limbus v0.0.1</Text>
                   <Text class="text-[11px] text-muted-foreground">Windows 子会话自动化控制台</Text>
                 </View>
               </View>
