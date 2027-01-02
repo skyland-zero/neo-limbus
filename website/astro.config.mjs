@@ -1,9 +1,13 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
+const site = process.env.SITE_URL || 'https://skyland-zero.github.io';
+const rawBase = process.env.SITE_BASE || '/neo-limbus';
+const base = rawBase === '/' ? undefined : rawBase;
+
 export default defineConfig({
-  site: 'https://skyland-zero.github.io',
-  base: '/neo-limbus',
+  site,
+  ...(base ? { base } : {}),
   integrations: [
     starlight({
       title: 'Neo Limbus',
