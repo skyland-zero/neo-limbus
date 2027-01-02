@@ -8,6 +8,8 @@
   [string[]]$Previous = @(),
   [string]$UiPackageDir = '',
   [string]$SevenZip = '',
+  [string]$SignTool = '',
+  [string[]]$SignArgs = @(),
   [switch]$SkipBuild,
   [switch]$IncludeRawImages
 )
@@ -287,8 +289,13 @@ Neo Limbus v$Version (Windows x64)
 
   $setupName = "NEO-LIMBUS-Setup-$Version.exe"
   $setupPath = Join-Path $verOut $setupName
-  & $tool make-installer $stub $pkgPath $setupPath
+  & $tool make-installer $stub $pkgPath $setupPath --key $Key
   if ($LASTEXITCODE -ne 0) { throw 'release_tool make-installer failed' }
+  if ($SignTool) {
+    Write-Host "[release] Authenticode signing $setupName..."
+    & $SignTool @SignArgs $setupPath
+    if ($LASTEXITCODE -ne 0) { throw 'Authenticode signing failed' }
+  }
 
   # 5. Deltas (NFPKG01 file-level) + binary patches (NFPCH01 Gear-CDC) from previous full packages
   $deltasManifest = [ordered]@{}

@@ -380,7 +380,7 @@ export function TaskSidebar() {
           </Text>
           <If when={sidebarWidth() >= 148}>
             <Text class="text-[11px] leading-[15px] text-muted-foreground/70 shrink-0" style={{ fontVariant: ["tabular-nums"] }}>
-              v0.0.1
+              v0.0.2
             </Text>
           </If>
         </Button>

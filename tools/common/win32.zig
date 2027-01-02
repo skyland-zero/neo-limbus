@@ -141,8 +141,18 @@ pub const SHGFP_TYPE_CURRENT: u32 = 0;
 
 pub const HKEY_CURRENT_USER: HKEY = @ptrFromInt(0x8000_0001);
 pub const KEY_WRITE: u32 = 0x20006;
+pub const KEY_READ: u32 = 0x20019;
 pub const REG_SZ: u32 = 1;
 pub const REG_DWORD: u32 = 4;
+pub const ERROR_ALREADY_EXISTS: u32 = 183;
+pub const INVALID_FILE_ATTRIBUTES: u32 = 0xFFFF_FFFF;
+pub const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+pub const FOS_PICKFOLDERS: u32 = 0x0000_0020;
+pub const FOS_FORCEFILESYSTEM: u32 = 0x0000_0040;
+pub const FOS_PATHMUSTEXIST: u32 = 0x0000_0800;
+pub const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
+pub const CLSCTX_INPROC_SERVER: u32 = 1;
+pub const E_CANCELLED: i32 = @bitCast(@as(u32, 0x8007_04C7));
 
 pub const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
@@ -242,6 +252,27 @@ pub const GUID = extern struct {
 pub const CLSID_ShellLink = GUID{ .d1 = 0x0002_1401, .d2 = 0, .d3 = 0, .d4 = .{ 0xc0, 0, 0, 0, 0, 0, 0, 0x46 } };
 pub const IID_IShellLinkW = GUID{ .d1 = 0x0002_14f9, .d2 = 0, .d3 = 0, .d4 = .{ 0xc0, 0, 0, 0, 0, 0, 0, 0x46 } };
 pub const IID_IPersistFile = GUID{ .d1 = 0x0000_010b, .d2 = 0, .d3 = 0, .d4 = .{ 0xc0, 0, 0, 0, 0, 0, 0, 0x46 } };
+pub const CLSID_FileOpenDialog = GUID{ .d1 = 0xDC1C_5A9C, .d2 = 0xE88A, .d3 = 0x4DDE, .d4 = .{ 0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7 } };
+pub const IID_IFileOpenDialog = GUID{ .d1 = 0xD57C_7288, .d2 = 0xD4AD, .d3 = 0x4768, .d4 = .{ 0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60 } };
+pub const IID_IShellItem = GUID{ .d1 = 0x4382_6D1E, .d2 = 0xE718, .d3 = 0x42EE, .d4 = .{ 0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE } };
+pub const SYSTEMTIME = extern struct {
+    wYear: u16,
+    wMonth: u16,
+    wDayOfWeek: u16,
+    wDay: u16,
+    wHour: u16,
+    wMinute: u16,
+    wSecond: u16,
+    wMilliseconds: u16,
+};
+pub const RTL_OSVERSIONINFOW = extern struct {
+    dwOSVersionInfoSize: u32,
+    dwMajorVersion: u32,
+    dwMinorVersion: u32,
+    dwBuildNumber: u32,
+    dwPlatformId: u32,
+    szCSDVersion: [128]u16,
+};
 
 // user32
 pub extern "user32" fn MessageBoxW(hwnd: ?HWND, text: [*:0]const u16, caption: [*:0]const u16, flags: u32) i32;
@@ -297,6 +328,9 @@ pub extern "user32" fn TrackMouseEvent(tme: *TRACKMOUSEEVENT) BOOL;
 pub extern "user32" fn SetCursor(cursor: ?HCURSOR) ?HCURSOR;
 pub extern "user32" fn GetFocus() ?HWND;
 pub extern "user32" fn ReleaseCapture() BOOL;
+pub extern "user32" fn EnumWindows(cb: *const fn (?HWND, LPARAM) callconv(.winapi) BOOL, lp: LPARAM) BOOL;
+pub extern "user32" fn GetWindowThreadProcessId(hwnd: ?HWND, pid: *u32) u32;
+pub extern "user32" fn IsWindowVisible(hwnd: ?HWND) BOOL;
 pub extern "dwmapi" fn DwmSetWindowAttribute(hwnd: ?HWND, attr: u32, value: *const anyopaque, size: u32) HRESULT;
 
 // gdi32
@@ -349,14 +383,22 @@ pub extern "ole32" fn CoUninitialize() void;
 pub extern "ole32" fn CoCreateInstance(rclsid: *const GUID, outer: ?*anyopaque, clsctx: u32, riid: *const GUID, ppv: *?*anyopaque) HRESULT;
 pub extern "shell32" fn ShellExecuteW(hwnd: ?HWND, op: [*:0]const u16, file: [*:0]const u16, params: ?[*:0]const u16, dir: ?[*:0]const u16, show_cmd: i32) HINSTANCE;
 pub extern "advapi32" fn RegCreateKeyExW(hkey: HKEY, subkey: [*:0]const u16, reserved: u32, class: ?[*:0]const u16, options: u32, sam: u32, attrs: ?*anyopaque, result: *HKEY, disposition: ?*u32) i32;
+pub extern "advapi32" fn RegOpenKeyExW(hkey: HKEY, subkey: [*:0]const u16, options: u32, sam: u32, result: *HKEY) i32;
+pub extern "advapi32" fn RegQueryValueExW(hkey: HKEY, name: [*:0]const u16, reserved: ?*u32, typ: ?*u32, data: ?[*]u8, size: *u32) i32;
 pub extern "advapi32" fn RegSetValueExW(hkey: HKEY, name: [*:0]const u16, reserved: u32, typ: u32, data: ?[*]const u8, size: u32) i32;
 pub extern "advapi32" fn RegDeleteTreeW(hkey: HKEY, subkey: [*:0]const u16) i32;
 pub extern "advapi32" fn RegCloseKey(hkey: HKEY) i32;
+pub extern "shell32" fn SHCreateItemFromParsingName(path: [*:0]const u16, pbc: ?*anyopaque, riid: *const GUID, ppv: *?*anyopaque) HRESULT;
+pub extern "ntdll" fn RtlGetVersion(info: *RTL_OSVERSIONINFOW) i32;
 
 // kernel32
 pub extern "kernel32" fn GetModuleFileNameW(module: ?HANDLE, buf: [*]u16, size: u32) u32;
 pub extern "kernel32" fn GetCurrentProcessId() u32;
 pub extern "kernel32" fn CloseHandle(h: HANDLE) BOOL;
+pub extern "kernel32" fn CreateMutexW(attrs: ?*anyopaque, initial_owner: BOOL, name: [*:0]const u16) ?HANDLE;
+pub extern "kernel32" fn GetDiskFreeSpaceExW(dir: [*:0]const u16, free_avail: *u64, total: *u64, total_free: *u64) BOOL;
+pub extern "kernel32" fn GetFileAttributesW(path: [*:0]const u16) u32;
+pub extern "kernel32" fn GetSystemTime(st: *SYSTEMTIME) void;
 pub extern "kernel32" fn CreateToolhelp32Snapshot(flags: u32, pid: u32) HANDLE;
 pub extern "kernel32" fn Process32FirstW(snap: HANDLE, entry: *PROCESSENTRY32W) BOOL;
 pub extern "kernel32" fn Process32NextW(snap: HANDLE, entry: *PROCESSENTRY32W) BOOL;
@@ -410,6 +452,10 @@ pub fn getFolderPath(alloc: std.mem.Allocator, csidl: u32) ![]u8 {
 }
 
 pub fn browseForFolder(alloc: std.mem.Allocator, owner: ?HWND, title: []const u8, initial: []const u8) !?[]u8 {
+    // Prefer modern IFileOpenDialog (address bar, paste support, initial folder).
+    if (browseForFolderModern(alloc, owner, title, initial)) |res| {
+        return res;
+    } else |_| {}
     var display: [260]u16 = undefined;
     const title_z = try wideZ(alloc, title);
     defer alloc.free(title_z);
@@ -423,13 +469,172 @@ pub fn browseForFolder(alloc: std.mem.Allocator, owner: ?HWND, title: []const u8
         .lParam = 0,
         .iImage = 0,
     };
-    _ = initial;
     const pidl = SHBrowseForFolderW(&bi) orelse return null;
     defer CoTaskMemFree(pidl);
     var path_buf: [32768]u16 = undefined;
     if (SHGetPathFromIDListW(pidl, &path_buf) == 0) return null;
     const len = std.mem.indexOfScalar(u16, &path_buf, 0) orelse path_buf.len;
     return try std.unicode.utf16LeToUtf8Alloc(alloc, path_buf[0..len]);
+}
+
+fn browseForFolderModern(alloc: std.mem.Allocator, owner: ?HWND, title: []const u8, initial: []const u8) !?[]u8 {
+    var dlg_obj: ?*anyopaque = null;
+    const hr_create = CoCreateInstance(&CLSID_FileOpenDialog, null, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, &dlg_obj);
+    if (hr_create < 0 or dlg_obj == null) return error.ComCreateFailed;
+    const dlg = dlg_obj.?;
+    const vt = comVtable(dlg);
+    defer {
+        const release = @as(*const fn (*anyopaque) callconv(.winapi) u32, @ptrCast(vt[2]));
+        _ = release(dlg);
+    }
+
+    var opts: u32 = 0;
+    const get_opts = @as(*const fn (*anyopaque, *u32) callconv(.winapi) HRESULT, @ptrCast(vt[10]));
+    _ = get_opts(dlg, &opts);
+    const set_opts = @as(*const fn (*anyopaque, u32) callconv(.winapi) HRESULT, @ptrCast(vt[9]));
+    if (set_opts(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST) < 0) return error.ComCallFailed;
+
+    const title_z = try wideZ(alloc, title);
+    defer alloc.free(title_z);
+    const set_title = @as(*const fn (*anyopaque, [*:0]const u16) callconv(.winapi) HRESULT, @ptrCast(vt[17]));
+    _ = set_title(dlg, title_z.ptr);
+
+    if (initial.len > 0) {
+        if (wideZ(alloc, initial)) |init_z| {
+            defer alloc.free(init_z);
+            var init_item: ?*anyopaque = null;
+            if (SHCreateItemFromParsingName(init_z.ptr, null, &IID_IShellItem, &init_item) >= 0 and init_item != null) {
+                const item = init_item.?;
+                const ivt = comVtable(item);
+                const set_folder = @as(*const fn (*anyopaque, *anyopaque) callconv(.winapi) HRESULT, @ptrCast(vt[12]));
+                _ = set_folder(dlg, item);
+                const irel = @as(*const fn (*anyopaque) callconv(.winapi) u32, @ptrCast(ivt[2]));
+                _ = irel(item);
+            }
+        } else |_| {}
+    }
+
+    const show = @as(*const fn (*anyopaque, ?HWND) callconv(.winapi) HRESULT, @ptrCast(vt[3]));
+    const hr_show = show(dlg, owner);
+    if (hr_show == E_CANCELLED) return null;
+    if (hr_show < 0) return error.ComCallFailed;
+
+    var res_obj: ?*anyopaque = null;
+    const get_res = @as(*const fn (*anyopaque, *?*anyopaque) callconv(.winapi) HRESULT, @ptrCast(vt[20]));
+    if (get_res(dlg, &res_obj) < 0 or res_obj == null) return null;
+    const item = res_obj.?;
+    const ivt = comVtable(item);
+    defer {
+        const irel = @as(*const fn (*anyopaque) callconv(.winapi) u32, @ptrCast(ivt[2]));
+        _ = irel(item);
+    }
+    var psz_path: ?[*:0]u16 = null;
+    const get_name = @as(*const fn (*anyopaque, u32, *?[*:0]u16) callconv(.winapi) HRESULT, @ptrCast(ivt[5]));
+    if (get_name(item, SIGDN_FILESYSPATH, &psz_path) < 0 or psz_path == null) return null;
+    defer CoTaskMemFree(@ptrCast(psz_path.?));
+    const slice = std.mem.span(psz_path.?);
+    return try std.unicode.utf16LeToUtf8Alloc(alloc, slice);
+}
+
+pub fn acquireSingleInstanceMutex(alloc: std.mem.Allocator, name: []const u8) ?HANDLE {
+    const w = wideZ(alloc, name) catch return null;
+    defer alloc.free(w);
+    const h = CreateMutexW(null, 0, w.ptr) orelse return null;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        _ = CloseHandle(h);
+        return null;
+    }
+    return h;
+}
+
+pub fn freeDiskBytes(alloc: std.mem.Allocator, target_path: []const u8) ?u64 {
+    var cur: []const u8 = target_path;
+    while (cur.len > 0) {
+        const w = wideZ(alloc, cur) catch return null;
+        defer alloc.free(w);
+        const attrs = GetFileAttributesW(w.ptr);
+        if (attrs != INVALID_FILE_ATTRIBUTES and (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            var free_avail: u64 = 0;
+            var total: u64 = 0;
+            var total_free: u64 = 0;
+            if (GetDiskFreeSpaceExW(w.ptr, &free_avail, &total, &total_free) != 0) {
+                return free_avail;
+            }
+            return null;
+        }
+        const parent = std.fs.path.dirname(cur) orelse break;
+        if (parent.len == cur.len) break;
+        cur = parent;
+    }
+    return null;
+}
+
+pub fn windowsVersion() struct { major: u32, minor: u32, build: u32 } {
+    var info = std.mem.zeroes(RTL_OSVERSIONINFOW);
+    info.dwOSVersionInfoSize = @sizeOf(RTL_OSVERSIONINFOW);
+    if (RtlGetVersion(&info) != 0) return .{ .major = 0, .minor = 0, .build = 0 };
+    return .{ .major = info.dwMajorVersion, .minor = info.dwMinorVersion, .build = info.dwBuildNumber };
+}
+
+const CloseCtx = struct {
+    alloc: std.mem.Allocator,
+    root: []const u8,
+};
+
+fn closeEnumProc(hwnd: ?HWND, lp: LPARAM) callconv(.winapi) BOOL {
+    if (IsWindowVisible(hwnd) == 0) return 1;
+    var pid: u32 = 0;
+    _ = GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == 0 or pid == GetCurrentProcessId()) return 1;
+    const ctx: *const CloseCtx = @ptrFromInt(@as(usize, @bitCast(lp)));
+    if (processImagePath(ctx.alloc, pid)) |maybe_path| {
+        defer if (maybe_path) |p| ctx.alloc.free(p);
+        if (maybe_path) |p| {
+            if (pathUnderRoot(p, ctx.root)) {
+                _ = PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+        }
+    } else |_| {}
+    return 1;
+}
+
+/// Sends WM_CLOSE to visible top-level windows under `root` and waits for exit.
+pub fn closeProcessesUnderRootGracefully(alloc: std.mem.Allocator, root: []const u8, timeout_ms: u32) bool {
+    var ctx = CloseCtx{ .alloc = alloc, .root = root };
+    _ = EnumWindows(closeEnumProc, @bitCast(@intFromPtr(&ctx)));
+    return waitProcessesGone(alloc, root, timeout_ms);
+}
+
+pub const ExistingInstall = struct {
+    install_location: ?[]u8 = null,
+    display_version: ?[]u8 = null,
+};
+
+fn regQueryString(alloc: std.mem.Allocator, hkey: HKEY, name: []const u8) ?[]u8 {
+    const nz = wideZ(alloc, name) catch return null;
+    defer alloc.free(nz);
+    var typ: u32 = 0;
+    var size: u32 = 0;
+    if (RegQueryValueExW(hkey, nz.ptr, null, &typ, null, &size) != 0 or typ != REG_SZ or size < 2) return null;
+    const buf = alloc.alloc(u8, size) catch return null;
+    defer alloc.free(buf);
+    if (RegQueryValueExW(hkey, nz.ptr, null, &typ, buf.ptr, &size) != 0 or typ != REG_SZ) return null;
+    const u16_len = @divTrunc(@as(usize, size), 2);
+    const wslice: []const u16 = @alignCast(std.mem.bytesAsSlice(u16, buf[0 .. u16_len * 2]));
+    const trimmed = if (wslice.len > 0 and wslice[wslice.len - 1] == 0) wslice[0 .. wslice.len - 1] else wslice;
+    return std.unicode.utf16LeToUtf8Alloc(alloc, trimmed) catch null;
+}
+
+pub fn readExistingInstall(alloc: std.mem.Allocator) ExistingInstall {
+    const sub = wideZ(alloc, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NEO-LIMBUS") catch return .{};
+    defer alloc.free(sub);
+    var hkey: HKEY = undefined;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, sub.ptr, 0, KEY_READ, &hkey) != 0) return .{};
+    defer _ = RegCloseKey(hkey);
+    return .{
+        .install_location = regQueryString(alloc, hkey, "InstallLocation"),
+        .display_version = regQueryString(alloc, hkey, "DisplayVersion"),
+    };
 }
 
 fn eqlIgnoreCase(a: []const u8, b: []const u8) bool {
@@ -619,6 +824,14 @@ pub fn registerUninstall(alloc: std.mem.Allocator, install_root: []const u8, ver
     try regSetDword(hkey, "NoRepair", 1, alloc);
     try regSetDword(hkey, "EstimatedSize", estimated_kb, alloc);
     try regSetString(hkey, "URLInfoAbout", "https://github.com/skyland-zero/neo-limbus", alloc);
+    try regSetString(hkey, "URLUpdateInfo", "https://github.com/skyland-zero/neo-limbus/releases/latest", alloc);
+    try regSetString(hkey, "HelpLink", "https://neo-limbus.pages.dev/development/faq/", alloc);
+    var st: SYSTEMTIME = undefined;
+    GetSystemTime(&st);
+    var date_buf: [16]u8 = undefined;
+    if (std.fmt.bufPrint(&date_buf, "{d:0>4}{d:0>2}{d:0>2}", .{ st.wYear, st.wMonth, st.wDay })) |ds| {
+        try regSetString(hkey, "InstallDate", ds, alloc);
+    } else |_| {}
 }
 
 pub fn unregisterUninstall(alloc: std.mem.Allocator) void {

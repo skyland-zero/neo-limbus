@@ -582,7 +582,7 @@ pub fn build(b: *std.Build) void {
         .strip = strip,
         .imports = &.{.{ .name = "tool_common", .module = tool_common_mod }},
     });
-    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus" }) |lib| {
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus", "ntdll" }) |lib| {
         updater_tool_mod.linkSystemLibrary(lib, .{});
     }
     updater_tool_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });
@@ -605,7 +605,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "updater_core", .module = updater_core_mod },
         },
     });
-    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus" }) |lib| {
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus", "ntdll" }) |lib| {
         installer_tool_mod.linkSystemLibrary(lib, .{});
     }
     installer_tool_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });
@@ -618,6 +618,24 @@ pub fn build(b: *std.Build) void {
     const installer_tool_step = b.step("installer-tool", "Build automation-installer.exe (Win32 self-extracting installer stub)");
     installer_tool_step.dependOn(&install_installer_tool.step);
 
+    const installer_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/installer/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "tool_common", .module = tool_common_mod },
+                .{ .name = "updater_core", .module = updater_core_mod },
+            },
+        }),
+    });
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "dwmapi", "gdiplus", "ntdll" }) |lib| {
+        installer_tests.root_module.linkSystemLibrary(lib, .{});
+    }
+    const run_installer_tests = b.addRunArtifact(installer_tests);
+    const installer_test_step = b.step("test-installer", "Run unit tests for installer target validation, semver, CLI args, and footer parsing");
+    installer_test_step.dependOn(&run_installer_tests.step);
+
     const launcher_mod = b.createModule(.{
         .root_source_file = b.path("tools/launcher/main.zig"),
         .target = target,
@@ -625,7 +643,7 @@ pub fn build(b: *std.Build) void {
         .strip = strip,
         .imports = &.{.{ .name = "tool_common", .module = tool_common_mod }},
     });
-    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "ws2_32" }) |lib| {
+    inline for (.{ "user32", "gdi32", "comctl32", "shell32", "ole32", "advapi32", "ws2_32", "ntdll" }) |lib| {
         launcher_mod.linkSystemLibrary(lib, .{});
     }
     launcher_mod.addWin32ResourceFile(.{ .file = b.path("tools/common/app.rc") });

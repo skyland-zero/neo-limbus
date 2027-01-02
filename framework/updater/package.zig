@@ -128,6 +128,11 @@ pub const ExtractProgress = struct {
 /// Extracts all entries under dest_dir. Existing files are overwritten atomically (temp + rename).
 /// Returns total number of extracted bytes.
 pub fn extract(self: *Archive, io: std.Io, dest_dir: []const u8, progress: ?ExtractProgress) !u64 {
+    return extractCancellable(self, io, dest_dir, progress, null);
+}
+
+/// Same as `extract`, polling `cancel_flag` between files and chunks so GUI installers can abort cleanly.
+pub fn extractCancellable(self: *Archive, io: std.Io, dest_dir: []const u8, progress: ?ExtractProgress, cancel_flag: ?*const std.atomic.Value(bool)) !u64 {
     try std.Io.Dir.cwd().createDirPath(io, dest_dir);
 
     var rbuf: [64 * 1024]u8 = undefined;
@@ -142,6 +147,9 @@ pub fn extract(self: *Archive, io: std.Io, dest_dir: []const u8, progress: ?Extr
     if (progress) |p| p.cb(p.ctx, 0, self.entries.len, 0, bytes_total);
 
     for (self.entries, 0..) |e, idx| {
+        if (cancel_flag) |cf| {
+            if (cf.load(.acquire)) return error.Cancelled;
+        }
         const rel = try allocatorToNativePath(self.allocator, e.path);
         defer self.allocator.free(rel);
         const full = try std.fs.path.join(self.allocator, &.{ dest_dir, rel });
@@ -161,6 +169,9 @@ pub fn extract(self: *Archive, io: std.Io, dest_dir: []const u8, progress: ?Extr
             var hasher = std.crypto.hash.sha2.Sha256.init(.{});
             var left = e.size;
             while (left > 0) {
+                if (cancel_flag) |cf| {
+                    if (cf.load(.acquire)) return error.Cancelled;
+                }
                 const want: usize = @intCast(@min(left, out_buf.len));
                 const n = decomp.reader.readSliceShort(out_buf[0..want]) catch return error.CorruptArchive;
                 if (n == 0) return error.TruncatedArchive;

@@ -14,7 +14,7 @@ const usage =
     \\  automation-release-tool unpack <pkg.nfpkg> <dst_dir>
     \\  automation-release-tool make-patch <old_dir> <new_dir> <out.nfpch> [--sevenzip <7z.exe>]
     \\  automation-release-tool apply-patch <patch.nfpch> <base_dir> <dst_dir>
-    \\  automation-release-tool make-installer <stub.exe> <payload> <out-setup.exe>
+    \\  automation-release-tool make-installer <stub.exe> <payload> <out-setup.exe> [--key <update.secret>]
     \\  automation-release-tool version <dst> <version> <build>
     \\
 ;
@@ -239,6 +239,14 @@ fn cmdMakeInstaller(alloc: std.mem.Allocator, io: std.Io, args: []const []const 
     const stub_path = args[1];
     const payload_path = args[2];
     const out_path = args[3];
+    var key_path: ?[]const u8 = null;
+    var i: usize = 4;
+    while (i < args.len) : (i += 1) {
+        if (std.mem.eql(u8, args[i], "--key") and i + 1 < args.len) {
+            i += 1;
+            key_path = args[i];
+        } else return error.InvalidArgs;
+    }
     {
         const sf = try std.Io.Dir.cwd().openFile(io, stub_path, .{});
         defer sf.close(io);
@@ -263,13 +271,33 @@ fn cmdMakeInstaller(alloc: std.mem.Allocator, io: std.Io, args: []const []const 
     }
     var digest: [32]u8 = undefined;
     hasher.final(&digest);
-    var footer: [56]u8 = undefined;
-    @memcpy(footer[0..8], "NEOFPKG1");
-    std.mem.writeInt(u64, footer[8..16], stub_size, .little);
-    std.mem.writeInt(u64, footer[16..24], payload_size, .little);
-    @memcpy(footer[24..56], &digest);
-    try of.writePositionalAll(io, &footer, stub_size + payload_size);
-    std.debug.print("[setup] {s} = stub {d} + payload {d} + footer\n", .{ out_path, stub_size, payload_size });
+    if (key_path) |kp_path| {
+        var seed: [32]u8 = undefined;
+        {
+            const kf = try std.Io.Dir.cwd().openFile(io, kp_path, .{});
+            defer kf.close(io);
+            const got = try kf.readPositionalAll(io, &seed, 0);
+            if (got != 32) return error.InvalidSecretKey;
+        }
+        const kp = try std.crypto.sign.Ed25519.KeyPair.generateDeterministic(seed);
+        var footer: [120]u8 = undefined;
+        @memcpy(footer[0..8], "NEOFPKG2");
+        std.mem.writeInt(u64, footer[8..16], stub_size, .little);
+        std.mem.writeInt(u64, footer[16..24], payload_size, .little);
+        @memcpy(footer[24..56], &digest);
+        const sig = try kp.sign(footer[0..56], null);
+        @memcpy(footer[56..120], &sig.toBytes());
+        try of.writePositionalAll(io, &footer, stub_size + payload_size);
+        std.debug.print("[setup] {s} = stub {d} + payload {d} + signed NEOFPKG2 footer (pub {x})\n", .{ out_path, stub_size, payload_size, kp.public_key.toBytes() });
+    } else {
+        var footer: [56]u8 = undefined;
+        @memcpy(footer[0..8], "NEOFPKG1");
+        std.mem.writeInt(u64, footer[8..16], stub_size, .little);
+        std.mem.writeInt(u64, footer[16..24], payload_size, .little);
+        @memcpy(footer[24..56], &digest);
+        try of.writePositionalAll(io, &footer, stub_size + payload_size);
+        std.debug.print("[setup] {s} = stub {d} + payload {d} + footer (NEOFPKG1 unsigned)\n", .{ out_path, stub_size, payload_size });
+    }
     _ = alloc;
 }
 
