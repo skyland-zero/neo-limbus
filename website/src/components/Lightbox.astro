@@ -1,0 +1,106 @@
+<dialog id="nl-lightbox" class="nl-lightbox" aria-label="图片放大预览">
+  <div class="nl-lb-toolbar">
+    <span class="nl-lb-caption" data-lb-caption></span>
+    <span class="nl-lb-counter" data-lb-counter></span>
+    <button type="button" class="nl-lb-btn" data-lb-zoom-toggle title="切换适应窗口 / 原始 1:1 尺寸">1:1</button>
+    <button type="button" class="nl-lb-btn" data-lb-close aria-label="关闭预览">×</button>
+  </div>
+  <div class="nl-lb-stage" data-lb-stage>
+    <button type="button" class="nl-lb-nav nl-lb-prev" data-lb-prev aria-label="上一张">‹</button>
+    <img class="nl-lb-img" data-lb-img alt="" />
+    <button type="button" class="nl-lb-nav nl-lb-next" data-lb-next aria-label="下一张">›</button>
+  </div>
+</dialog>
+
+<script>
+  const dialog = document.getElementById('nl-lightbox') as HTMLDialogElement | null;
+  if (dialog) {
+    const imgEl = dialog.querySelector('[data-lb-img]') as HTMLImageElement;
+    const capEl = dialog.querySelector('[data-lb-caption]') as HTMLElement;
+    const cntEl = dialog.querySelector('[data-lb-counter]') as HTMLElement;
+    const stageEl = dialog.querySelector('[data-lb-stage]') as HTMLElement;
+    const toggleBtn = dialog.querySelector('[data-lb-zoom-toggle]') as HTMLButtonElement;
+    const prevBtn = dialog.querySelector('[data-lb-prev]') as HTMLButtonElement;
+    const nextBtn = dialog.querySelector('[data-lb-next]') as HTMLButtonElement;
+    const closeBtn = dialog.querySelector('[data-lb-close]') as HTMLButtonElement;
+
+    const getTriggers = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-nl-zoom]')).filter(
+        (el) => el.offsetParent !== null && Boolean(el.querySelector('img'))
+      );
+
+    let items: { src: string; alt: string; cap: string }[] = [];
+    let index = 0;
+    let actualSize = false;
+
+    const applyZoomMode = () => {
+      dialog.classList.toggle('is-actual', actualSize);
+      toggleBtn.textContent = actualSize ? '适应' : '1:1';
+    };
+
+    const render = () => {
+      const item = items[index];
+      if (!item) return;
+      imgEl.src = item.src;
+      imgEl.alt = item.alt;
+      capEl.textContent = item.cap || item.alt;
+      cntEl.textContent = items.length > 1 ? `${index + 1} / ${items.length}` : '';
+      prevBtn.hidden = items.length <= 1;
+      nextBtn.hidden = items.length <= 1;
+      actualSize = false;
+      applyZoomMode();
+      stageEl.scrollTo(0, 0);
+    };
+
+    const openAt = (target: HTMLElement) => {
+      const triggers = getTriggers();
+      items = triggers.map((el) => {
+        const inner = el.querySelector('img') as HTMLImageElement;
+        return {
+          src: inner.currentSrc || inner.src,
+          alt: inner.alt || '',
+          cap: el.dataset.nlCaption || inner.alt || '',
+        };
+      });
+      index = Math.max(0, triggers.indexOf(target));
+      render();
+      if (!dialog.open) dialog.showModal();
+    };
+
+    const step = (delta: number) => {
+      if (items.length <= 1) return;
+      index = (index + delta + items.length) % items.length;
+      render();
+    };
+
+    document.addEventListener('click', (e) => {
+      const trigger = (e.target as HTMLElement | null)?.closest('[data-nl-zoom]') as HTMLElement | null;
+      if (trigger && trigger.querySelector('img')) {
+        e.preventDefault();
+        openAt(trigger);
+      }
+    });
+
+    prevBtn.addEventListener('click', () => step(-1));
+    nextBtn.addEventListener('click', () => step(1));
+    closeBtn.addEventListener('click', () => dialog.close());
+    toggleBtn.addEventListener('click', () => {
+      actualSize = !actualSize;
+      applyZoomMode();
+    });
+    imgEl.addEventListener('click', () => {
+      actualSize = !actualSize;
+      applyZoomMode();
+    });
+    stageEl.addEventListener('click', (e) => {
+      if (e.target === stageEl) dialog.close();
+    });
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') step(-1);
+      if (e.key === 'ArrowRight') step(1);
+    });
+  }
+</script>

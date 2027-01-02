@@ -31,6 +31,9 @@ export default defineConfig({
         },
       ],
       customCss: ['./src/styles/custom.css'],
+      components: {
+        Hero: './src/components/Hero.astro',
+      },
       editLink: {
         baseUrl: 'https://github.com/skyland-zero/neo-limbus/edit/main/website/',
       },

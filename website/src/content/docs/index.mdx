@@ -24,7 +24,7 @@ hero:
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
-import { Image } from 'astro:assets';
+import Lightbox from '../../components/Lightbox.astro';
 import homeExpanded from '../../assets/screenshots/home-expanded.png';
 import teamsGrid from '../../assets/screenshots/teams-grid.png';
 import tasksConfig from '../../assets/screenshots/tasks-config.png';
@@ -80,22 +80,36 @@ import showcasePicker from '../../assets/screenshots/showcase-picker.png';
 
 <div class="nl-gallery">
   <figure>
-    <Image src={homeExpanded} alt="执勤抽屉（展开态）" loading="lazy" />
+    <button type="button" class="nl-zoom-btn" data-nl-zoom data-nl-caption="执勤抽屉（展开态）" aria-label="放大查看：执勤抽屉（展开态）">
+      <img src={homeExpanded.src} width={homeExpanded.width} height={homeExpanded.height} alt="执勤抽屉（展开态）" loading="lazy" decoding="async" />
+      <span class="nl-zoom-badge" aria-hidden="true">点击放大</span>
+    </button>
     <figcaption>执勤抽屉（展开态）</figcaption>
   </figure>
   <figure>
-    <Image src={teamsGrid} alt="罪人编队（6×2 工牌排版）" loading="lazy" />
+    <button type="button" class="nl-zoom-btn" data-nl-zoom data-nl-caption="罪人编队（6×2 工牌排版）" aria-label="放大查看：罪人编队（6×2 工牌排版）">
+      <img src={teamsGrid.src} width={teamsGrid.width} height={teamsGrid.height} alt="罪人编队（6×2 工牌排版）" loading="lazy" decoding="async" />
+      <span class="nl-zoom-badge" aria-hidden="true">点击放大</span>
+    </button>
     <figcaption>罪人编队（6×2 工牌排版）</figcaption>
   </figure>
   <figure>
-    <Image src={tasksConfig} alt="任务配置" loading="lazy" />
+    <button type="button" class="nl-zoom-btn" data-nl-zoom data-nl-caption="任务配置" aria-label="放大查看：任务配置">
+      <img src={tasksConfig.src} width={tasksConfig.width} height={tasksConfig.height} alt="任务配置" loading="lazy" decoding="async" />
+      <span class="nl-zoom-badge" aria-hidden="true">点击放大</span>
+    </button>
     <figcaption>任务配置</figcaption>
   </figure>
   <figure>
-    <Image src={showcasePicker} alt="更换首页看板" loading="lazy" />
+    <button type="button" class="nl-zoom-btn" data-nl-zoom data-nl-caption="更换首页看板" aria-label="放大查看：更换首页看板">
+      <img src={showcasePicker.src} width={showcasePicker.width} height={showcasePicker.height} alt="更换首页看板" loading="lazy" decoding="async" />
+      <span class="nl-zoom-badge" aria-hidden="true">点击放大</span>
+    </button>
     <figcaption>更换首页看板</figcaption>
   </figure>
 </div>
+
+<Lightbox />
 
 <div class="nl-disclaimer">
   <strong>上游致谢与免责声明</strong>：本项目参考并移植自 <a href="https://github.com/KIYI671/AhabAssistantLimbusCompany">AhabAssistantLimbusCompany</a>（AALC），模板图片源自 <a href="https://github.com/KIYI671/AALCImageResources">AALCImageResources</a>。软件开源免费（AGPL-3.0），仅供个人学习交流，不修改游戏文件或内存；使用自动化工具仍存在违反游戏 ToS 的风险，请自行评估并承担后果。
