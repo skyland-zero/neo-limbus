@@ -1,0 +1,102 @@
+---
+title: Neo Limbus
+description: 基于 Windows 子会话的《边狱巴士》（Limbus Company）PC 端轻量化后台自动化工具
+template: splash
+hero:
+  title: Neo Limbus
+  tagline: 基于 Windows 子会话的《边狱巴士》（Limbus Company）轻量化后台自动化工具。Zig 原生后端 + Lua 任务 + NSH 原生界面，零 Python 运行时。
+  image:
+    file: ../../assets/screenshots/home-collapsed.png
+    alt: Neo Limbus 满幅看板首页
+  actions:
+    - text: 下载最新版
+      link: https://github.com/skyland-zero/neo-limbus/releases/latest
+      icon: right-arrow
+      variant: primary
+    - text: 快速上手文档
+      link: /neo-limbus/getting-started/requirements/
+      icon: open-book
+      variant: secondary
+    - text: GitHub 仓库
+      link: https://github.com/skyland-zero/neo-limbus
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import homeExpanded from '../../assets/screenshots/home-expanded.png';
+import teamsGrid from '../../assets/screenshots/teams-grid.png';
+import tasksConfig from '../../assets/screenshots/tasks-config.png';
+import showcasePicker from '../../assets/screenshots/showcase-picker.png';
+
+## 核心亮点
+
+<CardGrid stagger>
+  <Card title="极致轻量" icon="rocket">
+    纯 **Zig 后端 + Lua 任务 + NSH 原生界面**，无需捆绑 Python 运行时；识别模板与 359 张原分辨率图鉴卡面均打包为单文件索引包按需读取。
+  </Card>
+  <Card title="真后台子会话隔离" icon="laptop">
+    在独立的 **1920×1080 Windows RDP 子会话**中运行游戏，不占用主桌面鼠标与键盘；隐藏或退出远程窗口后仍可在后台继续挂机。
+  </Card>
+  <Card title="镜牢深度自动化" icon="puzzle">
+    支持普通 / 困难 / 无限镜牢、5F / 15F 分段路线、多队 FIFO 轮换与商店合成，内置 [21 套预设与 19 条路线](/neo-limbus/features/presets/)。
+  </Card>
+  <Card title="拟人化输入与签名更新" icon="shield">
+    内置 CSPRNG 拟人化手速曲线（`fast` / `balanced` / `relaxed`）与 Ed25519 签名应用内更新，同时提供 MCP 调试接口。
+  </Card>
+</CardGrid>
+
+## 启动至待机性能对比（Release 实测）
+
+对比上游 `AALC V1.0.9`（详见 [启动性能对比](/neo-limbus/architecture/benchmark/)；数据仅含启动至待机阶段，不含战斗中 OCR 推理）：
+
+<div class="nl-metrics">
+  <div class="nl-metric">
+    <div class="nl-metric-value">27.9–39.7 MB</div>
+    <div class="nl-metric-label">专用工作集内存</div>
+    <div class="nl-metric-sub">AALC 为 472.6–473.0 MB（低约 12–17×）</div>
+  </div>
+  <div class="nl-metric">
+    <div class="nl-metric-value">0.26–1.22 s</div>
+    <div class="nl-metric-label">主窗口显示时间</div>
+    <div class="nl-metric-sub">AALC 为 5.62–6.63 s</div>
+  </div>
+  <div class="nl-metric">
+    <div class="nl-metric-value">0.19–0.23 s</div>
+    <div class="nl-metric-label">启动累计 CPU 时间</div>
+    <div class="nl-metric-sub">AALC 为 4.97–5.11 s</div>
+  </div>
+  <div class="nl-metric">
+    <div class="nl-metric-value">47.7 MiB</div>
+    <div class="nl-metric-label">安装包体积（Setup.exe）</div>
+    <div class="nl-metric-sub">解压约 102.6 MiB / 61 文件（AALC 151 MiB / 1,657 文件）</div>
+  </div>
+</div>
+
+## 界面预览
+
+> 以下截图为 `mock` 演示模式下的实际窗口画面，支持「边狱巴士」专属主题与 Fluent 双主题切换。
+
+<div class="nl-gallery">
+  <figure>
+    <Image src={homeExpanded} alt="执勤抽屉（展开态）" loading="lazy" />
+    <figcaption>执勤抽屉（展开态）</figcaption>
+  </figure>
+  <figure>
+    <Image src={teamsGrid} alt="罪人编队（6×2 工牌排版）" loading="lazy" />
+    <figcaption>罪人编队（6×2 工牌排版）</figcaption>
+  </figure>
+  <figure>
+    <Image src={tasksConfig} alt="任务配置" loading="lazy" />
+    <figcaption>任务配置</figcaption>
+  </figure>
+  <figure>
+    <Image src={showcasePicker} alt="更换首页看板" loading="lazy" />
+    <figcaption>更换首页看板</figcaption>
+  </figure>
+</div>
+
+<div class="nl-disclaimer">
+  <strong>上游致谢与免责声明</strong>：本项目参考并移植自 <a href="https://github.com/KIYI671/AhabAssistantLimbusCompany">AhabAssistantLimbusCompany</a>（AALC），模板图片源自 <a href="https://github.com/KIYI671/AALCImageResources">AALCImageResources</a>。软件开源免费（AGPL-3.0），仅供个人学习交流，不修改游戏文件或内存；使用自动化工具仍存在违反游戏 ToS 的风险，请自行评估并承担后果。
+</div>
