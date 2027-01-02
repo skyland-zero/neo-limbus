@@ -63,7 +63,7 @@ export default defineConfig({
           label: '架构与性能',
           items: [
             { label: '三层架构与资源包', slug: 'architecture/overview' },
-            { label: '启动性能对比', slug: 'architecture/benchmark' },
+            { label: '打包体积与启动性能', slug: 'architecture/benchmark' },
           ],
         },
         {

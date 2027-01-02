@@ -39,38 +39,44 @@ import showcasePicker from '../../assets/screenshots/showcase-picker.png';
   <Card title="真后台子会话隔离" icon="laptop">
     在独立的 **1920×1080 Windows RDP 子会话**中运行游戏，不占用主桌面鼠标与键盘；隐藏或退出远程窗口后仍可在后台继续挂机。
   </Card>
+  <Card title="满幅看板与收藏轮播" icon="star">
+    首页支持**人格 / E.G.O CG 满幅原画看板**，可跟随队长联动、切换觉醒立绘、导入自定义图片并调节取景焦点与暗角；支持多张收藏加入轮播池，按顺序或随机不重复自动切换。
+  </Card>
   <Card title="镜牢深度自动化" icon="puzzle">
     支持普通 / 困难 / 无限镜牢、5F / 15F 分段路线、多队 FIFO 轮换与商店合成，内置 [21 套预设与 19 条路线](./features/presets/)。
   </Card>
   <Card title="拟人化输入与签名更新" icon="shield">
-    内置 CSPRNG 拟人化手速曲线（`fast` / `balanced` / `relaxed`）与 Ed25519 签名应用内更新，同时提供 MCP 调试接口。
+    内置 CSPRNG 拟人化手速曲线（`fast` / `balanced` / `relaxed`）与 Ed25519 签名应用内更新，支持文件级增量与二进制补丁。
+  </Card>
+  <Card title="双主题与战绩档案" icon="setting">
+    提供「边狱巴士」专属主题与 Fluent 双主题切换，内置每轮分层耗时统计、CSV 导出与 MCP 调试接口。
   </Card>
 </CardGrid>
 
-## 启动至待机性能对比（Release 实测）
+## 体积与启动性能（Release 实测）
 
-对比上游 `AALC V1.0.9`（详见 [启动性能对比](./architecture/benchmark/)；数据仅含启动至待机阶段，不含战斗中 OCR 推理）：
+仅含 Neo Limbus 启动至待机阶段实测（详见 [打包体积与启动性能](./architecture/benchmark/)；不含战斗中 OCR 推理）：
 
 <div class="nl-metrics">
   <div class="nl-metric">
     <div class="nl-metric-value">27.9–39.7 MB</div>
-    <div class="nl-metric-label">专用工作集内存</div>
-    <div class="nl-metric-sub">AALC 为 472.6–473.0 MB（低约 12–17×）</div>
+    <div class="nl-metric-label">空闲专用工作集内存</div>
+    <div class="nl-metric-sub">私有提交 67.5–79.6 MB · 待机 CPU 0.00%</div>
   </div>
   <div class="nl-metric">
     <div class="nl-metric-value">0.26–1.22 s</div>
     <div class="nl-metric-label">主窗口显示时间</div>
-    <div class="nl-metric-sub">AALC 为 5.62–6.63 s</div>
+    <div class="nl-metric-sub">后端端口就绪 0.06–1.12 s</div>
   </div>
   <div class="nl-metric">
     <div class="nl-metric-value">0.19–0.23 s</div>
     <div class="nl-metric-label">启动累计 CPU 时间</div>
-    <div class="nl-metric-sub">AALC 为 4.97–5.11 s</div>
+    <div class="nl-metric-sub">启动峰值 CPU 6.50%–7.80%（12T）</div>
   </div>
   <div class="nl-metric">
-    <div class="nl-metric-value">47.7 MiB</div>
-    <div class="nl-metric-label">安装包体积（Setup.exe）</div>
-    <div class="nl-metric-sub">解压约 102.6 MiB / 61 文件（AALC 151 MiB / 1,657 文件）</div>
+    <div class="nl-metric-value">52.8 MB</div>
+    <div class="nl-metric-label">安装包体积（v0.0.2 Setup.exe）</div>
+    <div class="nl-metric-sub">全量包 51.9 MB · 解压约 102.6 MiB / 61 文件</div>
   </div>
 </div>
 

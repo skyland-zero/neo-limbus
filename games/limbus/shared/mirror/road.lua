@@ -54,6 +54,7 @@ local function _search_road_impl(self)
     local routed = false
     local routed_dir = nil
     local routed_src = nil
+    local routed_reclicks = 0
     local road_info = {
         res = "miss",
         src = "none",
@@ -102,11 +103,13 @@ local function _search_road_impl(self)
                 routed_src = "direct"
                 return true
             end
-            local entered, enter_src = self.mirror_map:enter_next_node(step_node)
+            local entered, enter_src, enter_reclicks = self.mirror_map:enter_next_node(step_node)
+            local internal_rc = tonumber(enter_reclicks) or 0
             if entered then
                 routed = true
                 routed_dir = step_node
                 routed_src = (enter_src or "node") .. (src_suffix or "")
+                routed_reclicks = internal_rc
                 return true
             end
             if not Auto.find_element("mirror/road_in_mir/legend_assets.png", { take_screenshot = true }) then
@@ -114,11 +117,27 @@ local function _search_road_impl(self)
                 routed = true
                 routed_dir = step_node
                 routed_src = "left_map"
+                routed_reclicks = internal_rc
                 return true
             end
-            road_info.src = "enter_fail"
+            local fail_reason = tostring(enter_src or "miss")
+            road_info.src = "enter_fail:" .. fail_reason
             road_info.dir = tostring(step_node)
-            log.info("路线" .. (src_suffix == "_retry" and "重规划成功" or "已规划") .. "(方向=" .. tostring(step_node) .. ")但进入节点失败，保留队列并回退最近节点法")
+            road_info.reclicks = internal_rc
+            -- @debug-begin
+            if type(Auto.debug_capture) == "function" then
+                Auto.debug_capture("misc", "road_enter_fail_f" .. tostring(self.floor), nil, {
+                    dir = tostring(step_node),
+                    reason = fail_reason,
+                    reclick = internal_rc,
+                }, self.floor)
+            end
+            -- @debug-end
+            log.info(string.format(
+                "路线%s(方向=%s reason=%s reclick=%d)但进入节点失败，保留队列并回退最近节点法",
+                src_suffix == "_retry" and "重规划成功" or "已规划",
+                tostring(step_node), fail_reason, internal_rc
+            ))
             return true
         end
 
@@ -223,7 +242,7 @@ local function _search_road_impl(self)
             end
             road_info.wait_s = Auto.wall_s() - wait_t0
             road_info.left_map = left_map
-            road_info.reclicks = reclick_count
+            road_info.reclicks = reclick_count + (routed_reclicks or 0)
             -- 统一等确认离开路线图后再出队（覆盖 node / panel / mybus），避免未生效或超时时丢步导致下一秒方向错位。
             if has_peek and left_map then
                 self._road_wait_timeout_streak = 0

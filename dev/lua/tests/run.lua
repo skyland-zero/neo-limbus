@@ -5318,6 +5318,51 @@ local function run_tests()
             end
             check(ok7 == false and reason7 == "open_failed" and ts_calls_46f >= 2 and clicked_resume and esc_calls_46f == 0,
                 "game_settings takes fresh screenshot and dismisses pause menu on open_failed")
+
+            -- 46g) Wheel scroll unavailable -> falls back to drag scrolling and still finds both rows
+            gs.reset_cache()
+            persisted = {}
+            clicks = {}
+            local drag_calls_46g = 0
+            local revealed_46g = false
+            local orig_ms_46g = Auto_s.mouse_scroll
+            local orig_md_46g = Auto_s.mouse_drag_link
+            Auto_s.mouse_scroll = function() return false end
+            Auto_s.mouse_drag_link = function()
+                drag_calls_46g = drag_calls_46g + 1
+                revealed_46g = true
+                return true
+            end
+            state_map = { announcer_wait = "off", restore_mirror_order = "on" }
+            Auto_s.find_text_element = function(patterns, _, opts)
+                if opts and opts.only_text then return { "dummy" } end
+                if type(patterns) ~= "table" then return nil end
+                for _, p in ipairs(patterns) do
+                    if p == "基础设置" or p == "设置" then return { 240, 260 } end
+                    if p == "取消" then return { 430, 555 } end
+                    if p == "确认" then return { 840, 555 } end
+                    if revealed_46g and (p == "播报员" or p == "播報員") then return { 500, 320 } end
+                    if revealed_46g and (p == "编队顺序" or p == "編隊順序") then return { 500, 370 } end
+                end
+                return nil
+            end
+            local ok8, reason8 = gs.ensure_mirror_settings({ entry = "battle" })
+            Auto_s.mouse_scroll = orig_ms_46g
+            Auto_s.mouse_drag_link = orig_md_46g
+            check(ok8 == true and reason8 == "already_ok" and drag_calls_46g >= 1,
+                "game_settings falls back to drag scrolling when mouse_scroll returns false")
+
+            -- 46h) Checkmark ROI stays narrow (< 0.04) so neighbor rows (pitch ~0.06) never bleed in
+            local orig_fr_46h = Auto_s.find_regions_by_color
+            local seen_h = {}
+            Auto_s.find_regions_by_color = function(roi)
+                seen_h[#seen_h + 1] = (roi[4] - roi[2]) / 1440
+                return roi[1] >= 1500 and { { 870, 330, 120 } } or {}
+            end
+            local st_46h = gs._read_row_state({ 460, 372 }, 720)
+            Auto_s.find_regions_by_color = orig_fr_46h
+            check(st_46h == "off" and #seen_h == 2 and seen_h[1] < 0.05 and seen_h[2] < 0.05,
+                "game_settings checkmark ROI stays strictly smaller than row pitch")
         end)
 
         rawset(cfg_s, "set_win_size", saved_win)

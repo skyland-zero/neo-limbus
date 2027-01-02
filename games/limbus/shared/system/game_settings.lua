@@ -24,7 +24,7 @@ local RULES = {
     {
         id = "restore_mirror_order",
         desired = "on",
-        patterns = { "编队顺序", "編隊順序", "自动恢复", "自動恢復", "formation order", "party order" },
+        patterns = { "编队顺序", "編隊順序", "镜像迷宫编队", "鏡像迷宮編隊", "自动恢复镜像", "自動恢復鏡像", "迷宫编队", "迷宮編隊", "编队顺", "編隊順", "formation order", "party order" },
         desc = "自动恢复镜像迷宫编队顺序",
     },
 }
@@ -128,8 +128,10 @@ end
 
 local function read_checkbox_checked(col_x1_r, col_x2_r, row_y_r)
     if type(Auto.find_regions_by_color) ~= "function" then return nil end
-    local y1_r = math.max(0.27, row_y_r - 0.024)
-    local y2_r = math.min(0.71, row_y_r + 0.038)
+    -- Row-to-row pitch in Basic Settings is ~0.060; keep the ROI strictly narrower (~0.042)
+    -- so wrapped 2-line labels never bleed into adjacent rows' checkmarks while giving margin.
+    local y1_r = math.max(0.27, row_y_r - 0.020)
+    local y2_r = math.min(0.71, row_y_r + 0.022)
     local roi1440 = {
         math.floor(2560 * col_x1_r),
         math.floor(1440 * y1_r),
@@ -137,29 +139,29 @@ local function read_checkbox_checked(col_x1_r, col_x2_r, row_y_r)
         math.floor(1440 * y2_r),
     }
     local regs = Auto.find_regions_by_color(roi1440, {
-        min_area = 100,
+        min_area = 80,
         min_dist = 16,
         retry_screenshot = false,
         mask_fn = checkmark_mask,
     })
-    if type(regs) ~= "table" then return nil end
-    return #regs > 0
+    if type(regs) ~= "table" then return nil, -1 end
+    return #regs > 0, #regs
 end
 
 local function read_row_state(label_pos, h)
     local row_y_r = label_pos[2] / h
-    local on_checked = read_checkbox_checked(ON_COL_X1, ON_COL_X2, row_y_r)
-    local off_checked = read_checkbox_checked(OFF_COL_X1, OFF_COL_X2, row_y_r)
+    local on_checked, on_n = read_checkbox_checked(ON_COL_X1, ON_COL_X2, row_y_r)
+    local off_checked, off_n = read_checkbox_checked(OFF_COL_X1, OFF_COL_X2, row_y_r)
     if on_checked == nil or off_checked == nil then
-        return "unknown"
+        return "unknown", on_n, off_n
     end
     if on_checked and not off_checked then
-        return "on"
+        return "on", on_n, off_n
     end
     if off_checked and not on_checked then
-        return "off"
+        return "off", on_n, off_n
     end
-    return "ambiguous"
+    return "ambiguous", on_n, off_n
 end
 
 local function click_box(w, h, col_cx_r, row_y)
@@ -269,6 +271,42 @@ local function close_settings_and_resume(w, h, changed, opened_pause)
     end
 end
 
+local function read_crop_texts(crop)
+    if type(Auto.find_text_element) ~= "function" then return {} end
+    local ok, items = pcall(Auto.find_text_element, "", crop, { only_text = true })
+    if not ok then
+        if util.is_cancel(items) then error(items, 0) end
+        return {}
+    end
+    if type(items) == "table" then return items end
+    return {}
+end
+
+local function scroll_settings_list(w, h, dir)
+    if type(Auto.mouse_move) == "function" and type(Auto.mouse_scroll) == "function" then
+        Auto.mouse_move({ math.floor(w * 0.55), math.floor(h * 0.50) })
+        Auto.sleep(0.1)
+        local ok, scrolled = pcall(Auto.mouse_scroll, dir)
+        if ok and scrolled ~= false then
+            Auto.sleep(0.35)
+            return true, "wheel"
+        end
+    end
+    -- Fallback when wheel scroll isn't supported in the active input mode (e.g. background).
+    if type(Auto.mouse_drag_link) == "function" then
+        local cx = math.floor(w * 0.55)
+        local y_from = dir < 0 and math.floor(h * 0.62) or math.floor(h * 0.34)
+        local y_to = dir < 0 and math.floor(h * 0.34) or math.floor(h * 0.62)
+        local ok = pcall(Auto.mouse_drag_link, { { cx, y_from }, { cx, y_to } }, { drag_time = 0.25, move_back = false })
+        if ok then
+            -- Unity ScrollRect inertia takes ~0.6-0.8s to fully settle after drag release.
+            Auto.sleep(0.8)
+            return true, "drag"
+        end
+    end
+    return false, "none"
+end
+
 function M.ensure_mirror_settings(opts)
     local req = type(opts) == "table" and opts or {}
     if (not req.force) and M.is_cached_ok() then
@@ -287,25 +325,29 @@ function M.ensure_mirror_settings(opts)
         return false, "open_failed"
     end
 
-    -- Ensure Basic tab is active (left tab 1)
+    -- Slightly wider right edge (0.492) avoids clipping the trailing glyph of long Chinese labels
+    -- while staying strictly left of the ON checkbox center (0.498).
     local label_crop = {
-        math.floor(w * 0.285),
-        math.floor(h * 0.27),
-        math.floor(w * 0.485),
-        math.floor(h * 0.71),
+        math.floor(w * 0.280),
+        math.floor(h * 0.260),
+        math.floor(w * 0.492),
+        math.floor(h * 0.720),
     }
     local results = {}
     local changed_any = false
     local remaining = #RULES
+    local scroll_plan = { -6, -6, 6, 6, 6 }
+    local last_scroll_ok = false
+    local last_scroll_via = "none"
 
-    for scroll_idx = 1, 4 do
+    for step_idx = 1, (#scroll_plan + 1) do
         Auto.take_screenshot()
         for i = 1, #RULES do
             local rule = RULES[i]
             if results[rule.id] == nil then
                 local pos = find_text_safe(rule.patterns, label_crop)
                 if pos then
-                    local cur = read_row_state(pos, h)
+                    local cur, on_n, off_n = read_row_state(pos, h)
                     if cur == rule.desired then
                         results[rule.id] = "already_" .. rule.desired
                         remaining = remaining - 1
@@ -315,7 +357,7 @@ function M.ensure_mirror_settings(opts)
                         click_box(w, h, target_cx, pos[2] + h * 0.008)
                         Auto.sleep(0.25)
                         Auto.take_screenshot()
-                        local after = read_row_state(pos, h)
+                        local after, a_on, a_off = read_row_state(pos, h)
                         if after == rule.desired then
                             changed_any = true
                             results[rule.id] = "changed_" .. cur .. "_to_" .. after
@@ -323,26 +365,57 @@ function M.ensure_mirror_settings(opts)
                             log.info(string.format("[settings] 已调整 %s: %s -> %s", rule.desc, cur, after))
                         else
                             results[rule.id] = "verify_failed_" .. tostring(after)
-                            log.warning(string.format("[settings] 调整后校验失败 %s: before=%s after=%s", rule.desc, cur, tostring(after)))
+                            log.warning(string.format("[settings] 调整后校验失败 %s: before=%s after=%s y_r=%.3f on=%d off=%d", rule.desc, cur, tostring(after), pos[2] / h, tonumber(a_on) or -1, tonumber(a_off) or -1))
                         end
                     else
-                        log.warning(string.format("[settings] 无法判定开关状态 %s: state=%s", rule.desc, tostring(cur)))
+                        log.warning(string.format("[settings] 无法判定开关状态 %s: state=%s y_r=%.3f on=%d off=%d", rule.desc, tostring(cur), pos[2] / h, tonumber(on_n) or -1, tonumber(off_n) or -1))
                         results[rule.id] = "ambiguous"
                     end
                 end
             end
         end
-        if remaining <= 0 or scroll_idx >= 4 then
+        if remaining <= 0 or step_idx > #scroll_plan then
             break
         end
-        if type(Auto.mouse_move) == "function" and type(Auto.mouse_scroll) == "function" then
-            Auto.mouse_move({ math.floor(w * 0.55), math.floor(h * 0.50) })
-            Auto.sleep(0.1)
-            Auto.mouse_scroll(-6)
-            Auto.sleep(0.35)
-        else
+        local scrolled, via = scroll_settings_list(w, h, scroll_plan[step_idx])
+        last_scroll_ok = scrolled
+        last_scroll_via = via
+        if not scrolled then
             break
         end
+    end
+
+    local missing_desc = {}
+    local sample_ocr = ""
+    if remaining > 0 then
+        for i = 1, #RULES do
+            local r = RULES[i]
+            local st = results[r.id]
+            if st == nil or st == "ambiguous" or string.sub(tostring(st), 1, 14) == "verify_failed_" then
+                missing_desc[#missing_desc + 1] = r.id .. "=" .. tostring(st or "not_found")
+            end
+        end
+        local items = read_crop_texts(label_crop)
+        if #items > 0 then
+            local keep = {}
+            for i = 1, math.min(#items, 6) do
+                keep[#keep + 1] = tostring(items[i])
+            end
+            sample_ocr = table.concat(keep, " | ")
+        end
+        -- @debug-begin
+        if type(Auto.debug_capture) == "function" then
+            Auto.debug_capture("misc", "settings_incomplete", nil, {
+                remaining = remaining,
+                missing = table.concat(missing_desc, ","),
+                scroll_ok = last_scroll_ok,
+                scroll_via = last_scroll_via,
+                w = w,
+                h = h,
+                ocr = sample_ocr,
+            }, 0)
+        end
+        -- @debug-end
     end
 
     close_settings_and_resume(w, h, changed_any, opened_pause)
@@ -357,7 +430,10 @@ function M.ensure_mirror_settings(opts)
         })
         return true, changed_any and "updated" or "already_ok"
     end
-    log.warning("[settings] 未完整确认所有设置项（remaining=" .. tostring(remaining) .. "），不写入已检查缓存")
+    log.warning(string.format(
+        "[settings] 未完整确认所有设置项（remaining=%d missing=[%s] scroll_ok=%s via=%s res=%dx%d ocr='%s'），不写入已检查缓存",
+        remaining, table.concat(missing_desc, ","), tostring(last_scroll_ok), tostring(last_scroll_via), w, h, sample_ocr
+    ))
     return false, "incomplete"
 end
 

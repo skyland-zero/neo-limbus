@@ -362,6 +362,8 @@ function MirrorMap:enter_next_node(next_step)
         end
     end
 
+    local reclicks = 0
+    local miss_reason = "no_bus"
     local next_position = self:_get_next_position(next_step)
     if next_position then
         log.debug(string.format("[road:dbg] enter_node dir=%s click=(%.0f,%.0f)", tostring(next_step), next_position[1], next_position[2]))
@@ -382,13 +384,14 @@ function MirrorMap:enter_next_node(next_step)
             end
             if poll_idx == 4 then
                 -- Re-click once in case the first click landed during map camera settle.
+                reclicks = reclicks + 1
                 Auto.mouse_click({ next_position[1], next_position[2] })
             end
         end
         -- @debug-begin
         log.debug(string.format(
-            "[road:dbg] panel_wait dir=%s shown=%s polls=%d dt=%.2fs",
-            tostring(next_step), tostring(panel_shown), _dbg_panel_polls, Auto.wall_s() - _dbg_panel_t0
+            "[road:dbg] panel_wait dir=%s shown=%s polls=%d reclick=%d dt=%.2fs",
+            tostring(next_step), tostring(panel_shown), _dbg_panel_polls, reclicks, Auto.wall_s() - _dbg_panel_t0
         ))
         -- @debug-end
         if panel_shown then
@@ -396,24 +399,36 @@ function MirrorMap:enter_next_node(next_step)
             Auto.sleep(0.3)
             if click_enter_until_gone() then
                 log.debug("enter_next_node(" .. tostring(next_step) .. ") 命中节点点击")
-                return true, "node"
+                return true, "node", reclicks
             end
+            miss_reason = "enter_stuck"
             log.debug("[road:dbg] click_enter_until_gone 失败 dir=" .. tostring(next_step))
+        else
+            miss_reason = "no_panel"
         end
     else
         log.debug("[road:dbg] enter_node _get_next_position=nil dir=" .. tostring(next_step))
     end
-    if Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true }) then
+    local mybus_clicked = Auto.click_element("mirror/mybus_default_distance.png", { take_screenshot = true })
+    if not mybus_clicked then
+        mybus_clicked = Auto.click_element("mirror/mybus_default_distance.png", {
+            model = "normal",
+            threshold = 0.74,
+            take_screenshot = true,
+        })
+    end
+    if mybus_clicked then
         log.debug("[road:dbg] enter_node 尝试 mybus 原地兜底 dir=" .. tostring(next_step))
         Auto.sleep(1.25)
         -- 必须真实看到并点掉「进入」按钮才算成功，避免点击已通关节点空转返回 true。
         if click_enter_until_gone(true) then
             log.info("enter_next_node(" .. tostring(next_step) .. ") 命中 mybus 原地兜底点击")
-            return true, "mybus"
+            return true, "mybus", reclicks
         end
+        miss_reason = "enter_stuck"
     end
-    log.debug("[road:dbg] enter_node 全部未命中 dir=" .. tostring(next_step))
-    return false, "miss"
+    log.debug("[road:dbg] enter_node 全部未命中 dir=" .. tostring(next_step) .. " reason=" .. tostring(miss_reason) .. " reclick=" .. tostring(reclicks))
+    return false, miss_reason, reclicks
 end
 
 function MirrorMap:_get_next_position(direction)
@@ -428,7 +443,7 @@ function MirrorMap:_get_next_position(direction)
     if position == nil then
         error("unknown direction: " .. tostring(direction), 0)
     end
-    for attempt = 1, 3 do
+    for attempt = 1, 4 do
         local bus_position = Auto.find_element("mirror/mybus_default_distance.png", { take_screenshot = true })
         -- @debug-begin
         local _dbg_src = bus_position and "clam" or nil
@@ -457,8 +472,20 @@ function MirrorMap:_get_next_position(direction)
                 bus_position[2] + road[2],
             }
         end
-        log.debug(string.format("[road:dbg] get_next_pos bus未命中 dir=%s attempt=%d/3", tostring(direction), attempt))
-        Auto.sleep(0.35)
+        log.debug(string.format("[road:dbg] get_next_pos bus未命中 dir=%s attempt=%d/4", tostring(direction), attempt))
+        if attempt == 2 and type(Auto.mouse_drag) == "function" then
+            -- Planner drag alignment (x=80*scale) can clip the bus off the left edge; pan map right to recover it.
+            local w = math.floor(win * 16 / 9 + 0.5)
+            local start_x = math.floor(w * 0.32)
+            local start_y = math.floor(win * 0.45)
+            local dx = math.floor(w * 0.35)
+            log.debug(string.format("[road:dbg] get_next_pos 右拖拉回 bus: (%d,%d) dx=%d", start_x, start_y, dx))
+            Auto.mouse_drag({ start_x, start_y }, { drag_time = 0.35, dx = dx, dy = 0 })
+            Auto.sleep(0.3)
+            Auto.mouse_to_blank()
+        else
+            Auto.sleep(0.35)
+        end
     end
     return nil
 end
